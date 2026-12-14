@@ -174,9 +174,9 @@ describe('OCR file privacy', () => {
     async (readerError) => {
       const readSpy = jest
         .spyOn(FileReader.prototype, 'readAsArrayBuffer')
-        .mockImplementation(function () {
+        .mockImplementation(function (this: FileReader) {
           Object.defineProperty(this, 'error', { configurable: true, value: readerError });
-          this.onerror?.(new ProgressEvent('error'));
+          this.dispatchEvent(new ProgressEvent('error'));
         });
 
       await expect(
@@ -189,9 +189,9 @@ describe('OCR file privacy', () => {
   it('rejects when the browser returns a non-binary image result', async () => {
     const readSpy = jest
       .spyOn(FileReader.prototype, 'readAsArrayBuffer')
-      .mockImplementation(function () {
+      .mockImplementation(function (this: FileReader) {
         Object.defineProperty(this, 'result', { configurable: true, value: 'not binary' });
-        this.onload?.(new ProgressEvent('load'));
+        this.dispatchEvent(new ProgressEvent('load'));
       });
 
     await expect(
@@ -205,9 +205,9 @@ describe('OCR file privacy', () => {
     async (readerError) => {
       const textReadSpy = jest
         .spyOn(FileReader.prototype, 'readAsText')
-        .mockImplementation(function () {
+        .mockImplementation(function (this: FileReader) {
           Object.defineProperty(this, 'error', { configurable: true, value: readerError });
-          this.onerror?.(new ProgressEvent('error'));
+          this.dispatchEvent(new ProgressEvent('error'));
         });
       const text = new File(['Task'], 'tasks.txt', { type: 'text/plain' });
 
@@ -217,12 +217,12 @@ describe('OCR file privacy', () => {
   );
 
   it('fails closed when the browser returns a non-string text result', async () => {
-    const textReadSpy = jest
-      .spyOn(FileReader.prototype, 'readAsText')
-      .mockImplementation(function () {
-        Object.defineProperty(this, 'result', { configurable: true, value: new ArrayBuffer(0) });
-        this.onload?.(new ProgressEvent('load'));
-      });
+    const textReadSpy = jest.spyOn(FileReader.prototype, 'readAsText').mockImplementation(function (
+      this: FileReader
+    ) {
+      Object.defineProperty(this, 'result', { configurable: true, value: new ArrayBuffer(0) });
+      this.dispatchEvent(new ProgressEvent('load'));
+    });
     const text = new File(['Task'], 'tasks.txt', { type: 'text/plain' });
 
     await expect(sanitizeOcrFile(text)).rejects.toThrow('Unsupported image format');
@@ -973,14 +973,14 @@ describe('api service', () => {
     const intent = {
       action: 'create' as const,
       memory_id: 'preference-1',
-      memory_type: 'communication_preference',
+      memory_type: 'communication_preference' as const,
       conflict_key: 'response-style',
       content: 'Prefer concise Polish responses',
       source_event_id: 'web-memory-1',
       provenance: 'explicit web memory control',
       confidence: 1,
       salience: 0.8,
-      retention_class: 'user_controlled',
+      retention_class: 'user_controlled' as const,
       expires_at: '2026-09-17T00:00:00Z',
     };
     const receipt = {

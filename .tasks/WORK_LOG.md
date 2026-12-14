@@ -1,7 +1,6 @@
 # Completion log
 
-2026-12-14 — TASK-068 follow-up. Rechecked quality thresholds on load, compared hybrid classifiers with a separate bilingual supplement, aligned optional description context and added local priority review. Independent labels and candidate acceptance remain open.
-
+2026-12-14 — TASK-068 follow-up. Added strict web type checking to the build and corrected the lifecycle filter label. Rechecked quality thresholds on load, compared hybrid classifiers with a separate bilingual supplement, aligned optional description context and added local priority review. Independent labels and candidate acceptance remain open.
 
 2026-12-14 — TASK-068 retained one application startup through compose.yaml and removed the separate local overlay.
 

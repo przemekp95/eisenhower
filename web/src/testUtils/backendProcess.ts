@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import http from 'node:http';
 import net from 'node:net';
@@ -49,11 +49,7 @@ function requestHealth(url: string) {
   });
 }
 
-async function waitForHealth(
-  url: string,
-  child: ChildProcessWithoutNullStreams,
-  getOutput: () => string
-) {
+async function waitForHealth(url: string, child: ChildProcess, getOutput: () => string) {
   const deadline = Date.now() + 90_000;
 
   while (Date.now() < deadline) {

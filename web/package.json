@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "format": "npx prettier --write \"src/**/*.{ts,tsx,js,jsx,css}\" \"*.{js,ts,json}\"",
     "format:check": "npx prettier --check \"src/**/*.{ts,tsx,js,jsx,css}\" \"*.{js,ts,json}\"",

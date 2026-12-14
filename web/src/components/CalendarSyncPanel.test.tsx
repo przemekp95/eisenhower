@@ -527,7 +527,7 @@ describe('CalendarSyncPanel', () => {
         failedSyncCount: 0,
         syncProblem: false,
         connection: { id: 'connection-1', provider: 'google', calendarId: 'primary' },
-        syncState: { lastCompletedAt: '2026-08-16T10:00:00.000Z' },
+        syncState: { fullResyncRequired: false, lastCompletedAt: '2026-08-16T10:00:00.000Z' },
         openConflicts: 0,
         pendingOutbox: 0,
       });

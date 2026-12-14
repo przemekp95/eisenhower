@@ -326,7 +326,7 @@ export async function sanitizeOcrFile(file: File): Promise<File> {
   const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
   const extension = pngSignature.every((byte, index) => sanitized[index] === byte) ? 'png' : 'jpg';
   const baseName = file.name.replace(/\.[^.]+$/, '') || 'scan';
-  return new File([sanitized], `${baseName}-sanitized.${extension}`, {
+  return new File([new Uint8Array(sanitized)], `${baseName}-sanitized.${extension}`, {
     type: extension === 'png' ? 'image/png' : 'image/jpeg',
     lastModified: file.lastModified,
   });

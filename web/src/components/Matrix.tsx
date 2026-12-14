@@ -435,7 +435,7 @@ export default function Matrix({
         </form>
 
         <nav
-          aria-label={t('lifecycle.filter.label')}
+          aria-label={t('lifecycle.filters.label')}
           className="flex gap-2 overflow-x-auto rounded-2xl border border-white/10 bg-black/20 p-2"
         >
           {LIFECYCLE_FILTERS.map((filter) => (

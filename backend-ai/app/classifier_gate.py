@@ -85,9 +85,10 @@ def production_metrics_pass(settings: Settings, report: dict[str, Any], count: i
     selective = report["selective"]
     leakage = report["semantic_leakage"]
     calibration = candidate["calibration"]
+    pairs = leakage["pairs_above_threshold"]
+    if isinstance(pairs, bool) or not isinstance(pairs, int) or pairs < 0:
+      return False
     if (candidate["sample_count"] != count
-        or type(leakage["pairs_above_threshold"]) is not int
-        or leakage["pairs_above_threshold"] < 0
         or set(candidate["per_class"]) != {"0", "1", "2", "3"}
         or not {"pl", "en"}.issubset(candidate["by_language"])
         or selective["threshold"] != settings.local_model_confidence_threshold

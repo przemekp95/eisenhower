@@ -85,6 +85,7 @@ jest.mock('./components/Matrix', () => ({
 const mockedApi = jest.mocked(api);
 const mockedOidcSession = jest.mocked(oidcSession);
 const initialTask = {
+  lifecycleState: 'active' as const,
   _id: '1',
   title: 'Existing task',
   description: 'desc',
@@ -113,6 +114,7 @@ describe('App', () => {
     });
     mockedApi.getCalendarConflicts.mockResolvedValue([]);
     mockedApi.createTask.mockResolvedValue({
+      lifecycleState: 'active',
       _id: '2',
       title: 'New task',
       description: '',

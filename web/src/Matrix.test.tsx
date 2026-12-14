@@ -169,8 +169,22 @@ function renderMatrix(overrides: Partial<React.ComponentProps<typeof Matrix>> = 
     <LanguageProvider>
       <Matrix
         tasks={[
-          { _id: '1', title: 'Urgent task', description: 'desc', urgent: true, important: true },
-          { _id: '2', title: 'Later task', description: 'desc', urgent: false, important: true },
+          {
+            lifecycleState: 'active',
+            _id: '1',
+            title: 'Urgent task',
+            description: 'desc',
+            urgent: true,
+            important: true,
+          },
+          {
+            lifecycleState: 'active',
+            _id: '2',
+            title: 'Later task',
+            description: 'desc',
+            urgent: false,
+            important: true,
+          },
         ]}
         loading={false}
         onAddTask={jest.fn().mockResolvedValue(undefined)}
@@ -244,8 +258,22 @@ describe('Matrix', () => {
     expect(classifyTask).not.toHaveBeenCalled();
   });
 
+  it('treats a legacy task without lifecycle metadata as active', () => {
+    const legacy = {
+      _id: 'legacy',
+      title: 'Legacy',
+      description: '',
+      urgent: true,
+      important: false,
+    };
+    // @ts-expect-error Older responses predate the required lifecycle field.
+    renderMatrix({ tasks: [legacy] });
+    expect(screen.getByRole('button', { name: 'Przeciągnij zadanie Legacy' })).toBeEnabled();
+  });
+
   it('renders quadrants and tasks', () => {
     renderMatrix();
+    expect(screen.getByRole('navigation', { name: 'Cykl życia zadań' })).toBeInTheDocument();
 
     expect(screen.getByText(/Zrób teraz/i)).toBeInTheDocument();
     expect(screen.getByText('Urgent task')).toBeInTheDocument();
@@ -376,8 +404,22 @@ describe('Matrix', () => {
       <LanguageProvider>
         <Matrix
           tasks={[
-            { _id: '1', title: 'Hand off alert', description: '', urgent: true, important: false },
-            { _id: '2', title: 'Plan roadmap', description: '', urgent: false, important: true },
+            {
+              lifecycleState: 'active',
+              _id: '1',
+              title: 'Hand off alert',
+              description: '',
+              urgent: true,
+              important: false,
+            },
+            {
+              lifecycleState: 'active',
+              _id: '2',
+              title: 'Plan roadmap',
+              description: '',
+              urgent: false,
+              important: true,
+            },
           ]}
           loading={false}
           onAddTask={jest.fn()}
@@ -608,6 +650,7 @@ describe('Matrix', () => {
       tasks: [
         {
           _id: '1',
+          lifecycleState: 'active',
           title: 'Old title',
           description: 'Old description',
           urgent: true,
@@ -640,7 +683,14 @@ describe('Matrix', () => {
       .mockRejectedValueOnce('offline');
     const view = renderMatrix({
       tasks: [
-        { _id: '1', title: 'Task', description: 'Description', urgent: true, important: true },
+        {
+          lifecycleState: 'active',
+          _id: '1',
+          title: 'Task',
+          description: 'Description',
+          urgent: true,
+          important: true,
+        },
       ],
       onUpdateTask,
       onDeleteTask,
@@ -687,7 +737,16 @@ describe('Matrix', () => {
 
   it('keeps the drag handle separate from task action buttons', () => {
     renderMatrix({
-      tasks: [{ _id: 'drag', title: 'Move me', description: '', urgent: false, important: false }],
+      tasks: [
+        {
+          lifecycleState: 'active',
+          _id: 'drag',
+          title: 'Move me',
+          description: '',
+          urgent: false,
+          important: false,
+        },
+      ],
     });
 
     const card = screen.getByRole('article');
@@ -700,7 +759,16 @@ describe('Matrix', () => {
   it('localizes Polish toggle labels and visible pressed states', () => {
     localStorage.setItem('eisenhower-language', 'pl');
     renderMatrix({
-      tasks: [{ _id: 'pl', title: 'Raport', description: '', urgent: true, important: false }],
+      tasks: [
+        {
+          lifecycleState: 'active',
+          _id: 'pl',
+          title: 'Raport',
+          description: '',
+          urgent: true,
+          important: false,
+        },
+      ],
     });
 
     expect(
@@ -714,7 +782,16 @@ describe('Matrix', () => {
   it('localizes English toggle labels and visible pressed states', () => {
     localStorage.setItem('eisenhower-language', 'en');
     renderMatrix({
-      tasks: [{ _id: 'en', title: 'Report', description: '', urgent: false, important: true }],
+      tasks: [
+        {
+          lifecycleState: 'active',
+          _id: 'en',
+          title: 'Report',
+          description: '',
+          urgent: false,
+          important: true,
+        },
+      ],
     });
 
     expect(screen.getByRole('button', { name: 'Toggle urgent for Report' })).toHaveTextContent(
@@ -734,6 +811,9 @@ describe('Matrix', () => {
       quadrant_name: 'Do Now',
       timestamp: new Date().toISOString(),
       method: 'local-minilm',
+      local_scores: {},
+      similar_examples_used: 0,
+      top_similar_examples: [],
     });
 
     render(
@@ -972,7 +1052,16 @@ describe('Matrix', () => {
     render(
       <LanguageProvider>
         <Matrix
-          tasks={[{ _id: '1', title: 'Task', description: '', urgent: true, important: true }]}
+          tasks={[
+            {
+              lifecycleState: 'active',
+              _id: '1',
+              title: 'Task',
+              description: '',
+              urgent: true,
+              important: true,
+            },
+          ]}
           loading={false}
           onAddTask={jest.fn()}
           onUpdateTask={onUpdateTask}
