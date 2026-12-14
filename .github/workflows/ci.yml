@@ -751,6 +751,7 @@ jobs:
         working-directory: backend-ai
         env:
           PYTHONPATH: ${{ github.workspace }}/backend-ai
+          RAG_TEST_MONGO_URI: mongodb://127.0.0.1:27017
         run: python -m pytest
 
       - name: Build immutable MLOps candidate

@@ -1,5 +1,14 @@
 # Done
 
+## TASK-070: Screen machine candidates and preserve uncertain priorities
+**Priority:** P0 | **Tags:** ai, mobile, reliability
+
+### Delivered
+
+- Check selective decisions in training, local inference and mobile quick suggestions.
+- Screen the saved independent model votes with separate machine-only metrics and fail closed on dangerous accepted suggestions.
+- Measure retrieval and exercise isolated recovery without changing live services.
+
 ## TASK-069: Improve task list performance and completeness
 **Priority:** P1 | **Tags:** api, web, performance
 

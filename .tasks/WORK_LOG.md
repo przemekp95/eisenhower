@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-14 — TASK-070 added grouped out-of-fold calibration, a machine-only screen, stricter discard decisions, mobile draft protection and batched RAG reads. Synthetic restore and API rollback passed. The candidate missed automatic coverage and RAG missed answerability and latency. Production qualification, physical release APK and live rollout remain open.
+
 2026-12-14 — TASK-069 paginated both lists, added query budgets and a PostgreSQL delegation index, enabled gateway gzip and shared progressive web results. Three isolated runs fetched 1,000 owned tasks in five requests and all 250 delegated tasks in two. No live migration or deployment.
 
 2026-12-14 — TASK-068 added resumable offline comparison using three local model reviewers. Reports remain machine-only and separate from the human admission process. No change to deployment or to the running classifier.

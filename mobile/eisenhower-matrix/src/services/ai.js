@@ -16,6 +16,7 @@ export async function suggestTaskQuadrant(title) {
     urgent: data.urgent,
     important: data.important,
     source: 'central',
+    requiresConfirmation: data.requires_confirmation === true || data.confidence_status === 'low',
   };
 }
 

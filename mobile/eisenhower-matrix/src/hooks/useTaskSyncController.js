@@ -476,8 +476,12 @@ export default function useTaskSyncController() {
     setSuggestLoading(true);
     try {
       const suggestion = await suggestTaskQuadrant(requestedTitle);
+      if (suggestion.requiresConfirmation) {
+        setNotice(t.reviewSuggestion);
+        return;
+      }
       setNewTask((current) => {
-        if (current.title.trim() !== requestedTitle) {
+        if (current !== newTask) {
           return current;
         }
         return {

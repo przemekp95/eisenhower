@@ -140,6 +140,18 @@ def summarize(rows, votes):
   }
 
 
+def screen(metrics):
+  """Offline operating point only. This never approves a production artifact."""
+  reasons = []
+  if metrics["coverage"] < 0.70:
+    reasons.append("coverage_below_70_percent")
+  if metrics["accepted_accuracy"] is None or metrics["accepted_accuracy"] < 0.90:
+    reasons.append("agreement_below_90_percent")
+  if metrics["accepted_urgent_discards"] != 0:
+    reasons.append("unsafe_urgent_discard")
+  return {"passed": not reasons, "reasons": reasons}
+
+
 def score(rows, labels, artifact):
   import os
   from app.config import load_settings
@@ -171,6 +183,7 @@ def score(rows, labels, artifact):
     result[lang]["selective"] = selective_classification_metrics(
       truth, predicted, probabilities, threshold=settings.local_model_confidence_threshold,
     )
+    result[lang]["machine_screen"] = screen(result[lang]["selective"])
   result["predictions"] = {r["id"]: o.quadrant for r, o in zip(rows, outputs)}
   return result
 

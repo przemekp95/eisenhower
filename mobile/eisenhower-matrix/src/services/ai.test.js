@@ -14,12 +14,14 @@ describe('business task-assistance service', () => {
     setAccessToken('test-api-token');
   });
 
-  it('requests a task suggestion with the runtime access credential only', async () => {
+  it.each([[{}, false], [{ requires_confirmation: true }, true], [{ confidence_status: 'low' }, true]])(
+    'preserves suggestion uncertainty %j with the runtime access credential only', async (review, expected) => {
     global.fetch.mockResolvedValue({
       ok: true,
       status: 200,
       headers: new Headers({ 'content-type': 'application/json' }),
       json: async () => ({
+        ...review,
         task: 'Call customer',
         quadrant: 1,
         quadrant_name: 'Delegate',
@@ -38,6 +40,7 @@ describe('business task-assistance service', () => {
       urgent: true,
       important: false,
       source: 'central',
+      requiresConfirmation: expected,
     });
     expect(global.fetch).toHaveBeenCalledWith(
       `${mobileConfig.aiApiUrl}/classify`,

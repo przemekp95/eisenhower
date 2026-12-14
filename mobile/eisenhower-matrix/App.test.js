@@ -831,6 +831,29 @@ afterEach(async () => {
     });
   });
 
+  it('keeps a priority edited while a quick suggestion is pending', async () => {
+    let finish;
+    ai.suggestTaskQuadrant.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const { getByPlaceholderText, getByTestId, findByText } = await render(<App />);
+    await findByText('Seed task');
+    await fireEvent.changeText(getByPlaceholderText('Tytuł zadania'), 'Pilny termin');
+    await act(async () => { void fireEvent.press(getByTestId('suggest-task-button')); });
+    await fireEvent(getByTestId('new-task-urgent-switch'), 'valueChange', true);
+    await act(async () => finish({ urgent: false, important: false }));
+    expect(getByTestId('new-task-urgent-switch').props.value).toBe(true);
+  });
+
+  it('leaves the draft unchanged when a suggestion requires confirmation', async () => {
+    ai.suggestTaskQuadrant.mockResolvedValueOnce({ urgent: true, important: true, requiresConfirmation: true });
+    const { getByPlaceholderText, getByTestId, findByText } = await render(<App />);
+    await findByText('Seed task');
+    await fireEvent.changeText(getByPlaceholderText('Tytuł zadania'), 'Pilny termin');
+    await fireEvent.press(getByTestId('suggest-task-button'));
+    await findByText('Sprawdź priorytet. Sugestia AI jest niepewna.');
+    expect(getByTestId('new-task-urgent-switch').props.value).toBe(false);
+    expect(getByTestId('new-task-important-switch').props.value).toBe(false);
+  });
+
   it('requests quick AI suggestions, toggles remote flags and changes language', async () => {
     const { getByPlaceholderText, getByTestId, getByText } = await render(<App />);
 

@@ -75,12 +75,9 @@ class CanonicalStore:
     self.states = states
     self.project_queries = []
 
-  def project_documents(self, tenant_id, project_id=None):
+  def retrieval_states(self, tenant_id, project_id=None):
     self.project_queries.append((tenant_id, project_id))
-    return list(self.documents)
-
-  def retrieval_state(self, tenant_id, document_id):
-    return self.states.get((tenant_id, document_id))
+    return [self.states[(tenant_id, doc.document_id)] for doc in self.documents]
 
 
 def document(
@@ -180,7 +177,7 @@ def test_lexical_retriever_enforces_pending_tombstone_version_acl_and_scope_boun
 
 def test_lexical_canonical_store_failure_propagates_instead_of_falling_back():
   class UnavailableStore:
-    def project_documents(self, _tenant_id, _project_id=None):
+    def retrieval_states(self, _tenant_id, _project_id=None):
       raise RuntimeError("canonical store unavailable")
 
   retriever = CanonicalBm25Retriever(

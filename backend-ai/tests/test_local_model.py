@@ -695,7 +695,7 @@ def test_production_loader_requires_bound_independent_evidence(tmp_path, monkeyp
                 evaluation_sha256=digest, governance_issues=[], candidate=candidate,
                 centroid_baseline=dict(macro_f1=0.8), incumbent=None,
                 semantic_leakage=dict(pairs_above_threshold=0, threshold=settings.local_model_semantic_leakage_threshold),
-                selective=dict(coverage=0.9, accepted_accuracy=0.95, threshold=settings.local_model_confidence_threshold))
+                selective=dict(accepted_urgent_discards=0, discard_threshold=0.8, coverage=0.9, accepted_accuracy=0.95, threshold=settings.local_model_confidence_threshold))
   monkeypatch.setattr(trainer, "_evaluate_candidate", lambda *args, **kwargs: report)
   trainer.train(records())
   production = replace(settings, app_env="production", auth_mode="oidc",
@@ -708,6 +708,8 @@ def test_production_loader_requires_bound_independent_evidence(tmp_path, monkeyp
     {"semantic_leakage": {**report["semantic_leakage"], "pairs_above_threshold": -1}},
     {"semantic_leakage": {**report["semantic_leakage"], "pairs_above_threshold": math.nan}},
     {"selective": {**report["selective"], "threshold": 0.001}},
+    {"selective": {**report["selective"], "discard_threshold": 0.55}},
+    {"selective": {**report["selective"], "accepted_urgent_discards": 1}},
     {"candidate": {**candidate, "macro_f1": math.nan}},
     {"candidate": {**candidate, "by_language": {}}},
     {"candidate": {**candidate, "per_class": {}}},
@@ -792,3 +794,18 @@ def test_hybrid_round_trip_and_encoder_integrity(tmp_path, monkeypatch):
     with pytest.raises(ModelNotReadyError, match="checksum"):
       LocalMiniLMClassifier(settings=settings).ensure_ready(data)
     path.write_bytes(saved)
+
+
+def test_discard_requires_stronger_evidence_in_inference_and_evaluation(tmp_path, monkeypatch):
+  from app.evaluation import selective_classification_metrics
+  model = LocalMiniLMClassifier(settings=build_settings(tmp_path), encoder=FakeEncoder())
+  model.train(records())
+  rows = [[0.1, 0.1, 0.1, 0.7], [0.7, 0.1, 0.1, 0.1], [0.1, 0.05, 0.05, 0.8]]
+  monkeypatch.setattr("app.local_model.softmax_rows", lambda *_: rows)
+  outputs = model.predict_many(["one", "two", "three"])
+  assert [o.requires_confirmation for o in outputs] == [True, False, False]
+  metrics = selective_classification_metrics([0, 0, 3], [3, 0, 3], rows, threshold=0.55)
+  assert metrics["accepted_count"] == 2
+  assert metrics["accepted_accuracy"] == 1
+  assert metrics["discard_threshold"] == 0.8
+  assert selective_classification_metrics([3], [3], rows[-1:], threshold=0.9)["accepted_count"] == 0

@@ -391,6 +391,11 @@ def semantic_leakage_report(
   }
 
 
+def decision_threshold(quadrant: int, threshold: float) -> float:
+  """Require stronger evidence before suggesting that a task can be discarded."""
+  return max(threshold, 0.80) if quadrant == 3 else threshold
+
+
 def selective_classification_metrics(
   labels: list[int],
   predictions: list[int],
@@ -401,7 +406,8 @@ def selective_classification_metrics(
   if not (len(labels) == len(predictions) == len(probabilities)) or not labels:
     raise ValueError("Selective metrics require matching non-empty inputs.")
   accepted_indices = [
-    index for index, row in enumerate(probabilities) if max(float(value) for value in row) >= threshold
+    index for index, (prediction, row) in enumerate(zip(predictions, probabilities))
+    if float(row[prediction]) >= decision_threshold(prediction, threshold)
   ]
   rejected_count = len(labels) - len(accepted_indices)
   accepted_accuracy = None
@@ -415,6 +421,10 @@ def selective_classification_metrics(
     accepted_macro_f1 = metrics["macro_f1"]
   return {
     "threshold": threshold,
+    "discard_threshold": decision_threshold(3, threshold),
+    "accepted_urgent_discards": sum(
+      labels[i] == 0 and predictions[i] == 3 for i in accepted_indices
+    ),
     "coverage": round(len(accepted_indices) / len(labels), 6),
     "confirmation_rate": round(rejected_count / len(labels), 6),
     "accepted_count": len(accepted_indices),

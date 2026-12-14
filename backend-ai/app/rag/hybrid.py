@@ -451,21 +451,9 @@ class CanonicalBm25Retriever:
     self.text_weight = float(text_weight)
 
   def retrieve(self, query: RetrievalQuery) -> list[RetrievalHit]:
-    enumerated = self.document_store.project_documents(
-      query.scope.tenant_id,
-      query.project_id,
-    )
     candidates: list[RetrievalHit] = []
-    seen_document_ids: set[str] = set()
-    for enumerated_document in enumerated:
-      if enumerated_document.document_id in seen_document_ids:
-        continue
-      seen_document_ids.add(enumerated_document.document_id)
-      state = self.document_store.retrieval_state(
-        query.scope.tenant_id,
-        enumerated_document.document_id,
-      )
-      if state is None or state.projection_pending:
+    for state in self.document_store.retrieval_states(query.scope.tenant_id, query.project_id):
+      if state.projection_pending:
         continue
       document = state.document
       if not canonical_document_is_visible(document, query):

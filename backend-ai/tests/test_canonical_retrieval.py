@@ -25,8 +25,9 @@ class CanonicalStore:
   def __init__(self, states):
     self.states = states
 
-  def retrieval_state(self, tenant_id, document_id):
-    return self.states.get((tenant_id, document_id))
+  def retrieval_states(self, tenant_id, _project_id, document_ids):
+    return [state for (tenant, key), state in self.states.items()
+            if tenant == tenant_id and key in document_ids]
 
 
 def document(document_id, *, text="Canonical content", project_id="project-1", acl_subjects=None, **updates):
@@ -136,7 +137,7 @@ def test_retrieval_propagates_canonical_store_failures_instead_of_using_projecti
   source = document("doc-1")
 
   class UnavailableStore:
-    def retrieval_state(self, _tenant_id, _document_id):
+    def retrieval_states(self, _tenant_id, _project_id, _document_ids):
       raise RuntimeError("mongo unavailable")
 
   retriever = CanonicalRetriever(

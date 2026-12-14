@@ -54,3 +54,23 @@ def test_hybrid_rejects_corrupted_or_incompatible_artifacts():
       HybridHead.from_dict({**head.to_dict(), **patch})
   with pytest.raises(ValueError):
     HybridHead.from_dict({})
+
+
+def test_cross_calibration_predicts_every_training_group_once_without_fitting_its_words(monkeypatch):
+  from app.hybrid_head import HybridHead
+
+  texts = [f"word{i}" for i in range(8)]
+  folds = [(list(range(4)), list(range(4, 8))), (list(range(4, 8)), list(range(4)))]
+  observed = []
+  original = HybridHead.logits
+
+  def checked(head, queries, vectors):
+    assert set(queries).isdisjoint(head.word.vocabulary_)
+    observed.extend(queries)
+    return original(head, queries, vectors)
+
+  monkeypatch.setattr(HybridHead, "logits", checked)
+  head, temperature = HybridHead.fit_calibrated(texts, VECTORS, LABELS, folds)
+  assert sorted(observed) == texts
+  assert set(texts) == set(head.word.vocabulary_)
+  assert 0.5 <= temperature <= 5.01

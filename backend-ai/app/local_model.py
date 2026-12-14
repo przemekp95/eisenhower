@@ -22,6 +22,7 @@ from .hybrid_head import HybridHead
 from .onnx_minilm import HYBRID, OnnxMiniLM
 from .defaults import QUADRANT_NAMES, get_quadrant_name, normalize_language
 from .evaluation import (
+  decision_threshold,
   centroid_logits,
   classification_metrics,
   conservative_training_group_ids,
@@ -209,7 +210,9 @@ class LocalMiniLMClassifier:
           confidence=round(probabilities[quadrant], 4),
           probabilities=[round(value, 4) for value in probabilities],
           similar_examples=self._find_similar_examples_for_embedding(embedding, limit=limit),
-          requires_confirmation=probabilities[quadrant] < self.settings.local_model_confidence_threshold,
+          requires_confirmation=probabilities[quadrant] < decision_threshold(
+            quadrant, self.settings.local_model_confidence_threshold,
+          ),
           confidence_calibrated=self._calibration_fitted,
         )
       )
@@ -332,21 +335,19 @@ class LocalMiniLMClassifier:
       folds = stratified_group_kfold_indices(labels, conservative_training_group_ids(cleaned_records), seed=7)
       if len(folds) != 5:
         raise ModelNotReadyError("Hybrid calibration requires five independent groups per class.")
+      candidate_head, temperature = HybridHead.fit_calibrated(texts, embeddings, labels, folds)
+      # Keep the centroid comparison on its original independent split.
       train_indices, calibration_indices = folds[0]
       validation_skipped = False
-      candidate_head = HybridHead.fit(
-        [texts[i] for i in train_indices], [embeddings[i] for i in train_indices], [labels[i] for i in train_indices]
-      )
     else:
       train_indices, stopping_indices, calibration_indices, validation_skipped = three_way_split_indices(labels)
       candidate_head = self._fit_mlp(embeddings, labels, train_indices, stopping_indices, embedding_dim)
-
-    temperature = 1.0
-    if calibration_indices:
-      validation_logits = self._logits_for_head(
-        candidate_head, [embeddings[i] for i in calibration_indices], [texts[i] for i in calibration_indices]
-      )
-      temperature = fit_temperature(validation_logits, [labels[index] for index in calibration_indices])
+      temperature = 1.0
+      if calibration_indices:
+        validation_logits = self._logits_for_head(
+          candidate_head, [embeddings[i] for i in calibration_indices], [texts[i] for i in calibration_indices]
+        )
+        temperature = fit_temperature(validation_logits, [labels[index] for index in calibration_indices])
     calibration_fitted = bool(calibration_indices)
 
     trained_at = utc_now()

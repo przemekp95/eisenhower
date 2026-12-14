@@ -68,6 +68,18 @@ class HybridHead:
     model = LogisticRegression().fit(_features(texts, vectors, dimension, word, char), labels)
     return cls(dimension, word, char, model.coef_, model.intercept_)
 
+  @classmethod
+  def fit_calibrated(cls, texts, vectors, labels, folds):
+    """Fit the temperature from held-out predictions, then refit one portable head."""
+    from .evaluation import fit_temperature
+
+    logits, held_out = [], []
+    for train, test in folds:
+      fold = cls.fit([texts[i] for i in train], [vectors[i] for i in train], [labels[i] for i in train])
+      logits.extend(fold.logits([texts[i] for i in test], [vectors[i] for i in test]))
+      held_out.extend(labels[i] for i in test)
+    return cls.fit(texts, vectors, labels), fit_temperature(logits, held_out)
+
   def logits(self, texts, vectors) -> list[list[float]]:
     if len(texts) == len(vectors) == 0:
       return []

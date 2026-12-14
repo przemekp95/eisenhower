@@ -3,7 +3,7 @@ from typing import Any
 import math
 
 from .config import Settings
-from .evaluation import assess_promotion
+from .evaluation import assess_promotion, decision_threshold
 
 
 def classifier_gate(settings: Settings, report: dict[str, Any]) -> dict[str, Any]:
@@ -57,6 +57,8 @@ def classifier_gate(settings: Settings, report: dict[str, Any]) -> dict[str, Any
         "minimum": settings.local_model_minimum_language_macro_f1,
       }
     )
+  if selective_metrics.get("accepted_urgent_discards") != 0:
+    gate_reasons.append({"code": "unsafe_urgent_discard"})
   if selective_metrics["coverage"] < settings.local_model_minimum_automatic_coverage:
     gate_reasons.append(
       {
@@ -92,6 +94,7 @@ def production_metrics_pass(settings: Settings, report: dict[str, Any], count: i
         or set(candidate["per_class"]) != {"0", "1", "2", "3"}
         or not {"pl", "en"}.issubset(candidate["by_language"])
         or selective["threshold"] != settings.local_model_confidence_threshold
+        or selective["discard_threshold"] != decision_threshold(3, settings.local_model_confidence_threshold)
         or leakage["threshold"] != settings.local_model_semantic_leakage_threshold):
       return False
     rates = [

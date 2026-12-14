@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from hashlib import sha256
-from typing import Protocol
+from typing import Iterable, Protocol
 
 from .errors import ProjectionUnavailable
 from .models import RetrievalHit, RetrievalQuery, SourceDocument
@@ -29,6 +29,9 @@ class CanonicalDocumentStore(Protocol):
   def pending_documents(self, tenant_id: str, project_id: str | None = None) -> list[SourceDocument]: ...
   def project_documents(self, tenant_id: str, project_id: str | None = None) -> list[SourceDocument]: ...
   def get(self, tenant_id: str, document_id: str) -> SourceDocument | None: ...
+  def retrieval_states(
+    self, tenant_id: str, project_id: str | None, document_ids: set[str] | None = None,
+  ) -> Iterable[CanonicalDocumentState]: ...
   def retrieval_state(self, tenant_id: str, document_id: str) -> CanonicalDocumentState | None: ...
 
 
@@ -68,8 +71,16 @@ class CanonicalRetriever:
     candidates = self.projection.retrieve(query.model_copy(update={"limit": candidate_limit}))
     accepted: list[RetrievalHit] = []
     accepted_chunk_ids: set[str] = set()
+    if not candidates:
+      return []
+    states = {
+      state.document.document_id: state
+      for state in self.document_store.retrieval_states(
+        query.scope.tenant_id, query.project_id, {item.document_id for item in candidates},
+      )
+    }
     for candidate in candidates:
-      state = self.document_store.retrieval_state(query.scope.tenant_id, candidate.document_id)
+      state = states.get(candidate.document_id)
       if state is None or state.projection_pending:
         continue
       canonical = state.document
