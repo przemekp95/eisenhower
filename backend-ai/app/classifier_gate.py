@@ -92,8 +92,9 @@ def production_metrics_pass(settings: Settings, report: dict[str, Any], count: i
       return False
     if (candidate["sample_count"] != count
         or set(candidate["per_class"]) != {"0", "1", "2", "3"}
-        or not {"pl", "en"}.issubset(candidate["by_language"])
-        or selective["threshold"] != settings.local_model_confidence_threshold
+        or not {"pl", "en"}.issubset(candidate["by_language"])):
+      return False
+    if (selective["threshold"] != settings.local_model_confidence_threshold
         or selective["discard_threshold"] != decision_threshold(3, settings.local_model_confidence_threshold)
         or leakage["threshold"] != settings.local_model_semantic_leakage_threshold):
       return False
