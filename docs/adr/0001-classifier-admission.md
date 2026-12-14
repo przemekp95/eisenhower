@@ -72,6 +72,18 @@ Use `AI_CLASSIFIER_MEMORY_LIMIT=1536m` for the combined INT8 and OCR service wit
 
 Three isolated classifier HTTP runs with swap disabled peaked at 599 MiB. A 768 MiB container was killed with OCR plus classification at 12 and 40 MP. After a 2048 MiB sizing run, repeat tests at 1536 MiB used 802 MiB at 12 MP and 1184 MiB at 40 MP rounded up. Three additional runs each processed two dense 8000 × 5000 RGB pages alongside four classification clients. The highest peak was 1208.11 MiB, leaving over 20% of the limit free. This is the smallest 128 MiB increment meeting that margin for the measured peak. These synthetic PNG tests exclude the gateway and cannot bound all image formats or traffic patterns. Recheck with representative uploads before promotion.
 
+### Local machine review
+
+For an offline comparison with no manual labels, run from `backend-ai` with the local MiniLM snapshot cached and both artifact directories already prepared. The first directory is a new private report directory outside the repository. The other paths refer to immutable local copies of the generations under comparison.
+
+```sh
+HF_HUB_OFFLINE=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 venv/bin/python -m scripts.machine_review /tmp/eisenhower-review /path/to/legacy /path/to/hybrid
+```
+
+This optional diagnostic requires the three installed Lemonade models in `scripts/machine_review.py` on loopback port 18335. It sends only numbered task/context pairs from the fixed synthetic pool. Each model sees a different order with no classifier predictions, internal strata or other votes. Run the same command after interruption to reuse completed batches. A finished report is never overwritten.
+
+The local report records pairwise agreement, Cohen's kappa, majority labels, unresolved IDs, per-language metrics and artifact hashes. Three different votes count as unresolved and are excluded from both classifiers' denominators. Treat this as model agreement only. Shared biases can survive unanimous votes. Keep all machine labels away from training, tuning, human reviewers and production approval. A human pass must stay blind. If these examples influence model development, reserve a new independent pool for final qualification.
+
 ## Consequences
 
 Block deployment until two humans complete the [blind packet](../../backend-ai/evaluation/production-v1/annotation-guide.md), agreement and adjudication pass, and the newly evaluated artifact, approved pointer and frozen evaluation are installed together. Exercise readiness and an authenticated classification in an isolated candidate before promotion. Preserve the previous release and paired artifacts for rollback. Changing only a filename, digest or profile cannot qualify an old model.

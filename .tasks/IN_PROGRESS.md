@@ -12,6 +12,7 @@
 - Compare hybrid classifiers and inference cost offline, isolate model responsibilities and verify contextual suggestions, corrections and deployment constraints.
 - Enforce the web TypeScript contract during build and correct stale fixtures and the lifecycle label.
 - Prepare an offline MiniLM INT8 generation with word and character TF-IDF and logistic regression. Test it through the classifier HTTP app within 768 MiB. Keep development artifacts out of production admission.
+- Automate local machine-only panel scoring and disagreement reporting without modifying human evidence or promotion.
 - Verify locally and record independent human annotation and rollout prerequisites.
 
 ### Verification

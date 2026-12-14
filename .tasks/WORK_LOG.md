@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-14 — TASK-068 added resumable offline comparison using three local model reviewers. Reports remain machine-only and separate from the human admission process. No change to deployment or to the running classifier.
+
 2026-12-14 — TASK-068 calibrated the example classifier limit at 1536 MiB for concurrent classification and 40 MP OCR after reproducing OOM at 768 MiB. Verified Compose rendering. No running service was changed.
 
 2026-12-14 — TASK-068 added the offline hybrid builder, bundle checks, startup inference and isolated HTTP tests under 768 MiB. The candidate remains development-only pending two independent human annotations per task and production admission.

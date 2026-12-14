@@ -1,0 +1,90 @@
+import json
+import pytest
+
+from scripts import machine_review as review
+
+
+def test_binding_and_strict_output():
+  rows = [{"id": "a", "task": "A", "context": "B", "quadrant": 3},
+          {"id": "b", "task": "C", "context": "D"}]
+  assert "quadrant" not in review.prompt(rows)
+  assert review.decode('{"2":1,"1":0}', 2) == [0, 1]
+  for raw in ('{"1":0}', '{"1":true,"2":3}', '{"1":0,"1":1,"2":2}', '{"1":0,"2":4}', '[]'):
+    with pytest.raises(ValueError):
+      review.decode(raw, 2)
+
+
+def test_machine_ties_and_checkpoint(tmp_path):
+  rows = [{"id": str(i), "task": "text", "context": str(i)} for i in range(3)]
+  def ask(model, batch):
+    return [int(row["id"]) for row in batch]
+  votes = review.collect(rows, tmp_path, ask)
+  assert review.collect(rows, tmp_path, None) == votes
+  assert review.majority([0, 1, 2]) is None
+  assert review.majority([0, 1, 0]) == 0
+  assert not any("quadrant" in json.loads(p.read_text()) for p in tmp_path.glob("*.json"))
+  with pytest.raises(ValueError):
+    review.collect(rows[:-1], tmp_path, None)
+
+
+def test_report_preserves_abstentions_and_keeps_model_votes_out_of_human_gate():
+  rows = [{"id": str(i), "language": "pl"} for i in range(4)]
+  votes = {m: dict(zip("0123", [0, 1, 2, i])) for i, m in enumerate(review.MODELS)}
+  report = review.summarize(rows, votes)
+  assert report["unresolved"] == ["3"]
+  assert report["support"] == 3
+  assert report["production_eligible"] is False
+  assert report["labels"]["3"] is None
+  assert "examples" not in report and "governance" not in report
+
+
+def test_machine_review_cannot_be_frozen_or_pass_production_admission():
+  from app.evaluation import evaluation_governance_issues
+  from scripts.measure_annotation_agreement import parse_decisions
+
+  rows = [{"id": str(i), "language": "en"} for i in range(4)]
+  votes = {m: dict(zip("0123", range(4))) for m in review.MODELS}
+  report = review.summarize(rows, votes)
+  assert report["unanimous"] == 4
+  assert evaluation_governance_issues(report, profile="production")
+  with pytest.raises(ValueError):
+    parse_decisions(json.dumps(report).encode(), "machine")
+
+
+def test_local_request_contains_only_blind_fields(monkeypatch):
+  from io import BytesIO
+
+  class Server:
+    def open(self, request, timeout):
+      assert request.full_url == "http://127.0.0.1:18335/api/v1/chat/completions"
+      assert timeout > 0
+      body = json.loads(request.data)
+      assert len(body["messages"]) == 1
+      assert "do-not-share" not in body["messages"][0]["content"]
+      return BytesIO(json.dumps({
+        "model": body["model"], "choices": [{"message": {"content": '{"1":2}'}}],
+      }).encode())
+
+  monkeypatch.setattr(review, "build_opener", lambda *_: Server())
+  assert review.ask(review.MODELS[0], [{
+    "task": "Title", "context": "Text", "id": "do-not-share", "prediction": "do-not-share",
+  }]) == [2]
+
+
+def test_refuse_missing_local_models(monkeypatch):
+  from io import BytesIO
+
+  class Server:
+    def open(self, request, timeout):
+      assert request.full_url == "http://127.0.0.1:18335/api/v1/models"
+      return BytesIO(b'{"data":[{"id":"Gemma4-26B","downloaded":false}]}')
+
+  monkeypatch.setattr(review, "build_opener", lambda *_: Server())
+  with pytest.raises(ValueError, match="installed"):
+    review.require_installed()
+
+
+def test_machine_score_does_not_create_or_train_a_missing_model(tmp_path):
+  with pytest.raises(FileNotFoundError):
+    review.score([], {}, tmp_path)
+  assert not list(tmp_path.iterdir())
