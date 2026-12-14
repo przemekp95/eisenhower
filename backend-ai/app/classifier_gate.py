@@ -6,6 +6,29 @@ from .config import Settings
 from .evaluation import assess_promotion, decision_threshold
 
 
+def panel_slices_pass(settings, slices):
+  """A short title may abstain more often. Accepted suggestions must stay reliable."""
+  if not isinstance(slices, dict):
+    return False
+  for mode in ("title", "context"):
+    for lang in ("pl", "en"):
+      metrics = slices.get(f"{mode}.{lang}", {})
+      if not isinstance(metrics, dict):
+        return False
+      accuracy = metrics.get("accepted_accuracy")
+      threshold = settings.local_model_confidence_threshold
+      if (type(accuracy) not in (int, float)
+          or not settings.local_model_minimum_selective_accuracy <= accuracy <= 1
+          or metrics.get("accepted_urgent_discards") != 0):
+        return False
+      if (metrics.get("threshold") != threshold
+          or metrics.get("discard_threshold") != decision_threshold(3, threshold)
+          or not 0 < metrics.get("coverage", 0) <= 1
+          or (mode == "context" and metrics["coverage"] < settings.local_model_minimum_automatic_coverage)):
+        return False
+  return True
+
+
 def classifier_gate(settings: Settings, report: dict[str, Any]) -> dict[str, Any]:
   candidate_metrics = report["candidate"]
   baseline_metrics = report["centroid_baseline"]
@@ -28,6 +51,8 @@ def classifier_gate(settings: Settings, report: dict[str, Any]) -> dict[str, Any
   )
   gate_reasons = gate["reasons"]
   gate_reasons.extend(governance_issues)
+  if "panel_slices" in report and not panel_slices_pass(settings, report["panel_slices"]):
+    gate_reasons.append({"code": "weak_machine_panel_slice"})
   approved_sha256 = settings.local_model_approved_evaluation_sha256
   if settings.local_model_evaluation_profile == "production":
     if approved_sha256 is None:

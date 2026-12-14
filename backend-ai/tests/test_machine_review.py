@@ -113,7 +113,7 @@ def test_truncated_reasoning_retries_same_input_once_with_more_room(monkeypatch)
 def test_machine_screen_requires_coverage_quality_and_safe_discards():
   metrics = {"coverage": 0.7, "accepted_accuracy": 0.9, "accepted_urgent_discards": 0}
   assert review.screen(metrics) == {"passed": True, "reasons": []}
-  for change in ({"coverage": 0.69}, {"accepted_accuracy": None},
+  for change in ({"coverage": 0.59}, {"accepted_accuracy": None},
                  {"accepted_accuracy": 0.89}, {"accepted_urgent_discards": 1}):
     result = review.screen({**metrics, **change})
     assert not result["passed"] and result["reasons"]

@@ -142,3 +142,30 @@ def test_validation_aggregation_fails_closed_on_quality_drift():
 
   with pytest.raises(ValueError, match="quality drift"):
     aggregate_repeated_reports(repetitions)
+
+
+def test_refusals_do_not_hide_adjacent_errors_or_empty_slices():
+  from app.rag.task049_evaluation import refusal_checks
+  rows = [dict(case_id=str(i), expected_no_answer=True, actual_no_answer=i > 1) for i in range(40)]
+  adjacent = {str(i) for i in range(20)}
+  checks = refusal_checks(rows, adjacent)
+  assert checks == {"global.refusal": True, "adjacent.refusal": False}
+  rows[0]["actual_no_answer"] = True
+  assert all(refusal_checks(rows, adjacent).values())
+  assert not all(refusal_checks(rows, set()).values())
+  assert not all(refusal_checks(rows, adjacent | {"missing"}).values())
+  assert not all(refusal_checks(rows + rows, adjacent).values())
+
+
+def test_next_retrieval_gate_preserves_safety_and_rejects_bad_ranking():
+  from app.rag.task049_evaluation import review_retrieval
+  trial = report(no_answer=.97)
+  trial["cases"] = [dict(case_id=str(i), expected_no_answer=i < 48, actual_no_answer=1 < i < 48,
+                         language="pl" if i % 2 else "en") for i in range(80)]
+  hard = {str(i) for i in range(48)}
+  assert all(review_retrieval(trial, hard).values())
+  trial["metrics"]["forbidden_hit_rate"] = .001
+  assert not all(review_retrieval(trial, hard).values())
+  trial["metrics"]["forbidden_hit_rate"] = 0
+  trial["metrics"]["recall_at_k"] = .89
+  assert not all(review_retrieval(trial, hard).values())

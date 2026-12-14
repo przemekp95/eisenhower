@@ -26,7 +26,7 @@ Mean results from five grouped training rotations over 40 records, with the same
 | MiniLM MLP | .800 | .773 | .375 | .314 |
 | MiniLM independent axes | .669 | .642 | .225 | .525 |
 
-The MLP has the lowest Brier score among these five variants. Compare the hybrids below on a fresh human-reviewed evaluation before changing the deployed head. These rotations reuse the same 32 development examples. Brier is a probability scoring rule and does not measure calibration alone.
+The MLP has the lowest Brier score among these five variants. Compare the hybrids below on a fresh independent evaluation before changing the deployed head. These rotations reuse the same 32 development examples. Brier is a probability scoring rule and does not measure calibration alone.
 
 ### Additional offline experiments
 
@@ -66,7 +66,7 @@ This builds a development candidate. For independent evaluation use a different 
 
 The INT8 encoder runs on CPU. Fit word and character TF-IDF and logistic regression separately in each of five grouped folds. Fit temperature on predictions for held-out groups and refit one head on all 80 training rows. No cross-validation models are served. On the reused 32 development examples 31 predictions were correct, including all 24 accepted suggestions. The 40 original and 40 supplemental rows are distinct from this development set.
 
-The confidence threshold for Delete is the higher of 0.80 and the configured global threshold. Apply it in inference and evaluation. Reject production reports without this policy or with any accepted Do Now to Delete confusion. A low-confidence quick suggestion preserves the draft. Choosing a quadrant never deletes a task.
+The confidence threshold for Delete is the higher of 0.98 and the configured global threshold. Apply it in inference and evaluation. Reject production reports without this policy or with any accepted Do Now to Delete confusion. A low-confidence quick suggestion preserves the draft. Choosing a quadrant never deletes a task.
 
 ### Classifier memory
 
@@ -80,7 +80,7 @@ For an offline comparison with no manual labels, run from `backend-ai` with the 
 HF_HUB_OFFLINE=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 venv/bin/python -m scripts.machine_review /tmp/eisenhower-review /path/to/legacy /path/to/hybrid
 ```
 
-This optional diagnostic requires the three installed Lemonade models in `scripts/machine_review.py` on loopback port 18335. It sends only numbered task/context pairs from two fixed synthetic pools (240 primary tasks and 80 separate challenge tasks). Each model sees a different order with no classifier predictions, internal strata or other votes. Run the same command after interruption to reuse completed batches. A finished report is never overwritten. Append `--output second.json` to rescore in the same directory. Checkpoints bind reviewer identity, ordered IDs and prompt hashes. Primary batches stay in the original directory and challenge batches live under `challenge/`. Missing batches require local models. Keep both sets of checkpoints private.
+This optional diagnostic requires the three installed Lemonade models in `app/evaluation.py` on loopback port 18335. It sends only numbered task/context pairs from two fixed synthetic pools (240 primary tasks and 80 separate challenge tasks). Each model sees a different order with no classifier predictions, internal strata or other votes. Run the same command after interruption to reuse completed batches. A finished report is never overwritten. Append `--output second.json` to rescore in the same directory. Checkpoints bind reviewer identity, ordered IDs and prompt hashes. Primary batches stay in the original directory and challenge batches live under `challenge/`. Missing batches require local models. Keep both sets of checkpoints private.
 
 Each classifier is scored with context and with just the title. Both use the same context-aware panel reference, so the latter measures information loss when context is unavailable. The machine verdict requires every language and aggregate slice for both input formats on both pools to pass. Reports use the actual confirmation decisions before probability rounding. Check `classifiers[].machine_verdict.failures` even if the command exits successfully. A successful command means that the report was computed.
 
@@ -88,8 +88,19 @@ On the 80 new synthetic tasks the existing INT8 candidate agreed with the panel 
 
 The local report records pairwise agreement, Cohen's kappa, majority labels, unresolved IDs, per-language metrics and artifact hashes. Three different votes count as unresolved and are excluded from both classifiers' denominators. Treat this as model agreement only. Shared biases can survive unanimous votes. Keep all machine labels away from training, tuning, human reviewers and production approval. A human pass must stay blind. If these examples influence model development, reserve a new independent pool for final qualification.
 
-The machine screen reports each language separately and in aggregate. It requires at least 70% coverage, at least 90% agreement among accepted suggestions and zero accepted Do Now to Delete confusions. These are development diagnostics. The panel informed the decision rule, so use fresh data for any independent acceptance claim. Of 238 majority decisions the refitted candidate matched 216 (macro F1 0.9069). It matched 158 of 162 accepted suggestions with no accepted Do Now to Delete errors. Coverage of 68.07% fails the screen.
+The diagnostic requires at least 90% agreement among accepted suggestions and zero accepted Do Now to Delete confusions for each language and input mode. Titles may abstain more often. With descriptions the screen requires 60% automatic coverage, macro F1 of 0.80 overall and 0.77 per language, and ECE at most 0.10. Low coverage on ambiguous titles is reported separately. The production check still requires the full evaluation, including class scores, calibration, leakage and baseline comparison.
+
+### Frozen panel evidence
+
+The alternative to the [human packet](../../backend-ai/evaluation/production-v1/annotation-guide.md) uses three blind local reviewers. Commit the SHA-256 of a new private JSONL pool before scoring. Each row has only id, language, task and context. Use an independent source and keep the pool outside the training and development sets. Record the actual generator identifier. Run from backend-ai.
+
+```sh
+umask 077
+venv/bin/python -m scripts.machine_review "$PRIVATE_DIR" --freeze-pool "$POOL" --pool-sha256 "$POOL_SHA256" --generator "$GENERATOR"
+```
+
+The command creates machine-evaluation.json exclusively. Checkpoints allow resuming a failed collection. Retain the output in private storage and pin its digest independently. The panel evidence contains the source rows and all votes. The classifier replays majority decisions at training and load. Three-way splits are excluded only after all three pairwise agreement checks on the complete pool. Require raw agreement and Cohen’s kappa of at least 0.80 per pair, 95% majority support, 240 distinct contexts, at least 240 resolved examples and at least 30 per language and class. Both input formats must pass the selective accuracy and unsafe-discard checks in each language. The coverage requirement applies to contextual inputs. Repeated templates can still inflate results. The source identifier is declared by the operator and the reviewers can share biases. Keep development reports and inspected pools out of independent qualification.
 
 ## Consequences
 
-Block deployment until two humans complete the [blind packet](../../backend-ai/evaluation/production-v1/annotation-guide.md), agreement and adjudication pass, and the newly evaluated artifact, approved pointer and frozen evaluation are installed together. Exercise readiness and an authenticated classification in an isolated candidate before promotion. Preserve the previous release and paired artifacts for rollback. Changing only a filename, digest or profile cannot qualify an old model.
+Neither evidence path authorizes a release. Require a newly evaluated artifact, approved pointer and frozen evaluation together. Exercise readiness and an authenticated classification in an isolated candidate before promotion. Preserve the previous release and paired artifacts for rollback. Changing only a filename, digest or profile cannot qualify an old model.

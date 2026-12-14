@@ -211,6 +211,8 @@ def load_evaluation_dataset(path: Path, *, training_texts: list[str]) -> dict[st
     raise ValueError("Evaluation dataset must contain a non-empty examples list.")
 
   training_keys = {normalize_text(text) for text in training_texts if text.strip()}
+  panel = (payload.get("governance") or {}).get("approval_kind") == "machine-panel-v1"
+  training_titles = {normalize_text(text.split("\nContext: ", 1)[0]) for text in training_texts} if panel else set()
   seen_ids: set[str] = set()
   seen_texts: set[str] = set()
   normalized_examples: list[dict[str, Any]] = []
@@ -228,7 +230,7 @@ def load_evaluation_dataset(path: Path, *, training_texts: list[str]) -> dict[st
       raise ValueError("Evaluation texts must be present and unique.")
     if quadrant not in CLASS_IDS:
       raise ValueError("Evaluation quadrants must be in range 0..3.")
-    if text_key in training_keys:
+    if text_key in training_keys or normalize_text(text.split("\nContext: ", 1)[0]) in training_titles:
       raise ValueError(f"Evaluation example {example_id} overlaps training data.")
     seen_ids.add(example_id)
     seen_texts.add(text_key)
@@ -256,6 +258,65 @@ def load_evaluation_dataset(path: Path, *, training_texts: list[str]) -> dict[st
   }
 
 
+PANEL_MODELS = ("Gemma4-26B", "Qwen3.5-27B-GGUF", "gpt-oss-20b-mxfp4-GGUF")
+
+
+def freeze_panel(rows, votes, generator):
+  """Rebuild machine evidence from the full blind pool, including abstentions."""
+  if (not isinstance(generator, str) or not generator.strip()
+      or generator.strip().casefold() in {model.casefold() for model in PANEL_MODELS}
+      or set(votes) != set(PANEL_MODELS)):
+    raise ValueError("A separate generator and three distinct panel models are required.")
+  ids = {row["id"] for row in rows}
+  if len(ids) != len(rows) or any(set(ballot) != ids for ballot in votes.values()):
+    raise ValueError("Every reviewer must cover the same unique pool.")
+  agreements = [annotation_agreement(votes[left], votes[right])
+                for i, left in enumerate(PANEL_MODELS) for right in PANEL_MODELS[i + 1:]]
+  if any(min(pair["raw_agreement"], pair["cohen_kappa"]) < 0.80 for pair in agreements):
+    raise ValueError("Weak pairwise reviewer agreement.")
+  if len({normalize_text(row["context"]) for row in rows}) < 240:
+    raise ValueError("Require at least 240 distinct contexts to exclude template repetition.")
+  examples = []
+  seen = set()
+  for row in rows:
+    key = row["id"]
+    task, context = row["task"].strip(), row["context"].strip()
+    text = f"{task}\nContext: {context}"
+    normalized = normalize_text(text)
+    if not key.strip() or not task or not context or "\nContext: " in task:
+      raise ValueError("Invalid panel identifier, title or description.")
+    if normalized in seen or row["language"] not in {"pl", "en"} or len(text) > 500:
+      raise ValueError("Invalid or duplicate panel example.")
+    seen.add(normalized)
+    label, count = Counter(ballot[key] for ballot in votes.values()).most_common(1)[0]
+    if count >= 2:
+      examples.append({"id": key, "language": row["language"], "text": text,
+                       "quadrant": label, "semantic_group_id": key})
+  counts = Counter((item["language"], item["quadrant"]) for item in examples)
+  if (len(examples) < max(240, len(rows) * 0.95)
+      or any(counts[lang, q] < 30 for lang in ("pl", "en") for q in CLASS_IDS)):
+    raise ValueError("Insufficient majority support or language/class representation.")
+  return {
+    "name": "local-panel-v1",
+    "governance": {
+      "approval_kind": "machine-panel-v1", "frozen": True,
+      "panel": {"rows": rows, "votes": votes, "generator": generator},
+      "pairwise_agreement": agreements,
+    },
+    "examples": examples,
+  }
+
+
+def _panel_issues(dataset):
+  try:
+    rebuilt = freeze_panel(**dataset["governance"]["panel"])
+    if all(dataset[key] == value for key, value in rebuilt.items()):
+      return []
+  except (KeyError, ValueError, TypeError, AttributeError):
+    pass
+  return [{"code": "invalid_machine_panel_evidence"}]
+
+
 def evaluation_governance_issues(
   dataset: dict[str, Any],
   *,
@@ -270,6 +331,8 @@ def evaluation_governance_issues(
     return []
 
   governance = dataset.get("governance") or {}
+  if "panel" in governance or governance.get("approval_kind") == "machine-panel-v1":
+    return _panel_issues(dataset)
   examples = dataset.get("examples") or []
   issues: list[dict[str, Any]] = []
   if governance.get("status") != "approved":
@@ -393,7 +456,7 @@ def semantic_leakage_report(
 
 def decision_threshold(quadrant: int, threshold: float) -> float:
   """Require stronger evidence before suggesting that a task can be discarded."""
-  return max(threshold, 0.80) if quadrant == 3 else threshold
+  return max(threshold, 0.98) if quadrant == 3 else threshold
 
 
 def selective_classification_metrics(

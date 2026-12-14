@@ -1,0 +1,132 @@
+import copy
+import json
+
+import pytest
+
+from app import evaluation
+from app.config import load_settings
+from scripts import machine_review as review
+
+
+def sample():
+  rows = [dict(id=str(i), language="pl" if i < 128 else "en", task=f"Task {i}", context=f"details {i}")
+          for i in range(256)]
+  votes = {model: {row["id"]: i % 4 for i, row in enumerate(rows)} for model in review.MODELS}
+  return rows, votes
+
+
+def test_machine_evidence_is_distinct_replayable_and_fails_closed(tmp_path):
+  rows, votes = sample()
+  for i, model in enumerate(review.MODELS):
+    votes[model]["0"] = i
+  dataset = evaluation.freeze_panel(rows, votes, "other-generator")
+  path = tmp_path / "panel.json"
+  path.write_text(json.dumps(dataset))
+  data = evaluation.load_evaluation_dataset(path, training_texts=[])
+  assert data["governance"]["approval_kind"] == "machine-panel-v1"
+  assert "approved_by" not in data["governance"]
+  assert len(data["examples"]) == 255
+  assert evaluation.evaluation_governance_issues(data, profile="production") == []
+  for key in ("quadrant", "language", "text"):
+    changed = copy.deepcopy(data)
+    changed["examples"][0][key] = 3 if key == "quadrant" else "en"
+    assert evaluation.evaluation_governance_issues(changed, profile="production")
+  data["governance"]["panel"]["votes"][review.MODELS[0]]["0"] = 2
+  assert evaluation.evaluation_governance_issues(data, profile="production")
+
+
+def test_panel_rejects_bad_evidence():
+  rows, votes = sample()
+  with pytest.raises(ValueError):
+    evaluation.freeze_panel(rows, votes, review.MODELS[1])
+  with pytest.raises(ValueError):
+    evaluation.freeze_panel(rows[:-20], votes, "writer")
+  with pytest.raises(ValueError):
+    evaluation.freeze_panel(rows, dict(list(votes.items())[:2]), "writer")
+  for i in range(70):
+    votes[review.MODELS[0]][str(i)] = (i + 1) % 4
+  with pytest.raises(ValueError):
+    evaluation.freeze_panel(rows, votes, "writer")
+
+
+def test_context_coverage_and_conservative_discard():
+  settings = load_settings({"APP_ENV": "test", "LOCAL_MODEL_EVALUATION_PROFILE": "production"})
+  assert settings.local_model_minimum_automatic_coverage == .60
+  assert evaluation.decision_threshold(3, .55) == .98
+  assert evaluation.decision_threshold(3, .99) == .99
+  assert evaluation.decision_threshold(2, .55) == .55
+
+
+def test_freeze_from_local_checkpoints_rejects_reuse_and_stale_input(tmp_path):
+  from hashlib import sha256
+  rows, votes = sample()
+  pool = tmp_path / "pool.jsonl"
+  pool.write_text("".join(json.dumps(row) + "\n" for row in rows))
+  digest = sha256(pool.read_bytes()).hexdigest()
+  review.collect(rows, tmp_path, lambda model, batch: [votes[model][r["id"]] for r in batch])
+  with pytest.raises(ValueError):
+    review.freeze_local_pool(review.POOL, tmp_path, "writer", review.sha256(review.POOL))
+  with pytest.raises(ValueError):
+    review.freeze_local_pool(pool, tmp_path, "writer", "0" * 64)
+  path = review.freeze_local_pool(pool, tmp_path, "writer", digest)
+  assert path.stat().st_mode & 0o077 == 0
+  with pytest.raises(FileExistsError):
+    review.freeze_local_pool(pool, tmp_path, "writer", digest)
+  data = evaluation.load_evaluation_dataset(path, training_texts=[])
+  assert not evaluation.evaluation_governance_issues(data, profile="production")
+
+
+def test_screen_checks_calibration_language_and_titles():
+  result = dict(coverage=.60, accepted_accuracy=.91, accepted_urgent_discards=0)
+  assert review.screen(result, title=False)["passed"]
+  assert not review.screen(dict(result, coverage=.59), title=False)["passed"]
+  assert review.screen(dict(result, coverage=.30), title=True)["passed"]
+  assert not review.screen(dict(result, accepted_accuracy=.89), title=True)["passed"]
+  assert not review.screen(result, title=False, ece=.11, f1=.79)["passed"]
+  assert not review.screen(result, title=False, ece=.09, f1=.76, language="pl")["passed"]
+
+
+def test_panel_requires_both_input_formats_and_languages():
+  from app import classifier_gate
+  settings = load_settings({"APP_ENV": "test", "LOCAL_MODEL_EVALUATION_PROFILE": "production"})
+  metrics = dict(accepted_accuracy=.91, accepted_urgent_discards=0, coverage=.60, threshold=.55, discard_threshold=.98)
+  slices = {key: dict(metrics) for key in ("context.pl", "context.en", "title.pl", "title.en")}
+  assert classifier_gate.panel_slices_pass(settings, slices)
+  slices["title.pl"]["coverage"] = .3
+  assert classifier_gate.panel_slices_pass(settings, slices)
+  for change in (dict(accepted_accuracy=.89), dict(accepted_urgent_discards=1), dict(accepted_accuracy=None)):
+    assert not classifier_gate.panel_slices_pass(settings, {**slices, "title.pl": {**metrics, **change}})
+  assert not classifier_gate.panel_slices_pass(settings, {})
+
+
+def test_repeated_templates_cannot_be_frozen_as_independent_evidence():
+  rows, votes = sample()
+  for row in rows:
+    row["context"] = "One shared sentence"
+  with pytest.raises(ValueError, match="distinct"):
+    evaluation.freeze_panel(rows, votes, "writer")
+
+
+def test_panel_metrics_separate_title_from_context_and_handle_unsafe_deletion():
+  from app.local_model import panel_metrics
+  examples = [{"language": lang, "quadrant": 0} for lang in ("pl", "en")]
+  correct = [.99, .01, 0, 0]
+  unsafe = [0, 0, 0, 1.]
+  report = panel_metrics(examples, [correct, correct], [unsafe, correct], .55)
+  assert report["title.pl"]["accepted_urgent_discards"] == 1
+  assert report["context.pl"]["accepted_accuracy"] == 1
+  assert report["title.en"]["accepted_urgent_discards"] == 0
+
+
+def test_blind_titles_must_also_be_held_out(tmp_path):
+  rows, votes = sample()
+  data = evaluation.freeze_panel(rows, votes, "writer")
+  path = tmp_path / "bound.json"
+  path.write_text(json.dumps(data))
+  with pytest.raises(ValueError, match="overlap"):
+    evaluation.load_evaluation_dataset(path, training_texts=[" TASK  0\nContext: different details"])
+
+
+def test_panel_screen_never_accepts_nan():
+  bad = dict(coverage=.80, accepted_accuracy=float("nan"), accepted_urgent_discards=0)
+  assert not review.screen(bad, title=True)["passed"]

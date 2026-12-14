@@ -41,6 +41,20 @@ ARTIFACT_SCHEMA_VERSION = 2
 LABEL_CONTRACT = {"0": "Do Now", "1": "Delegate", "2": "Schedule", "3": "Delete"}
 
 
+def panel_metrics(examples, contextual, titles, threshold):
+  """Measure the two user input formats against identical majority decisions."""
+  result = {}
+  for language in ("pl", "en"):
+    indices = [i for i, example in enumerate(examples) if example["language"] == language]
+    for mode, probabilities in (("context", contextual), ("title", titles)):
+      rows = [probabilities[i] for i in indices]
+      result[f"{mode}.{language}"] = selective_classification_metrics(
+        [examples[i]["quadrant"] for i in indices],
+        [max(range(4), key=row.__getitem__) for row in rows], rows, threshold=threshold,
+      )
+  return result
+
+
 def utc_now() -> str:
   return datetime.now(tz=timezone.utc).isoformat()
 
@@ -566,6 +580,9 @@ class LocalMiniLMClassifier:
       raise ModelNotReadyError(message)
     items = json.loads(self.index_path.read_text(encoding="utf-8"))["items"]
     dataset = load_evaluation_dataset(path, training_texts=[item["text"] for item in items])
+    if (dataset["governance"].get("approval_kind") == "machine-panel-v1"
+        and "panel_slices" not in report):
+      raise ModelNotReadyError(message)
     if (evaluation_governance_issues(dataset, profile="production")
         or not production_metrics_pass(self.settings, report, len(dataset["examples"]))):
       raise ModelNotReadyError(message)
@@ -780,6 +797,13 @@ class LocalMiniLMClassifier:
       "centroid_baseline": baseline_metrics,
       "incumbent": incumbent_metrics,
     }
+    if dataset["governance"].get("approval_kind") == "machine-panel-v1":
+      titles = [text.split("\nContext: ", 1)[0] for text in evaluation_texts]
+      title_logits = self._logits_for_head(candidate_head, self._encode(titles), titles)
+      title_probs = softmax_rows(title_logits, temperature=temperature)
+      report["panel_slices"] = panel_metrics(
+        examples, candidate_probabilities, title_probs, self.settings.local_model_confidence_threshold,
+      )
     report["gate"] = classifier_gate(self.settings, report)
     return report
 

@@ -1,5 +1,14 @@
 # Done
 
+## TASK-072: Automate classifier evidence and check hard retrieval negatives
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Evaluate calibration and discard thresholds on grouped training predictions. Run local reviewers on a new bilingual pool.
+- Bind machine evidence to its source, reject weak slices and separate low-information titles from contextual use.
+- Measure fresh retrieval negatives, preserve isolation and verify policy regressions in CI.
+
 ## TASK-071: Check machine suggestions on separate bilingual pools
 **Priority:** P0 | **Tags:** ai, evaluation
 

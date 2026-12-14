@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-14 — TASK-072 added replayable local panel evidence with separate title and context checks, 0.98 for Delete and 60% context coverage. On 48 adjacent negatives the offline retrieval experiment refused 38, below 95%. Keep historical validation sealed and artifacts unchanged.
+
 2026-12-14 — TASK-071 added separate local machine review pools, title-only comparison and one-shot mobile context. None of the three candidates passed every slice. Offline RAG tests found four false returns on adjacent topics. No production artifact, retrieval policy or live environment changed.
 
 2026-12-14 — TASK-070 added grouped out-of-fold calibration, a machine-only screen, stricter discard decisions, mobile draft protection and batched RAG reads. Synthetic restore and API rollback passed. The candidate missed automatic coverage and RAG missed answerability and latency. Production qualification, physical release APK and live rollout remain open.

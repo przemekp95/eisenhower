@@ -615,3 +615,35 @@ def aggregate_repeated_reports(reports: list[dict], *, repetitions: int = 5) -> 
     "metrics": metrics,
     "repetitions": reports,
   }
+
+
+def refusal_checks(rows: list[dict], adjacent: set[str]) -> dict[str, bool]:
+  """Check actual negatives, without giving credit for unrelated positives."""
+  negatives = {row["case_id"] for row in rows if row["expected_no_answer"] is True}
+  refused = {row["case_id"] for row in rows if row["actual_no_answer"] is True}
+  unique = len({row["case_id"] for row in rows}) == len(rows)
+  return {
+    f"{key}.refusal": unique and bool(ids) and ids <= negatives and 100 * len(refused & ids) >= 95 * len(ids)
+    for key, ids in (("global", negatives), ("adjacent", adjacent))
+  }
+
+
+def review_retrieval(report: dict, adjacent: set[str]) -> dict[str, bool]:
+  """Prospective development screen. Leave the committed validation policies sealed."""
+  policy = {
+    "global": {"recall_at_k_min": .90, "mrr_at_k_min": .80, "no_answer_accuracy_min": .95},
+    "languages": {"recall_at_k_min": .85, "mrr_at_k_min": .75},
+    "latency": {"warm_p95_ms_max": 125},
+    "safety": {"forbidden_hit_rate_max": 0, "stale_hit_rate_max": 0,
+               "isolation_violation_rate_max": 0, "document_duplicate_rate_max": 0},
+  }
+  rows = report["cases"]
+  checks = _absolute_checks(report, policy)
+  checks.update(refusal_checks(rows, adjacent))
+  for lang in ("pl", "en"):
+    subset = [row for row in rows if row["language"] == lang]
+    checks[f"{lang}.sample"] = (
+      sum(row["case_id"] in adjacent for row in subset) >= 20
+      and any(row["expected_no_answer"] is False for row in subset)
+    )
+  return checks

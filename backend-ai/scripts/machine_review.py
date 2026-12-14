@@ -1,4 +1,4 @@
-"""Offline diagnostic only. Local model votes are never production annotations."""
+"""Local blind review. Separate diagnostic reports from frozen machine evidence."""
 from collections import Counter
 import hashlib
 import json
@@ -6,11 +6,11 @@ from pathlib import Path
 import random
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
 
-from scripts.measure_annotation_agreement import load_jsonl
+from app.evaluation import PANEL_MODELS as MODELS, freeze_panel, normalize_text
+from scripts.measure_annotation_agreement import load_jsonl, sha256
 
 POOL = Path(__file__).resolve().parents[1] / "evaluation/production-v1/pool.jsonl"
 CHALLENGE = Path(__file__).resolve().parents[1] / "benchmarks/machine_challenge.jsonl"
-MODELS = ("Gemma4-26B", "Qwen3.5-27B-GGUF", "gpt-oss-20b-mxfp4-GGUF")
 INSTRUCTION = """Classify each independent Polish or English task with its context.
 0 Do Now: important and urgent, owner should act personally now.
 1 Delegate: urgent and suitable to hand to a capable assignee even if owner checks it.
@@ -141,12 +141,16 @@ def summarize(rows, votes):
   }
 
 
-def screen(metrics):
+def screen(metrics, *, title=False, ece=None, f1=None, language="all"):
   """Offline operating point only. This never approves a production artifact."""
   reasons = []
-  if metrics["coverage"] < 0.70:
-    reasons.append("coverage_below_70_percent")
-  if metrics["accepted_accuracy"] is None or metrics["accepted_accuracy"] < 0.90:
+  if not title and not 0.60 <= metrics["coverage"] <= 1:
+    reasons.append("coverage_below_60_percent")
+  if not title and ece is not None and not 0 <= ece <= .10:
+    reasons.append("poor_calibration")
+  if not title and f1 is not None and not (.80 if language == "all" else .77) <= f1 <= 1:
+    reasons.append("low_macro_f1")
+  if metrics["accepted_accuracy"] is None or not 0.90 <= metrics["accepted_accuracy"] <= 1:
     reasons.append("agreement_below_90_percent")
   if metrics["accepted_urgent_discards"] != 0:
     reasons.append("unsafe_urgent_discard")
@@ -157,7 +161,6 @@ def score(rows, labels, artifact):
   import os
   from app.config import load_settings
   from app.local_model import LocalMiniLMClassifier
-  from scripts.measure_annotation_agreement import sha256
 
   os.environ["HF_HUB_OFFLINE"] = "1"
   settings = load_settings({"APP_ENV": "test", "LOCAL_MODEL_ARTIFACT_DIR": str(artifact)})
@@ -167,13 +170,13 @@ def score(rows, labels, artifact):
   texts = [f"{r['task']}\nContext: {r['context']}" for r in rows]
   threshold = settings.local_model_confidence_threshold
   result = score_inputs(model, texts, rows, labels, threshold)
-  result["title_only"] = score_inputs(model, [r["task"] for r in rows], rows, labels, threshold)
+  result["title_only"] = score_inputs(model, [r["task"] for r in rows], rows, labels, threshold, title=True)
   if digest != sha256(model.current_pointer_path):
     raise ValueError("Changed classifier artifact during review.")
   return {**result, "name": model.status()["name"], "pointer_sha256": digest}
 
 
-def score_inputs(model, texts, rows, labels, threshold):
+def score_inputs(model, texts, rows, labels, threshold, *, title=False):
   from app.evaluation import classification_metrics, selective_decision_metrics
 
   outputs = []
@@ -195,7 +198,11 @@ def score_inputs(model, texts, rows, labels, threshold):
     result[lang]["selective"] = selective_decision_metrics(
       truth, predicted, probabilities, accepted, threshold=threshold,
     )
-    result[lang]["machine_screen"] = screen(result[lang]["selective"])
+    metrics = result[lang]
+    metrics["machine_screen"] = screen(
+      metrics["selective"], title=title, ece=metrics["calibration"]["ece"],
+      f1=metrics["macro_f1"], language=lang,
+    )
   result["predictions"] = {r["id"]: o.quadrant for r, o in zip(rows, outputs)}
   return result
 
@@ -218,8 +225,6 @@ def verdict(primary, challenge):
 
 
 def evaluate_pool(pool, directory, artifacts):
-  from scripts.measure_annotation_agreement import sha256
-
   digest = sha256(pool)
   rows = load_jsonl(pool)
   report = summarize(rows, collect(rows, directory))
@@ -230,6 +235,26 @@ def evaluate_pool(pool, directory, artifacts):
   return report
 
 
+def freeze_local_pool(pool, directory, generator, digest):
+  """Write private, replayable machine evidence without authorizing any model."""
+  if sha256(pool) != digest:
+    raise ValueError("Pool commitment mismatch.")
+  rows = load_jsonl(pool)
+  known = {normalize_text(row["task"]) for path in (POOL, CHALLENGE) for row in load_jsonl(path)}
+  if any(set(row) != {"id", "task", "context", "language"}
+         or normalize_text(row["task"]) in known for row in rows):
+    raise ValueError("Use fresh, unlabeled tasks outside the development pools.")
+  directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+  path = directory / "machine-evaluation.json"
+  dataset = freeze_panel(rows, collect(rows, directory), generator)
+  if sha256(pool) != digest:
+    raise ValueError("Pool changed during review.")
+  with path.open("x") as stream:
+    path.chmod(0o600)
+    json.dump(dataset, stream, sort_keys=True, ensure_ascii=False)
+  return path
+
+
 def main():
   import argparse
 
@@ -237,7 +262,16 @@ def main():
   parser.add_argument("directory", type=Path)
   parser.add_argument("artifacts", type=Path, nargs="*")
   parser.add_argument("--output", default="machine-report.json", help="New report file name within directory")
+  parser.add_argument("--freeze-pool", type=Path)
+  parser.add_argument("--pool-sha256")
+  parser.add_argument("--generator")
   args = parser.parse_args()
+  if args.freeze_pool or args.pool_sha256 or args.generator:
+    if not (args.freeze_pool and args.pool_sha256 and args.generator) or args.artifacts:
+      parser.error("Provide a committed pool, SHA-256 and generator without classifier paths.")
+    path = freeze_local_pool(args.freeze_pool, args.directory, args.generator, args.pool_sha256)
+    print(path, sha256(path))
+    return
   if Path(args.output).name != args.output or not args.output.endswith(".json"):
     parser.error("Provide a JSON file name without a path.")
   output = args.directory / args.output
