@@ -57,7 +57,7 @@ def require_installed():
     raise ValueError(f"Local reviewers must already be installed: {sorted(set(MODELS) - installed)}")
 
 
-def ask(model, batch):
+def ask(model, batch, *, retry=False):
   keys = [str(i + 1) for i in range(len(batch))]
   schema = {"type": "object", "required": keys, "additionalProperties": False,
             "properties": {k: {"type": "integer", "enum": [0, 1, 2, 3]} for k in keys}}
@@ -66,14 +66,22 @@ def ask(model, batch):
           "response_format": {"type": "json_schema", "json_schema": {
             "name": "votes", "strict": True, "schema": schema,
           }}}
+  if retry:
+    body.update(max_tokens=8192, reasoning_effort="low")
   request = Request("http://127.0.0.1:18335/api/v1/chat/completions", json.dumps(body).encode(),
                     {"Content-Type": "application/json"})
   with build_opener(ProxyHandler({}), LocalOnly()).open(request, timeout=660) as response:
     result = json.load(response)
   if result["model"].removesuffix(":latest") != model:
     raise ValueError("Unexpected local reviewer.")
+  choice = result["choices"][0]
+  content = choice["message"].get("content") or ""
+  if not retry and model.startswith("gpt-oss-") and (
+    choice.get("finish_reason") == "length" or not content.strip()
+  ):
+    return ask(model, batch, retry=True)
   try:
-    return decode(result["choices"][0]["message"]["content"] or "", len(batch))
+    return decode(content, len(batch))
   except ValueError:
     if len(batch) <= 1:
       raise

@@ -88,3 +88,23 @@ def test_machine_score_does_not_create_or_train_a_missing_model(tmp_path):
   with pytest.raises(FileNotFoundError):
     review.score([], {}, tmp_path)
   assert not list(tmp_path.iterdir())
+
+
+def test_truncated_reasoning_retries_same_input_once_with_more_room(monkeypatch):
+  from io import BytesIO
+
+  calls = []
+  class Server:
+    def open(self, request, timeout):
+      body = json.loads(request.data)
+      calls.append(body)
+      choice = {"message": {"content": None}, "finish_reason": "length"} if len(calls) == 1 else {
+        "message": {"content": '{"1":0}'}, "finish_reason": "stop",
+      }
+      return BytesIO(json.dumps({"model": body["model"], "choices": [choice]}).encode())
+
+  monkeypatch.setattr(review, "build_opener", lambda *_: Server())
+  assert review.ask(review.MODELS[2], [{"task": "Title", "context": "Text"}]) == [0]
+  assert len(calls) == 2 and calls[0]["messages"] == calls[1]["messages"]
+  assert calls[1]["max_tokens"] > calls[0]["max_tokens"]
+  assert calls[1]["reasoning_effort"] == "low"
