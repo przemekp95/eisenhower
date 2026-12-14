@@ -1,3 +1,9 @@
+import {
+  priorityReview,
+  suggestionContext,
+  type PriorityReview,
+  type Quadrant,
+} from '@eisenhower/api-client';
 import { FormEvent, useMemo, useRef, useState } from 'react';
 import { DropResult } from '@hello-pangea/dnd';
 import { classifyTask, OCRResult } from '../services/api';
@@ -26,6 +32,8 @@ export function useMatrixController({
   translate,
 }: UseMatrixControllerOptions) {
   const [newTask, setNewTask] = useState<TaskInput>(EMPTY_TASK);
+  const [review, setReview] = useState<PriorityReview | null>(null);
+  const context = suggestionContext(newTask.title, newTask.description);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [createPending, setCreatePending] = useState(false);
@@ -66,6 +74,7 @@ export function useMatrixController({
 
   const invalidateSuggestion = () => {
     suggestionId.current += 1;
+    setReview(null);
     setAiLoading(false);
     setAiError(null);
   };
@@ -113,19 +122,27 @@ export function useMatrixController({
     }
   };
 
-  const handleSuggest = async () => {
+  const choosePriority = (choice: Quadrant) => {
+    invalidateSuggestion();
+    createOperationKeyRef.current = null;
+    setNewTask((current) => ({ ...current, ...quadrantToTaskState(choice) }));
+  };
+
+  const handleSuggest = async (text?: string) => {
     if (!newTask.title.trim()) {
       return;
     }
 
     const requestId = ++suggestionId.current;
+    setReview(null);
     setAiLoading(true);
     setAiError(null);
     try {
-      const prediction = await classifyTask(newTask.title);
+      const prediction = await classifyTask(text ?? newTask.title.trim());
       if (requestId !== suggestionId.current) return;
-      if (prediction.requires_confirmation || prediction.confidence_status === 'low') {
-        setAiError(translate('ai.analysis.uncertain'));
+      const next = priorityReview(prediction, { withDescription: Boolean(text) });
+      if (next) {
+        setReview(next);
         return;
       }
       createOperationKeyRef.current = null;
@@ -206,6 +223,9 @@ export function useMatrixController({
   };
 
   return {
+    review,
+    context,
+    choosePriority,
     aiError,
     aiLoading,
     createError,

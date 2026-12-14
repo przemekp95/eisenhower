@@ -116,6 +116,6 @@ it.each([{ requires_confirmation: true }, { confidence_status: 'low' }])(
     act(() => hook.current.updateNewTaskField('important', true));
     await act(async () => hook.current.handleSuggest());
     expect(hook.current.newTask).toMatchObject({ urgent: false, important: true });
-    expect(hook.current.aiError).toBe('ai.analysis.uncertain');
+    expect(hook.current.review).toEqual({ question: 'context', options: [] });
   }
 );

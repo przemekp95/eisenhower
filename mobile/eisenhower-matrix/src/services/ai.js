@@ -1,4 +1,4 @@
-import { createAiApi } from '@eisenhower/api-client';
+import { createAiApi, priorityReview } from '@eisenhower/api-client';
 import { mobileConfig } from '../config';
 import { clearTokens, getAccessToken } from '../authSession';
 
@@ -9,13 +9,14 @@ function getAiApi() {
   });
 }
 
-export async function suggestTaskQuadrant(title) {
+export async function suggestTaskQuadrant(title, withDescription = false) {
   const data = await getAiApi().classifyTask(title, true);
 
   return {
     urgent: data.urgent,
     important: data.important,
     source: 'central',
+    review: priorityReview(data, { withDescription }),
     requiresConfirmation: data.requires_confirmation === true || data.confidence_status === 'low',
   };
 }

@@ -1,6 +1,14 @@
 export const translations = {
   en: {
     languageCode: 'en',
+    priorityQuestions: {
+      owner: 'Who should handle this now?',
+      deadline: 'Does this need action today or can it wait?',
+      importance: 'Is this worth setting time aside for?',
+      priority: 'Which priority fits the consequences and deadline?',
+      handoff: 'Has someone taken responsibility for this task?',
+      context: 'Add a deadline or an owner to the description, or choose the priority manually.',
+    },
     title: 'Eisenhower Matrix',
     subtitle: 'Your tasks, priorities and delegated work in one place',
     matrixTitle: 'Quadrants',
@@ -174,6 +182,14 @@ export const translations = {
   },
   pl: {
     languageCode: 'pl',
+    priorityQuestions: {
+      owner: 'Kto powinien się tym zająć teraz?',
+      deadline: 'Czy trzeba działać dziś, czy sprawa może poczekać?',
+      importance: 'Czy warto zarezerwować na to czas?',
+      priority: 'Który priorytet pasuje do konsekwencji i terminu?',
+      handoff: 'Czy ktoś przejął odpowiedzialność za to zadanie?',
+      context: 'Dopisz w opisie termin lub osobę odpowiedzialną albo wybierz priorytet ręcznie.',
+    },
     title: 'Eisenhower Matrix',
     subtitle: 'Zadania, priorytety i delegowanie w jednym miejscu',
     matrixTitle: 'Kwadranty',

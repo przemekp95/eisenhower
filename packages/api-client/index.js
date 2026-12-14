@@ -1792,7 +1792,42 @@ function isExamplesByQuadrantDto(value) {
   );
 }
 
+function suggestionContext(title, description) {
+  const cleanTitle = title.trim();
+  const cleanDescription = description.trim();
+  const prefix = '\nContext: ';
+  const available = 500 - Array.from(cleanTitle).length - prefix.length;
+  if (!cleanTitle || !cleanDescription || available <= 0) return null;
+  const part = Array.from(cleanDescription.slice(0, 1000)).slice(0, available).join('').trimEnd();
+  return { text: cleanTitle + prefix + part, excerpt: part !== cleanDescription };
+}
+
+// Titles alone often omit who can act and when. A pair is a choice, not a calibrated set.
+function priorityReview(prediction, { withDescription = false, dueSoon = false, delegated = false } = {}) {
+  const scores = prediction.local_scores;
+  const manual = { question: 'context', options: [] };
+  if (!scores || Object.keys(scores).length !== 4) return manual;
+  const values = QUADRANT_DEFINITIONS.map(({ value }) => scores[value]);
+  if (values.some(score => !Number.isFinite(score) || score < 0 || score > 1)
+      || Math.abs(values.reduce((sum, score) => sum + score, 0) - 1) > 0.00021) return manual;
+  const ordered = [...QUADRANT_DEFINITIONS].sort((a, b) => scores[b.value] - scores[a.value]);
+  const [first, second, third] = ordered;
+  if (scores[first.value] !== scores[prediction.quadrant]) return manual;
+  if (withDescription && first.value !== 3 && !delegated && !(dueSoon && !first.urgent)
+      && !prediction.requires_confirmation && prediction.confidence_status === 'accepted'
+      && scores[first.value] > 0.5) return null;
+  if (scores[second.value] === scores[third.value]) return manual;
+  let question = 'priority';
+  if (delegated) question = 'handoff';
+  else if (first.urgent && second.urgent) question = 'owner';
+  else if (first.important === second.important) question = 'deadline';
+  else if (first.urgent === second.urgent) question = 'importance';
+  return { question, options: [first, second] };
+}
+
 module.exports = {
+  suggestionContext,
+  priorityReview,
   AI_API_PATHS,
   CALENDAR_API_PATHS,
   QUADRANT_DEFINITIONS,

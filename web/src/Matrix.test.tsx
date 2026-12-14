@@ -802,7 +802,7 @@ describe('Matrix', () => {
     );
   });
 
-  it('applies AI suggestion to the task form', async () => {
+  it('clarifies a title before changing draft flags and shares the description only on request', async () => {
     classifyTask.mockResolvedValue({
       task: 'urgent client deadline',
       urgent: true,
@@ -811,7 +811,8 @@ describe('Matrix', () => {
       quadrant_name: 'Do Now',
       timestamp: new Date().toISOString(),
       method: 'local-minilm',
-      local_scores: {},
+      confidence_status: 'accepted',
+      local_scores: { 0: 0.74, 1: 0.2, 2: 0.05, 3: 0.01 },
       similar_examples_used: 0,
       top_similar_examples: [],
     });
@@ -833,11 +834,33 @@ describe('Matrix', () => {
     });
     fireEvent.click(screen.getByText(/Zasugeruj kwadrant/i));
 
+    const alternative = await screen.findByRole('button', { name: 'Wybierz: Deleguj' });
+    expect(screen.getAllByRole('checkbox')[0]).not.toBeChecked();
+    expect(screen.getByText(/Kto powinien/)).toBeInTheDocument();
+    fireEvent.click(alternative);
+    expect(screen.getAllByRole('checkbox')[0]).toBeChecked();
+    expect(screen.getAllByRole('checkbox')[1]).not.toBeChecked();
+    expect(classifyTask).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByPlaceholderText('Opis'), { target: { value: '📝'.repeat(530) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Zasugeruj z fragmentem opisu' }));
+    expect(classifyTask).toHaveBeenLastCalledWith(
+      'urgent client deadline\nContext: ' + '📝'.repeat(468)
+    );
     await waitFor(() => {
       const checkboxes = screen.getAllByRole('checkbox');
       expect(checkboxes[0]).toBeChecked();
       expect(checkboxes[1]).toBeChecked();
     });
+    fireEvent.change(screen.getByPlaceholderText('Opis'), { target: { value: 'Tylko ja' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Zasugeruj z opisem' }));
+    await waitFor(() =>
+      expect(classifyTask).toHaveBeenLastCalledWith('urgent client deadline\nContext: Tylko ja')
+    );
+    fireEvent.click(screen.getByText(/Zasugeruj kwadrant/i));
+    await screen.findByRole('button', { name: 'Wybierz: Deleguj' });
+    expect(classifyTask).toHaveBeenLastCalledWith('urgent client deadline');
+    fireEvent.change(screen.getByPlaceholderText('Opis'), { target: { value: 'zmiana' } });
+    expect(screen.queryByText(/Kto powinien/)).not.toBeInTheDocument();
   });
 
   it('opens the assistant from an owned task and persists only the confirmed patch', async () => {

@@ -4,7 +4,8 @@ import { useLanguage } from '../../i18n/LanguageContext';
 import { quadrantToTaskState } from '../matrixUtils';
 import type { TaskDelegationStatus } from '../../types';
 
-const CONTEXT_PREFIX = '\nContext: ';
+import { priorityReview, suggestionContext } from '@eisenhower/api-client';
+import PriorityChoices from './PriorityChoices';
 
 interface TaskPriorityPatch {
   urgent: boolean;
@@ -52,9 +53,7 @@ function PriorityReview({
 }: Props) {
   const [includeDescription, setIncludeDescription] = useState(false);
   const title = taskTitle.trim();
-  const context = Array.from(taskDescription.trim().slice(0, 1000))
-    .slice(0, Math.max(0, 500 - CONTEXT_PREFIX.length - Array.from(title).length))
-    .join('');
+  const context = suggestionContext(title, taskDescription);
   const [prediction, setPrediction] = useState<ClassificationResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [choice, setChoice] = useState<number | null>(null);
@@ -64,6 +63,13 @@ function PriorityReview({
   const { t } = useLanguage();
   const remaining = Date.parse(dueAt ?? '') - Date.now();
 
+  const review =
+    prediction &&
+    priorityReview(prediction, {
+      withDescription: includeDescription,
+      dueSoon: remaining <= 86400000,
+      delegated: ['offered', 'accepted', 'in_progress', 'blocked'].includes(delegationStatus ?? ''),
+    });
   const resetSuggestion = () => {
     setPrediction(null);
     setChoice(null);
@@ -82,9 +88,7 @@ function PriorityReview({
     setLoading(true);
     resetSuggestion();
     try {
-      setPrediction(
-        await classifyTask(includeDescription && context ? title + CONTEXT_PREFIX + context : title)
-      );
+      setPrediction(await classifyTask(includeDescription && context ? context.text : title));
     } catch {
       setError(t('ai.priority.failed'));
     } finally {
@@ -161,6 +165,9 @@ function PriorityReview({
           ) : null}
           {prediction.quadrant === 1 ? (
             <p className="text-sm text-white/75">{t('ai.priority.delegate')}</p>
+          ) : null}
+          {review && choice === null ? (
+            <PriorityChoices review={review} disabled={applying} onChoose={setChoice} />
           ) : null}
           {choice === null ? (
             <button

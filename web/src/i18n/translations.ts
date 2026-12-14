@@ -232,6 +232,19 @@ export const translations = {
     'ai.priority.delegate':
       'Check who can take this on. Changing the quadrant does not assign the task.',
     'ai.priority.choice': 'Final quadrant',
+    'ai.review.owner': 'Who should handle this now?',
+    'ai.review.deadline': 'Does this need action today or can it wait?',
+    'ai.review.importance': 'Is this worth setting time aside for?',
+    'ai.review.priority': 'Which priority fits the consequences and deadline?',
+    'ai.review.handoff': 'Has someone taken responsibility for this task?',
+    'ai.review.context':
+      'Add a deadline or an owner to the description, or choose the priority manually.',
+    'ai.review.choose': 'Choose: {label}',
+    'ai.review.more':
+      'You can choose manually. Choosing a priority never deletes or assigns a task.',
+    'ai.review.description': 'Suggest with description',
+    'ai.review.excerpt': 'Suggest with description excerpt',
+
     'ai.priority.overdue': 'This task is past due. Check urgency before applying the suggestion.',
     'ai.priority.include':
       'Include the beginning of the description in the classifier request (500 characters total)',
@@ -562,6 +575,19 @@ export const translations = {
     'ai.priority.delegate':
       'Sprawdź, kto może przejąć zadanie. Zmiana kwadrantu nie przypisuje wykonawcy.',
     'ai.priority.choice': 'Docelowy kwadrant',
+    'ai.review.owner': 'Kto powinien się tym zająć teraz?',
+    'ai.review.deadline': 'Czy trzeba działać dziś, czy sprawa może poczekać?',
+    'ai.review.importance': 'Czy warto zarezerwować na to czas?',
+    'ai.review.priority': 'Który priorytet pasuje do konsekwencji i terminu?',
+    'ai.review.handoff': 'Czy ktoś przejął odpowiedzialność za to zadanie?',
+    'ai.review.context':
+      'Dopisz w opisie termin lub osobę odpowiedzialną albo wybierz priorytet ręcznie.',
+    'ai.review.choose': 'Wybierz: {label}',
+    'ai.review.more':
+      'Możesz wybrać ręcznie. Wybór priorytetu nie kasuje zadania ani nie przypisuje go innej osobie.',
+    'ai.review.description': 'Zasugeruj z opisem',
+    'ai.review.excerpt': 'Zasugeruj z fragmentem opisu',
+
     'ai.priority.overdue': 'Termin minął. Przed zatwierdzeniem sugestii sprawdź pilność zadania.',
     'ai.priority.include':
       'Dołącz początek opisu do zapytania do klasyfikatora (łącznie do 500 znaków)',

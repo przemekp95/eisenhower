@@ -38,10 +38,22 @@ describe('TaskPrioritySuggestion', () => {
       requires_confirmation: false,
       timestamp: new Date().toISOString(),
       method: 'local-minilm',
-      local_scores: {},
+      local_scores: { 0: 0.1, 1: 0.86, 2: 0.03, 3: 0.01 },
       similar_examples_used: 0,
       top_similar_examples: [],
     });
+  });
+
+  it('previews the second choice and waits for explicit confirmation', async () => {
+    const { onApply } = renderSuggestion();
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest quadrant' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose: Do Now' }));
+    expect(screen.getByText('Schedule → Do Now')).toBeInTheDocument();
+    expect(onApply).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm quadrant change' }));
+    await screen.findByRole('status');
+    expect(onApply).toHaveBeenCalledWith({ urgent: true, important: true });
+    expect(mockedApi.classifyTask).toHaveBeenCalledTimes(1);
   });
 
   it('keeps descriptions private by default and bounds opted-in context', async () => {

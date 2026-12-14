@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-14 — TASK-073 added bilingual priority clarification. On reused synthetic data the expanded model covered 237/271 titles in two choices. The local retrieval grader with retry refused 79/80 unsupported queries but retained only 51/80 complete answers. No model promotion.
+
 2026-12-14 — TASK-072 added replayable local panel evidence with separate title and context checks, 0.98 for Delete and 60% context coverage. On 48 adjacent negatives the offline retrieval experiment refused 38, below 95%. Keep historical validation sealed and artifacts unchanged.
 
 2026-12-14 — TASK-071 added separate local machine review pools, title-only comparison and one-shot mobile context. None of the three candidates passed every slice. Offline RAG tests found four false returns on adjacent topics. No production artifact, retrieval policy or live environment changed.

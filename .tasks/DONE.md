@@ -1,5 +1,14 @@
 # Done
 
+## TASK-073: Clarify ambiguous suggestions and measure evidence sufficiency
+**Priority:** P0 | **Tags:** ai, mobile, web
+
+### Delivered
+
+- Added optional description context, two ranked choices and manual fallback across clients.
+- Compared grouped conformal sets to ranked choices and tested local document sufficiency with one retry. Neither experiment changes runtime models or admission.
+- Retired mandatory manual annotation under ADR 0001. Production evaluation remains open in TASK-002.
+
 ## TASK-072: Automate classifier evidence and check hard retrieval negatives
 **Priority:** P0 | **Tags:** ai, evaluation
 

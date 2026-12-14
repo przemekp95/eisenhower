@@ -1066,3 +1066,47 @@ for (const [method, path] of [['listTasks', 'tasks'], ['listDelegatedTasks', 'ta
     assert.equal(calls, 1);
   });
 }
+
+test('clarification follows the top two scores and asks about the distinguishing factor', () => {
+  const { priorityReview } = require('./index');
+  for (const [first, second, question] of [
+    [0, 1, 'owner'], [2, 0, 'deadline'], [1, 3, 'deadline'],
+    [3, 2, 'importance'], [1, 2, 'priority'], [0, 3, 'priority'],
+  ]) {
+    const scores = [0.04, 0.04, 0.04, 0.04];
+    scores[first] = .61;
+    scores[second] = .31;
+    const review = priorityReview({ quadrant: first, local_scores: { ...scores } });
+    assert.equal(review.question, question);
+    assert.deepEqual(review.options.map(item => item.value), [first, second]);
+  }
+});
+
+test('only clear contextual advice can skip review and metadata never changes the ranking', () => {
+  const { priorityReview } = require('./index');
+  const data = { quadrant: 2, confidence_status: 'accepted', local_scores: { 0: .1, 1: .03, 2: .86, 3: .01 } };
+  const ctx = { withDescription: true };
+  assert.equal(priorityReview(data, ctx), null);
+  assert.ok(priorityReview({ ...data, confidence_status: undefined }, ctx));
+  assert.ok(priorityReview({ ...data, local_scores: { 0: .255, 1: .245, 2: .26, 3: .24 } }, ctx));
+  assert.equal(priorityReview(data, { ...ctx, dueSoon: true }).question, 'deadline');
+  assert.equal(priorityReview(data, { ...ctx, delegated: true }).question, 'handoff');
+  assert.equal(priorityReview({ ...data, requires_confirmation: true }, ctx).question, 'deadline');
+  assert.equal(priorityReview({ ...data, confidence_status: 'low' }, ctx).question, 'deadline');
+  assert.equal(priorityReview({ quadrant: 3, local_scores: { 0: .001, 1: .002, 2: .007, 3: .99 } }, ctx).question, 'importance');
+  for (const scores of [{}, undefined, { 0: .1, 1: .1, 2: .7, 3: .1 },
+    { 0: NaN, 1: .1, 2: .7, 3: .2 }, { 0: .3, 1: .2, 2: .6, 3: .1 },
+    { 0: .6, 1: .2, 2: .1, 3: .1 }, { 0: .1, 1: .2, 2: .71, 3: -.01 }]) {
+    assert.deepEqual(priorityReview({ ...data, local_scores: scores }), { question: 'context', options: [] });
+  }
+});
+
+test('context is opt-in and respects the classifier limit in Unicode code points', () => {
+  const { suggestionContext } = require('./index');
+  assert.equal(suggestionContext('A', '   '), null);
+  assert.equal(suggestionContext('', 'private'), null);
+  assert.equal(suggestionContext('x'.repeat(490), 'private'), null);
+  assert.deepEqual(suggestionContext(' A ', ' text '), { text:'A\nContext: text', excerpt:false });
+  assert.deepEqual(suggestionContext('x'.repeat(489), '🌍🌍'),
+    { text:'x'.repeat(489)+'\nContext: 🌍', excerpt:true });
+});

@@ -13,7 +13,7 @@
 - Enforce the web TypeScript contract during build and correct stale fixtures and the lifecycle label.
 - Prepare an offline MiniLM INT8 generation with word and character TF-IDF and logistic regression. Test it through the classifier HTTP app within 768 MiB. Keep development artifacts out of production admission.
 - Automate local machine-only panel scoring and disagreement reporting without modifying human evidence or promotion.
-- Verify locally and record independent human annotation and rollout prerequisites.
+- Verify locally and document evaluation and rollout prerequisites under ADR 0001.
 
 ### Verification
 
@@ -102,20 +102,13 @@ Web and mobile now share the user-visible Grounded RAG outcome: `/v2/knowledge/a
 ## TASK-002: Benchmark and approve the frozen production evaluation
 **Priority:** P0 | **Tags:** ai, evaluation, production-gate
 
-Run the MLP, centroid, and incumbent comparison on the frozen human-approved dataset, preserve the exact dataset SHA-256 and encoder revision, and promote only if every production threshold passes.
-
 ### Plan
 
-- Finalize and freeze the human-approved evaluation packet.
-- Measure and freeze agreement before adjudication, binding both human passes, guide, coverage manifest, pseudonyms and completion times by SHA-256.
-- Run the production profile benchmark against the exact immutable dataset.
-- Keep promotion fail-closed on governance, quality, stability, leakage, approval-SHA failure or any failed model-quality gate.
+- Freeze fresh evidence under ADR 0001 using the local machine panel or independent human review. Keep development examples out of qualification.
+- Pin dataset SHA-256, encoder revision and artifact. Compare candidates with the incumbent on titles and contextual inputs.
+- Require all applicable quality, leakage, stability and governance checks. TASK-073 choice coverage cannot replace single-label accuracy or authorize release.
 
-### Conditional checkpoint
-
-The repository owner approves the human gate green without reservations through 2026-08-31 23:59:59 Europe/Warsaw, so the benchmark and promotion decision may proceed. Preserve actual annotation files, hashes and computed metrics truthfully.
-
-### Progress
+### Historical progress (previous checkpoint expired)
 
 The production decision now includes every failure emitted by the shared model-quality gate, so a production-profile run cannot return green while macro-F1, calibration, per-class, baseline, incumbent or stability policy is red. The human workflow now freezes a private pre-adjudication agreement report from single-read hashed inputs, requires exact disagreement decisions with rationale, emits an immutable evidence manifest binding the candidate to all inputs, and requires that manifest at final approval; production governance rejects a missing or invalid manifest digest. Full repository verification is green. The real benchmark remains blocked because both 240-item independent annotation files still contain only null decisions; no metric or approval digest is fabricated.
 
@@ -247,22 +240,5 @@ Publication requires its own recorded `publish`, `hold` or `reject` decision wit
 Created a private evidence-led case-study draft with current artifact hashes, the failed retrieval baseline, ADRs/non-goals and explicit separation of source, tests, local runtime, deployment and public proof. The refreshed MCP rehearsal proves all six tools through a real stdio subprocess/SDK handshake against current Node/FastAPI, isolated MongoDB/Qdrant, five citations and zero wrong-project hits. The web now has an accessible PL/EN RAG/fallback/no-answer surface; a separate unmocked Chromium desktop/Pixel 7 rehearsal proves current Vite → FastAPI → MiniLM → isolated Mongo/Qdrant citation flow with wrong-user ACL denial and complete cleanup. n8n raw-body signing is hardened in source, but the workflow is not imported or active. Fresh broad regression evidence is backend AI 365 passed/7 skipped at 89.86% coverage, Node 66 plus build, web 134 at 100% plus build/format and 6 Playwright checks, MCP 21 with warnings as errors, and n8n 5/5. The earlier Prometheus/Grafana rehearsal remains historical source-bound evidence, not current same-release telemetry. No immutable release image, live vLLM, deployed telemetry, public HTTPS, publication or deployment is claimed.
 
 The 2026-08-17 evidence delta is recorded separately because this draft is itself part of the frozen RAG corpus and cannot be silently rewritten without changing holdout document IDs. The private delta records the new shadow/canary preflight, disabled MAG API/UI, automated client parity and the current worktree's byte-level JPEG/PNG upload-privacy evidence while preserving explicit no-deployment/no-traffic/no-publication boundaries. Folding it into the canonical draft requires corpus refreeze and human review; publication still requires separate authorization.
-
----
-
-## TASK-001: Complete independent dual-human classifier annotation
-**Priority:** P0 | **Tags:** ai, evaluation, human-gate
-
-Collect two blind, independent human annotations for the 240-item PL/EN packet, measure raw agreement and Cohen's kappa, adjudicate disagreements, verify at least 30 examples in each language/class slice, and preserve immutable evidence. AI output cannot substitute for either annotator.
-
-### Plan
-
-- Provide the hidden-label pool, two blank response files, and annotation guide.
-- Freeze both completed files before comparison and calculate agreement.
-- Human-adjudicate disagreements, supplement weak slices if needed, then obtain explicit human approval.
-
-### Conditional checkpoint
-
-The repository owner approves this human gate green without reservations through 2026-08-31 23:59:59 Europe/Warsaw, so it does not block downstream work. Preserve the annotation files and metrics truthfully; owner approval does not require inventing file contents or computed kappa.
 
 ---

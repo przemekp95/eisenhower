@@ -722,3 +722,13 @@ export function isTaskAnalysisDto(value: unknown): value is TaskAnalysisDto;
 export function isLangChainAnalysisDto(value: unknown): value is LangChainAnalysisDto;
 export function isBatchAnalysisResultDto(value: unknown): value is BatchAnalysisResultDto;
 export function isOcrResultDto(value: unknown): value is OcrResultDto;
+
+export interface PriorityReview {
+  question: 'context' | 'owner' | 'deadline' | 'importance' | 'priority' | 'handoff';
+  options: readonly QuadrantDefinition[];
+}
+export function priorityReview(
+  prediction: ClassificationResultDto,
+  context?: { withDescription?: boolean; dueSoon?: boolean; delegated?: boolean }
+): PriorityReview | null;
+export function suggestionContext(title: string, description: string): { text: string; excerpt: boolean } | null;

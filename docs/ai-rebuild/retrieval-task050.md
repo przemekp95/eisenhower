@@ -86,3 +86,16 @@ data and a newly sealed qualification packet—not relaxed thresholds or reuse o
 Run `venv/bin/python -m scripts.review_retrieval DIRECTORY CANDIDATE` from backend-ai on a development directory with report.json and matching cases.jsonl. It exits nonzero on any failed check. Retain the original committed policies and sealed validation data for historical reproducibility. No development result authorizes promotion.
 
 Require at least 95% correct return or abstain decisions overall and at least 95% correct refusals both on all unanswerable cases and on the category:adjacent negatives alone. Include at least 20 adjacent negatives per language and answerable queries in both languages. Recall, MRR, latency, authorization, freshness and duplicate checks still apply. The test measures retrieval, excluding generated answers.
+
+### TASK-073 development replay
+
+From backend-ai, with the local reviewer already installed, run
+`venv/bin/python -m scripts.review_sufficiency TRIAL_DIR margin072 floor071`
+on the TASK-072 development trial. This scores document sets before generation.
+One wider retry after insufficient evidence increased correct refusals from
+70 to 79 of 80 but reduced complete matches from 73 to 51 of 80.
+Bypassing review for requests starting with a lookup verb and mentioning
+an identifier falsely accepted 32 missing facts in 96 synthetic contrast
+queries. A literal lookup pattern passed that narrow test. Require fresh
+paraphrases and full retrieval evaluation before considering either change.
+Runtime retrieval and access policy are unchanged.

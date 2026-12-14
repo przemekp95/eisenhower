@@ -101,6 +101,12 @@ venv/bin/python -m scripts.machine_review "$PRIVATE_DIR" --freeze-pool "$POOL" -
 
 The command creates machine-evaluation.json exclusively. Checkpoints allow resuming a failed collection. Retain the output in private storage and pin its digest independently. The panel evidence contains the source rows and all votes. The classifier replays majority decisions at training and load. Three-way splits are excluded only after all three pairwise agreement checks on the complete pool. Require raw agreement and Cohen’s kappa of at least 0.80 per pair, 95% majority support, 240 distinct contexts, at least 240 resolved examples and at least 30 per language and class. Both input formats must pass the selective accuracy and unsafe-discard checks in each language. The coverage requirement applies to contextual inputs. Repeated templates can still inflate results. The source identifier is declared by the operator and the reviewers can share biases. Keep development reports and inspected pools out of independent qualification.
 
+### Priority clarification (TASK-073)
+
+Clients use existing class scores to ask a question on title-only input. Sharing a description is optional and bounded by the 500-code-point input limit. Only an accepted contextual prediction with a majority score can skip the question, subject to confirmation, delegation, deadline and Delete safeguards. Invalid scores or an ambiguous cutoff fall back to manual selection. Choosing a quadrant changes priority flags only.
+
+From backend-ai run `venv/bin/python -m scripts.conformal_review EVALUATION PAIRS ARTIFACT` on development evidence. Group translated pairs together. On 271 previously examined machine-labelled examples the expanded candidate matched 183 titles first and 237 within two. At nominal 90% coverage, conformal sets included the target 250 times but needed three or four options 111 times. These offline sets do not drive the UI or establish production accuracy.
+
 ## Consequences
 
 Neither evidence path authorizes a release. Require a newly evaluated artifact, approved pointer and frozen evaluation together. Exercise readiness and an authenticated classification in an isolated candidate before promotion. Preserve the previous release and paired artifacts for rollback. Changing only a filename, digest or profile cannot qualify an old model.

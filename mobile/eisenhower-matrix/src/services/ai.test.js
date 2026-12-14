@@ -41,6 +41,7 @@ describe('business task-assistance service', () => {
       important: false,
       source: 'central',
       requiresConfirmation: expected,
+      review: { question: "owner", options: [expect.objectContaining({value:1}), expect.objectContaining({value:0})] },
     });
     expect(global.fetch).toHaveBeenCalledWith(
       `${mobileConfig.aiApiUrl}/classify`,

@@ -73,6 +73,7 @@ export default function useTaskSyncController() {
   const [notice, setNotice] = useState('');
   const [aiCapabilities, setAiCapabilities] = useState(null);
   const [suggestLoading, setSuggestLoading] = useState(false);
+  const [pendingReview, setPendingReview] = useState(null);
   const [newTask, setNewTask] = useState(EMPTY_TASK);
   const tasksRef = useRef([]);
   const delegatedTasksRef = useRef([]);
@@ -466,16 +467,28 @@ export default function useTaskSyncController() {
     setNewTask(EMPTY_TASK);
   };
 
-  const handleSuggest = async (context = '') => {
+  const choosePriority = ({ urgent, important }) => {
+    setNewTask(current => current === newTask ? { ...current, urgent, important } : current);
+    setPendingReview(null);
+  };
+
+  const handleSuggest = async (context) => {
     const requestedTitle = newTask.title.trim();
     if (!requestedTitle || suggestionInFlightRef.current) {
       return;
     }
 
+    setPendingReview(null);
     suggestionInFlightRef.current = true;
     setSuggestLoading(true);
     try {
-      const suggestion = await suggestTaskQuadrant(requestedTitle + context);
+      const suggestion = context
+        ? await suggestTaskQuadrant(context.text, true)
+        : await suggestTaskQuadrant(requestedTitle);
+      if (suggestion.review) {
+        setPendingReview({ draft: newTask, review: suggestion.review });
+        return;
+      }
       if (suggestion.requiresConfirmation) {
         setNotice(t.reviewSuggestion);
         return;
@@ -736,6 +749,8 @@ export default function useTaskSyncController() {
     handleSchedule,
     handleScan,
     handleSuggest,
+    choosePriority,
+    review: pendingReview?.draft === newTask ? pendingReview.review : null,
     handleToggle,
     importScannedTasks,
     language,
