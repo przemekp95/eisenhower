@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-14 — TASK-068 calibrated the example classifier limit at 1536 MiB for concurrent classification and 40 MP OCR after reproducing OOM at 768 MiB. Verified Compose rendering. No running service was changed.
+
 2026-12-14 — TASK-068 added the offline hybrid builder, bundle checks, startup inference and isolated HTTP tests under 768 MiB. The candidate remains development-only pending two independent human annotations per task and production admission.
 
 2026-12-14 — TASK-068 follow-up. Added strict web type checking to the build and corrected the lifecycle filter label. Rechecked quality thresholds on load, compared hybrid classifiers with a separate bilingual supplement, aligned optional description context and added local priority review. Independent labels and candidate acceptance remain open.

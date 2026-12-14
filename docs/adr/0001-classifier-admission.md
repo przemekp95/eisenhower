@@ -66,6 +66,12 @@ This builds a development candidate. For independent evaluation use a different 
 
 The INT8 encoder runs on CPU. Word and character TF-IDF vocabularies and logistic regression use 64 rows from the 40 original examples and 40 synthetic contextual examples. A separate grouped fold of 16 calibrates confidence. On the reused 32 development cases the candidate got 31 correct (macro F1 0.9686). All 23 accepted predictions were correct. Nine required confirmation, including a Do Now task classified as Delete. Rotating the calibration fold five ways produced mean accuracy 0.95625, macro F1 0.955735 and Delegate recall 0.95. Each rotation reuses the same 32 test examples. The augmented dataset and split differ from the original 40-row experiment, so these results do not isolate the effect of quantization. An isolated classifier container handled 12 concurrent requests with 500-character titles under 768 MiB and two CPUs. This excludes simultaneous OCR and traffic through the gateway.
 
+### Classifier memory
+
+Use `AI_CLASSIFIER_MEMORY_LIMIT=1536m` for the combined INT8 and OCR service with one worker and two CPUs. The example environment sets this limit. Existing deployments supply their own environment and must update it explicitly before rollout. Keep Compose validation mandatory.
+
+Three isolated classifier HTTP runs with swap disabled peaked at 599 MiB. A 768 MiB container was killed with OCR plus classification at 12 and 40 MP. After a 2048 MiB sizing run, repeat tests at 1536 MiB used 802 MiB at 12 MP and 1184 MiB at 40 MP rounded up. Three additional runs each processed two dense 8000 × 5000 RGB pages alongside four classification clients. The highest peak was 1208.11 MiB, leaving over 20% of the limit free. This is the smallest 128 MiB increment meeting that margin for the measured peak. These synthetic PNG tests exclude the gateway and cannot bound all image formats or traffic patterns. Recheck with representative uploads before promotion.
+
 ## Consequences
 
 Block deployment until two humans complete the [blind packet](../../backend-ai/evaluation/production-v1/annotation-guide.md), agreement and adjudication pass, and the newly evaluated artifact, approved pointer and frozen evaluation are installed together. Exercise readiness and an authenticated classification in an isolated candidate before promotion. Preserve the previous release and paired artifacts for rollback. Changing only a filename, digest or profile cannot qualify an old model.
