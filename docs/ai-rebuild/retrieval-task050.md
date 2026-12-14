@@ -136,3 +136,31 @@ constraint. A code can also appear as a reference in another record.
 Preserve tenant, project, version, deletion and ACL checks before grading.
 Report original and exploratory results separately. The command cannot
 activate a production retriever or change the sealed validation policy.
+
+### TASK-077 CPU reranking and development report checks
+
+Run `venv/bin/python -m scripts.review_retrieval DIRECTORY CANDIDATE`
+from backend-ai with the original development cases and retrieval-only report.
+The command now verifies the case set, labels, expected versions, hit counts,
+refusals and top-five metrics before checking thresholds. Both
+`category:adjacent` and `category:fresh-adjacent` identify difficult negatives.
+The required 20 per language still apply. Exit 2 indicates inconsistent input,
+exit 1 a failed screen and exit 0 a passed development screen.
+
+Count correct refusals on unanswerable cases separately from
+`no_answer_accuracy`, which also penalizes refusing answerable questions.
+Neither proves that a returned document contains every requested fact.
+The report checker can verify recorded results, not reconstruct live authorization
+or independently attest timings. Retain the canonical access checks in retrieval.
+
+In a local synthetic trial with 224 questions, CPU BGE-M3 with dynamically
+quantized linear layers and mMARCO mMiniLM used scoped BM25 for structured
+identifiers and six dense candidates otherwise. A logistic filter used
+query features and reranker scores with and without identifiers, trained on
+four earlier development pools. The FP32 reranker returned 73/80 complete
+sets and refused 105/144 unsupported questions at 109.7 ms p95. INT8 took
+61.2 ms but returned only 67/80 complete sets and refused 101/144.
+Unfiltered FP32 top five contained all 80 complete sets but produced 96
+unsupported matches. This experiment used one warm pass, with only eight
+adjacent negatives per language. Keep these experimental models out of
+runtime. No release decision follows from a faster ranking step.

@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-14 — TASK-077 measured local reranking and strengthened development report verification. CPU latency alone did not qualify either reranker.
+
 2026-12-14 — TASK-076 tightened title confirmation and offline evidence checks. No change to release authorization.
 
 2026-12-14 — TASK-075 added full-pool stability checks and scoped identifier replay. No production activation or threshold relaxation.

@@ -1,5 +1,12 @@
 # Done
 
+## TASK-077: Benchmark bounded local reranking for retrieval
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Compared CPU ranking and refusal tradeoffs on isolated stores. Bound development checks to ranked results and case metadata. Left the sealed evaluation and runtime unchanged.
+
 ## TASK-076: Confirm title decisions and require evidence for document lookups
 **Priority:** P0 | **Tags:** ai, evaluation
 
