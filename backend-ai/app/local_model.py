@@ -483,6 +483,8 @@ class LocalMiniLMClassifier:
     metadata = json.loads(self.meta_path.read_text(encoding="utf-8"))
     self._validate_active_generation_checksums()
     self._validate_artifact_metadata(metadata, expected_records=expected_records)
+    if self.settings.app_env == "production":
+      self._validate_production_evaluation(metadata.get("quality_gate"))
     expected_head_hash = metadata.get("head_sha256")
     if expected_head_hash and hashlib.sha256(self.head_path.read_bytes()).hexdigest() != expected_head_hash:
       raise ModelNotReadyError("Saved model head checksum does not match its metadata.")
@@ -516,6 +518,35 @@ class LocalMiniLMClassifier:
         "index_path": str(self.index_path),
       }
     )
+
+  def _validate_production_evaluation(self, report: dict[str, Any] | None) -> None:
+    message = "Missing or invalid production evaluation for the approved classifier."
+    if not isinstance(report, dict) or report.get("evaluation_profile") != "production":
+      raise ModelNotReadyError(message)
+    gate = report.get("gate") or {}
+    if gate.get("passed") is not True or gate.get("reasons") != []:
+      raise ModelNotReadyError(message)
+    if self.settings.local_model_owner_approval_bypass:
+      self._require_active_owner_approval()
+      if (gate.get("mode") != "time_bounded_owner_approval"
+          or gate.get("valid_until") != self.settings.local_model_owner_approval_valid_until):
+        raise ModelNotReadyError(message)
+      return
+    path = self.settings.evaluation_data_path
+    digest = self.settings.local_model_approved_evaluation_sha256
+    if (self.settings.local_model_evaluation_profile != "production"
+        or not path or not path.is_file() or not digest):
+      raise ModelNotReadyError(message)
+    if (report.get("evaluation_sha256") != digest
+        or report.get("governance_issues") != []
+        or gate.get("mode") == "time_bounded_owner_approval"
+        or hashlib.sha256(path.read_bytes()).hexdigest() != digest):
+      raise ModelNotReadyError(message)
+    items = json.loads(self.index_path.read_text(encoding="utf-8"))["items"]
+    dataset = load_evaluation_dataset(path, training_texts=[item["text"] for item in items])
+    if (evaluation_governance_issues(dataset, profile="production")
+        or report.get("candidate", {}).get("sample_count") != len(dataset["examples"])):
+      raise ModelNotReadyError(message)
 
   def _load_index(self) -> dict[str, Any]:
     index = json.loads(self.index_path.read_text(encoding="utf-8"))

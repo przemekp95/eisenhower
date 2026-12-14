@@ -8,6 +8,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 interface Props {
   taskTitle: string;
   taskDescription?: string;
+  dueAt?: string;
   currentUrgent?: boolean;
   currentImportant?: boolean;
   onClose: () => void;
@@ -30,6 +31,7 @@ const FOCUSABLE_SELECTOR =
 export default function AITools({
   taskTitle,
   taskDescription = '',
+  dueAt,
   currentUrgent = false,
   currentImportant = false,
   onClose,
@@ -239,6 +241,9 @@ export default function AITools({
                   </section>
                   {classificationAvailable ? (
                     <TaskPrioritySuggestion
+                      key={JSON.stringify([taskTitle, taskDescription, dueAt])}
+                      taskDescription={taskDescription}
+                      dueAt={dueAt}
                       taskTitle={taskTitle}
                       currentUrgent={currentUrgent}
                       currentImportant={currentImportant}

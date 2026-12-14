@@ -754,6 +754,7 @@ export default function Matrix({
           <AIToolsComponent
             taskTitle={assistantTask.title}
             taskDescription={assistantTask.description}
+            dueAt={assistantTask.schedule?.dueAt}
             currentUrgent={assistantTask.urgent}
             currentImportant={assistantTask.important}
             onClose={() => setAssistantTarget(null)}

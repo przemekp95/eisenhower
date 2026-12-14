@@ -41,6 +41,30 @@ describe('TaskPrioritySuggestion', () => {
     });
   });
 
+  it('keeps descriptions private by default and bounds opted-in context', async () => {
+    render(
+      <LanguageProvider>
+        <TaskPrioritySuggestion
+          taskTitle="Plan"
+          taskDescription={'x'.repeat(600)}
+          dueAt="2020-01-01T10:00:00Z"
+          currentUrgent={false}
+          currentImportant={false}
+          onApply={jest.fn()}
+        />
+      </LanguageProvider>
+    );
+    expect(screen.getByText(/past due/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest quadrant' }));
+    await screen.findByText('Suggested quadrant: Delegate');
+    expect(mockedApi.classifyTask).toHaveBeenLastCalledWith('Plan');
+    fireEvent.click(screen.getByRole('checkbox', { name: /include/i }));
+    expect(screen.queryByText('Suggested quadrant: Delegate')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest quadrant' }));
+    await screen.findByText('Suggested quadrant: Delegate');
+    expect(mockedApi.classifyTask).toHaveBeenLastCalledWith('Plan\n' + 'x'.repeat(495));
+  });
+
   it('keeps the suggested quadrant staged until the user confirms it', async () => {
     const { onApply } = renderSuggestion();
 

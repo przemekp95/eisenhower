@@ -201,7 +201,7 @@ class RemoteToolIsolationTest(unittest.TestCase):
     def test_remote_server_uses_sdk_auth_settings_and_protected_resource_metadata(self) -> None:
         env = {
             "MCP_OIDC_ISSUER": "https://id.example.test/realms/eisenhower",
-            "MCP_OIDC_AUDIENCE": "eisenhower-mcp",
+            "MCP_OIDC_AUDIENCE": "https://mcp.example.test/mcp",
             "MCP_OIDC_JWKS_URL": "https://id.example.test/realms/eisenhower/protocol/openid-connect/certs",
             "MCP_RESOURCE_SERVER_URL": "https://mcp.example.test/mcp",
             "MCP_OIDC_TOKEN_ENDPOINT": "https://id.example.test/realms/eisenhower/protocol/openid-connect/token",
@@ -214,6 +214,7 @@ class RemoteToolIsolationTest(unittest.TestCase):
 
         self.assertEqual(str(remote.settings.auth.issuer_url), env["MCP_OIDC_ISSUER"])
         self.assertEqual(str(remote.settings.auth.resource_server_url), env["MCP_RESOURCE_SERVER_URL"])
+        self.assertTrue(remote.settings.auth.validate_token_resource)
         self.assertEqual(remote.settings.auth.required_scopes, ["mcp:tools"])
         self.assertIsInstance(remote._token_verifier, KeycloakJwtVerifier)
 

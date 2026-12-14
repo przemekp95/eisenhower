@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
 from pathlib import Path
 import sqlite3
+from time import sleep
 from uuid import NAMESPACE_URL, uuid5
 
 
@@ -139,13 +141,25 @@ class SqliteJobQueue:
     connection.execute("UPDATE jobs SET updated_at = created_at WHERE updated_at IS NULL")
     connection.execute("UPDATE jobs SET available_at = created_at WHERE available_at IS NULL")
 
+  @contextmanager
   def _connect(self):
-    connection = sqlite3.connect(self.path, timeout=5)
-    connection.execute("PRAGMA busy_timeout = 5000")
-    connection.execute("PRAGMA journal_mode = WAL")
-    connection.execute("PRAGMA synchronous = FULL")
-    connection.execute("PRAGMA wal_autocheckpoint = 1000")
-    return connection
+    # SQLite's transaction context commits or rolls back but does not close the handle.
+    for delay in (0.05, 0.2, None):
+      with closing(sqlite3.connect(self.path, timeout=5)) as connection:
+        connection.execute("PRAGMA busy_timeout = 5000")
+        try:
+          connection.execute("PRAGMA journal_mode = WAL")
+        except sqlite3.OperationalError as error:
+          if delay is None or getattr(error, "sqlite_errorcode", None) != sqlite3.SQLITE_CANTOPEN:
+            raise
+        else:
+          connection.execute("PRAGMA synchronous = FULL")
+          connection.execute("PRAGMA wal_autocheckpoint = 1000")
+          # Never retry caller SQL or a commit with an uncertain outcome.
+          with connection:
+            yield connection
+          return
+      sleep(delay)
 
   def enqueue(self, idempotency_key: str, job_type: str, payload: dict) -> Job:
     if job_type not in ALLOWED_JOB_TYPES:

@@ -9,6 +9,8 @@ interface TaskPriorityPatch {
 
 interface Props {
   taskTitle: string;
+  taskDescription?: string;
+  dueAt?: string;
   currentUrgent: boolean;
   currentImportant: boolean;
   onApply: (patch: TaskPriorityPatch) => Promise<void> | void;
@@ -23,10 +25,17 @@ function quadrantFromFlags(urgent: boolean, important: boolean) {
 
 export default function TaskPrioritySuggestion({
   taskTitle,
+  taskDescription = '',
+  dueAt,
   currentUrgent,
   currentImportant,
   onApply,
 }: Props) {
+  const [includeDescription, setIncludeDescription] = useState(false);
+  const title = taskTitle.trim();
+  const context = Array.from(taskDescription.trim().slice(0, 1000))
+    .slice(0, Math.max(0, 499 - Array.from(title).length))
+    .join('');
   const [prediction, setPrediction] = useState<ClassificationResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -40,7 +49,7 @@ export default function TaskPrioritySuggestion({
     setConfirming(false);
     setError(null);
     setStatus(null);
-  }, [language, taskTitle]);
+  }, [language, taskTitle, includeDescription, taskDescription, dueAt]);
 
   const labels: Record<number, string> = {
     0: t('matrix.do'),
@@ -56,7 +65,9 @@ export default function TaskPrioritySuggestion({
     setError(null);
     setStatus(null);
     try {
-      setPrediction(await classifyTask(taskTitle.trim()));
+      setPrediction(
+        await classifyTask(includeDescription && context ? title + '\n' + context : title)
+      );
     } catch {
       setError(t('ai.priority.failed'));
     } finally {
@@ -88,6 +99,20 @@ export default function TaskPrioritySuggestion({
         </h3>
         <p className="mt-1 text-sm leading-6 text-white/60">{t('ai.priority.description')}</p>
       </div>
+      {dueAt && Date.parse(dueAt) < Date.now() ? (
+        <p className="text-sm text-amber-100">{t('ai.priority.overdue')}</p>
+      ) : null}
+      {context ? (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={includeDescription}
+            disabled={loading || applying}
+            onChange={(event) => setIncludeDescription(event.target.checked)}
+          />
+          {t('ai.priority.include')}
+        </label>
+      ) : null}
       <button
         type="button"
         onClick={() => void suggest()}

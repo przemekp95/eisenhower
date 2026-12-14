@@ -1,0 +1,30 @@
+# Local overlay only. Use compose.yaml alone for the full, governed stack.
+services:
+  gateway:
+    depends_on: !override
+      web: {condition: service_healthy}
+      api-service: {condition: service_started}
+      ai-service: {condition: service_started}
+      identity-service: {condition: service_started}
+      identity-admin-bootstrap: {condition: service_completed_successfully}
+      oauth2-proxy: {condition: service_healthy}
+    ports: !override
+      - "127.0.0.1:${GATEWAY_PORT:-8790}:8080"
+  ai-service:
+    depends_on:
+      classifier-service: {condition: service_healthy}
+    environment:
+      KNOWLEDGE_SERVICE_URL: http://classifier-service:8000
+      AI_ROLE_ALLOWED_HOSTS: classifier-service
+  classifier-service:
+    environment:
+      MEMORY_WRITE_ENABLED: "false"
+      MEMORY_RETRIEVAL_ENABLED: "false"
+      MEMORY_RESPONSE_ENABLED: "false"
+  knowledge-service: {profiles: [extended]}
+  rag-worker: {profiles: [extended]}
+  qdrant: {profiles: [extended]}
+  mcp-service: {profiles: [extended]}
+  n8n: {profiles: [extended]}
+  prometheus: {profiles: [extended]}
+  grafana: {profiles: [extended]}

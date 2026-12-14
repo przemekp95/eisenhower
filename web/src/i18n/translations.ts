@@ -224,6 +224,9 @@ export const translations = {
     'ai.analysis.addFailed': 'Adding to matrix failed',
     'ai.analysis.suggestedQuadrant': 'Suggested quadrant: {quadrant}',
     'ai.priority.title': 'Task priority',
+    'ai.priority.overdue': 'This task is past due. Check urgency before applying the suggestion.',
+    'ai.priority.include':
+      'Include the beginning of the description in the classifier request (500 characters total)',
     'ai.priority.description':
       'Get a MiniLM embedding plus PyTorch/MLP classifier suggestion for this task. It is never applied automatically.',
     'ai.priority.failed': 'The task priority could not be checked. Try again.',
@@ -543,6 +546,9 @@ export const translations = {
     'ai.analysis.addFailed': 'Dodanie do macierzy nie powiodło się',
     'ai.analysis.suggestedQuadrant': 'Sugerowany kwadrant: {quadrant}',
     'ai.priority.title': 'Priorytet zadania',
+    'ai.priority.overdue': 'Termin minął. Przed zatwierdzeniem sugestii sprawdź pilność zadania.',
+    'ai.priority.include':
+      'Dołącz początek opisu do zapytania do klasyfikatora (łącznie do 500 znaków)',
     'ai.priority.description':
       'Sprawdź sugestię klasyfikatora MiniLM embedding + PyTorch/MLP. Nigdy nie zastosuje się automatycznie.',
     'ai.priority.failed': 'Nie udało się sprawdzić priorytetu zadania. Spróbuj ponownie.',

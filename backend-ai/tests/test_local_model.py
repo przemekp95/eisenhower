@@ -1,3 +1,5 @@
+import pytest
+import json
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -215,8 +217,9 @@ def test_production_startup_verifies_the_approved_pointer_digest(tmp_path: Path)
     local_model_approved_artifact_sha256=pointer_digest,
   )
   loader = LocalMiniLMClassifier(settings=approved_settings, encoder=FakeEncoder())
-  loader.ensure_ready(records())
-  assert loader.status()["ready"] is True
+  with pytest.raises(ModelNotReadyError, match="production evaluation"):
+    loader.ensure_ready(records())
+  assert not loader.status()["ready"]
 
   rejected_settings = Settings(
     training_data_path=training_settings.training_data_path,
@@ -666,3 +669,33 @@ def test_production_profile_rejects_self_declared_development_evaluation(tmp_pat
     assert "quality gate" in str(issue)
   else:
     raise AssertionError("Development evaluation must not promote production artifacts")
+
+
+def test_production_loader_requires_bound_independent_evidence(tmp_path, monkeypatch):
+  from dataclasses import replace
+  path = tmp_path / "approved.json"
+  examples = [
+    dict(id=str(i), text=f"independent task {i}", quadrant=i % 4, language=("pl" if i < 120 else "en"))
+    for i in range(240)
+  ]
+  evidence = dict(annotator_a_sha256="a"*64, annotator_b_sha256="b"*64,
+                  pool_sha256="c"*64, evidence_manifest_sha256="d"*64,
+                  sample_count=240, cohen_kappa=0.9, raw_agreement=0.93)
+  governance = dict(status="approved", independent_from_training=True, frozen=True,
+                    independent_annotators=2, inter_annotator_agreement=0.9, annotation_evidence=evidence)
+  path.write_text(json.dumps(dict(examples=examples, governance=governance)))
+  digest = sha256(path.read_bytes()).hexdigest()
+  settings = build_settings(tmp_path)
+  trainer = LocalMiniLMClassifier(settings=settings, encoder=FakeEncoder())
+  report = dict(gate=dict(passed=True, reasons=[]), evaluation_profile="production",
+                evaluation_sha256=digest, governance_issues=[], candidate=dict(sample_count=240))
+  monkeypatch.setattr(trainer, "_evaluate_candidate", lambda *args, **kwargs: report)
+  trainer.train(records())
+  production = replace(settings, app_env="production", auth_mode="oidc",
+                       local_model_evaluation_profile="production", evaluation_data_path=path,
+                       local_model_approved_evaluation_sha256=digest,
+                       local_model_approved_artifact_sha256=sha256(trainer.current_pointer_path.read_bytes()).hexdigest())
+  LocalMiniLMClassifier(settings=production, encoder=FakeEncoder()).ensure_ready(records())
+  path.write_text("{}")
+  with pytest.raises(ModelNotReadyError, match="production evaluation"):
+    LocalMiniLMClassifier(settings=production, encoder=FakeEncoder()).ensure_ready(records())
