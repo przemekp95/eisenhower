@@ -262,7 +262,42 @@ def load_evaluation_dataset(path: Path, *, training_texts: list[str]) -> dict[st
 PANEL_MODELS = ("Gemma4-26B", "Qwen3.5-27B-GGUF", "gpt-oss-20b-mxfp4-GGUF")
 
 
-def freeze_panel(rows, votes, generator):
+def stable_ballots(votes, repeats):
+  """Combine three permutations of the same reviewer without increasing its weight."""
+  reviewer = PANEL_MODELS[2]
+  first = votes[reviewer]
+  if not isinstance(repeats, list) or len(repeats) != 2 or not first:
+    raise ValueError("Expected two additional full reviewer passes.")
+  for ballot in [first, *repeats]:
+    if (not isinstance(ballot, dict) or set(ballot) != set(first)
+        or any(not isinstance(v, int) or isinstance(v, bool) or v not in CLASS_IDS for v in ballot.values())):
+      raise ValueError("Invalid repeat ballot.")
+  left, right = repeats
+  splits = sum(len({v, left[k], right[k]}) == 3 for k, v in first.items())
+  if splits * 20 > len(first):
+    raise ValueError("Repeated reviewer is unstable on more than 5% of tasks.")
+  # Retain the first vote on three-way splits. Never omit difficult examples.
+  combined = {k: left[k] if left[k] == right[k] else v for k, v in first.items()}
+  return {**votes, reviewer: combined}
+
+
+def _repeat_audit(original, effective, repeats):
+  reviewer = PANEL_MODELS[2]
+  first, second, third = original[reviewer], *repeats
+  agreements = []
+  for other in PANEL_MODELS[:2]:
+    pair = annotation_agreement(original[other], first)
+    pair.pop("disagreement_ids")
+    agreements.append(pair)
+  counts = Counter(len({v, second[k], third[k]}) for k, v in first.items())
+  return {
+    "reviewer": reviewer, "first_pass_agreement": agreements,
+    "unanimous": counts[1], "three_way_splits": counts[3],
+    "changed": sum(v != effective[reviewer][k] for k, v in first.items()),
+  }
+
+
+def freeze_panel(rows, votes, generator, *, repeats=None):
   """Rebuild machine evidence from the full blind pool, including abstentions."""
   if (not isinstance(generator, str) or not generator.strip()
       or generator.strip().casefold() in {model.casefold() for model in PANEL_MODELS}
@@ -271,6 +306,11 @@ def freeze_panel(rows, votes, generator):
   ids = {row["id"] for row in rows}
   if len(ids) != len(rows) or any(set(ballot) != ids for ballot in votes.values()):
     raise ValueError("Every reviewer must cover the same unique pool.")
+  panel = {"rows": rows, "votes": votes, "generator": generator}
+  if repeats is not None:
+    panel["repeats"] = repeats
+    votes = stable_ballots(votes, repeats)
+  audit = {} if repeats is None else {"repeat_audit": _repeat_audit(panel["votes"], votes, repeats)}
   agreements = []
   weak = []
   for left, right in combinations(PANEL_MODELS, 2):
@@ -306,7 +346,7 @@ def freeze_panel(rows, votes, generator):
     "name": "local-panel-v1",
     "governance": {
       "approval_kind": "machine-panel-v1", "frozen": True,
-      "panel": {"rows": rows, "votes": votes, "generator": generator},
+      "panel": panel, **audit,
       "pairwise_agreement": agreements,
     },
     "examples": examples,

@@ -111,3 +111,24 @@ An explicit identifier-only simulation found all 16 available records and
 refused 32 unavailable records. The simulation assumes the user requests the
 record directly. It cannot authorize bypassing evidence checks for free text.
 Keep the retrieval release blocked pending independent validation.
+
+### TASK-075 explicit identifier replay
+
+Run the following offline from backend-ai on a synthetic development snapshot.
+
+```sh
+venv/bin/python -m scripts.review_sufficiency "$TRIAL_DIR" margin072 floor071 --route
+```
+
+With a single structured code, the replay rebuilds BM25 over the scoped snapshot,
+checks up to 20 results and requires one exact matching document. The local
+intent judge sees the query alone. Only an explicit request for the document
+itself can skip fact grading. A request for any attribute still requires
+support in the matching document. Multiple codes require evidence for all of
+them. Queries without codes use the original sufficiency check.
+
+A unique hit in the first 20 results does not prove a global uniqueness
+constraint. A code can also appear as a reference in another record.
+Preserve tenant, project, version, deletion and ACL checks before grading.
+Report original and exploratory results separately. The command cannot
+activate a production retriever or change the sealed validation policy.

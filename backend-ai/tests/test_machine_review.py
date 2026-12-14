@@ -199,3 +199,18 @@ def test_machine_verdict_cannot_hide_weak_default_behind_context():
   assert review.verdict(candidate, candidate)["failures"] == {
     "primary.title_only.pl": ["weak"], "challenge.title_only.pl": ["weak"],
   }
+
+
+def test_bad_repeat_is_not_saved_and_resume_only_requests_missing_pass(tmp_path):
+  rows = [{"id": str(i), "task": "text", "context": str(i)} for i in range(3)]
+  calls = []
+  def reviewer(model, batch):
+    calls.append(model)
+    if len(calls) == 4:
+      return [True] * len(batch)
+    return [0] * len(batch)
+  with pytest.raises(ValueError, match="Invalid review checkpoint"):
+    review.collect_panel(rows, tmp_path, reviewer)
+  assert len(list(tmp_path.glob("machine-*.json"))) == 3
+  _, repeats = review.collect_panel(rows, tmp_path, reviewer)
+  assert len(calls) == 6 and repeats[0] == repeats[1]

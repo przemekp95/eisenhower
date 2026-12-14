@@ -63,7 +63,7 @@ def test_freeze_from_local_checkpoints_rejects_reuse_and_stale_input(tmp_path):
   pool = tmp_path / "pool.jsonl"
   pool.write_text("".join(json.dumps(row) + "\n" for row in rows))
   digest = sha256(pool.read_bytes()).hexdigest()
-  review.collect(rows, tmp_path, lambda model, batch: [votes[model][r["id"]] for r in batch])
+  review.collect_panel(rows, tmp_path, lambda model, batch: [votes[model][r["id"]] for r in batch])
   with pytest.raises(ValueError):
     review.freeze_local_pool(review.POOL, tmp_path, "writer", review.sha256(review.POOL))
   with pytest.raises(ValueError):
@@ -140,7 +140,7 @@ def test_freeze_checks_title_reuse_before_requesting_votes(tmp_path, monkeypatch
   previous = tmp_path / "development.jsonl"
   previous.write_text(json.dumps({"task": "  TASK   13  "}) + "\n")
   pool = tmp_path / "held-out.jsonl"
-  monkeypatch.setattr(review, "collect", lambda *_: pytest.fail("No votes on contaminated tasks"))
+  monkeypatch.setattr(review, "collect_panel", lambda *_: pytest.fail("No votes on contaminated tasks"))
   for exclusions in ([previous], []):
     if not exclusions:
       rows[6]["task"] = "  TASK  13 "
@@ -155,7 +155,7 @@ def test_failed_panel_identifies_weak_pairs_without_exposing_tasks(tmp_path):
   pool.write_text("".join(json.dumps(row) + "\n" for row in rows))
   for i in range(70):
     votes[review.MODELS[0]][str(i)] = (i + 1) % 4
-  review.collect(rows, tmp_path, lambda model, batch: [votes[model][r["id"]] for r in batch])
+  review.collect_panel(rows, tmp_path, lambda model, batch: [votes[model][r["id"]] for r in batch])
   with pytest.raises(ValueError, match="Weak pairwise reviewer agreement") as issue:
     review.freeze_local_pool(pool, tmp_path, "writer", review.sha256(pool))
   error = str(issue.value)
@@ -174,3 +174,73 @@ def test_panel_floors_apply_to_titles_before_rounding_and_never_lower_configurat
   assert report["title.en"]["accepted_count"] == 1
   assert report["context.pl"]["accepted_count"] == 1
   assert panel_metrics(examples, rows, rows, .99)["title.en"]["threshold"] == .99
+
+
+def test_repeated_reviewer_is_one_vote_and_replays_every_pass(tmp_path):
+  rows, votes = sample()
+  original = votes[review.MODELS[2]]
+  second, third = original.copy(), original.copy()
+  second["0"] = third["0"] = 1
+  second["1"], third["1"] = 0, 3
+  second["2"] = 0
+  effective = evaluation.stable_ballots(votes, [second, third])
+  assert len(effective) == 3 and original["0"] == 0
+  assert [effective[review.MODELS[2]][key] for key in ("0", "1", "2")] == [1, 1, 2]
+  data = evaluation.freeze_panel(rows, votes, "writer", repeats=[second, third])
+  assert data["examples"][0]["quadrant"] == 0
+  assert data["governance"]["pairwise_agreement"][1]["agreement_count"] == 255
+  path = tmp_path / "panel.json"
+  path.write_text(json.dumps(data))
+  loaded = evaluation.load_evaluation_dataset(path, training_texts=[])
+  assert not evaluation.evaluation_governance_issues(loaded, profile="production")
+  loaded["governance"]["panel"]["repeats"][0]["0"] = 0
+  assert evaluation.evaluation_governance_issues(loaded, profile="production")
+
+
+def test_repeats_reject_incomplete_or_unstable_ballots():
+  rows, votes = sample()
+  last = votes[review.MODELS[2]]
+  for repeats in ([], [last], [last, {}], [last, dict(last, invalid=2)],
+                  [last, {**last, "4": True}], [last, {**last, "5": 77}]):
+    with pytest.raises(ValueError):
+      evaluation.freeze_panel(rows, votes, "writer", repeats=repeats)
+  with pytest.raises(ValueError, match="unstable"):
+    evaluation.freeze_panel(rows, votes, "writer", repeats=[
+      {k: (v+offset) % 4 for k, v in last.items()} for offset in (1, 2)
+    ])
+
+
+def test_all_reviewer_passes_are_shuffled_complete_and_resumable(tmp_path):
+  rows, votes = sample()
+  calls = {name: [] for name in review.MODELS}
+
+  def ask(name, batch):
+    calls[name].extend(r["id"] for r in batch)
+    return [votes[name][r["id"]] for r in batch]
+
+  ballots, repeats = review.collect_panel(rows, tmp_path, ask)
+  assert ballots == votes and repeats == [votes[review.MODELS[2]]] * 2
+  assert [len(calls[k]) for k in review.MODELS] == [256, 256, 768]
+  ids = calls[review.MODELS[2]]
+  assert len({tuple(ids[i:i+256]) for i in range(0, 768, 256)}) == 3
+  assert review.collect_panel(rows, tmp_path, None) == (ballots, repeats)
+  (tmp_path / "machine-4-0.json").write_bytes((tmp_path / "machine-3-0.json").read_bytes())
+  with pytest.raises(ValueError, match="Stale"):
+    review.collect_panel(rows, tmp_path, None)
+
+
+def test_panel_stores_replayable_repeat_counts_and_single_pass_baseline():
+  rows, votes = sample()
+  original = votes[review.MODELS[2]]
+  first, second = original.copy(), original.copy()
+  original["0"] = 2
+  first["1"], second["1"] = 2, 0
+  data = evaluation.freeze_panel(rows, votes, "writer", repeats=[first, second])
+  audit = data["governance"]["repeat_audit"]
+  assert audit["changed"] == 1 and audit["three_way_splits"] == 1
+  assert audit["unanimous"] == 254
+  assert audit["reviewer"] == review.MODELS[2]
+  assert audit["first_pass_agreement"][0]["agreement_count"] == 255
+  assert "disagreement_ids" not in audit["first_pass_agreement"][0]
+  audit["changed"] = 99
+  assert evaluation.evaluation_governance_issues(data, profile="production")

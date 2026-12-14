@@ -103,6 +103,14 @@ Use a separate checkpoint directory for each reviewer configuration. The CLI rej
 
 The command creates machine-evaluation.json exclusively. Checkpoints allow resuming a failed collection. Retain the output in private storage and pin its digest independently. The panel evidence contains the source rows and all votes. The classifier replays majority decisions at training and load. Three-way splits are excluded only after all three pairwise agreement checks on the complete pool. Require raw agreement and Cohen’s kappa of at least 0.80 per pair, 95% majority support, 240 distinct contexts, at least 240 resolved examples and at least 30 per language and class. Both input formats must pass the selective accuracy and unsafe-discard checks in each language. The coverage requirement applies to contextual inputs. Repeated templates can still inflate results. The source identifier is declared by the operator and the reviewers can share biases. Keep development reports and inspected pools out of independent qualification.
 
+### Repeated reviewer checks (TASK-075)
+
+The freeze command automatically runs Gemma and Qwen once and GPT-OSS three times. Each pass covers all rows in a deterministic permutation, using seeds 0 through 4 in that order. Preserve a new private checkpoint directory per pool, prompt and model configuration. No new runtime settings are required. The single-pass diagnostic command remains available to compare historical results.
+
+The three GPT-OSS passes yield one vote per task. If the two additional passes agree they determine that vote. Otherwise retain the first vote. A three-way split therefore retains the first vote and counts against stability. More than 5% three-way splits reject the panel. This test measures absence of a majority, not unanimity. Review the stored unanimity count, changes and first-pass agreement as well. The original and repeated ballots remain bound to the evaluation digest and are replayed at load. Existing evidence without repeat ballots retains its original evaluation semantics.
+
+The final agreement check still compares three distinct models with all original thresholds. The repeats cannot increase GPT-OSS's weight or omit difficult cases. A technical retry can resume from valid checkpoints. Do not retry a completed evaluation to select a favorable outcome.
+
 ### Priority clarification (TASK-073)
 
 Clients use existing class scores to ask a question on title-only input. Sharing a description is optional and bounded by the 500-code-point input limit. Only an accepted contextual prediction with a majority score can skip the question, subject to confirmation, delegation, deadline and Delete safeguards. Invalid scores or an ambiguous cutoff fall back to manual selection. Choosing a quadrant changes priority flags only.

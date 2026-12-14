@@ -84,3 +84,78 @@ def test_replay_checks_digests_and_counts_fallback(tmp_path):
     stream.write(" ")
   with pytest.raises(ValueError, match="digest"):
     review.replay(tmp_path, "base", "fallback", lambda *_: pytest.fail("drift"))
+
+
+def test_route_separates_lookup_from_fact_and_demands_every_exact_id():
+  question = "Pokaż procedurę PL-A123."
+  facts = "Pokaż koszt procedury PL-A123."
+  docs = ["pl-a123 owner", "PL-A1234 price", "PL-A123-X details", "unrelated"]
+  calls = []
+  def lookup(q):
+    calls.append(q)
+    return q == question
+  def grade(q, texts):
+    calls.append((q, texts))
+    return False
+
+  assert review.route(question, [docs, []], lookup, grade) == ("primary", [0])
+  assert calls == [question]
+  calls.clear()
+  assert review.route(facts, [docs[1:], docs], lookup, grade) == ("abstain", [])
+  assert calls == [facts, (facts, ["pl-a123 owner"])]
+  calls.clear()
+  pair = "Give requirements PL-A123 and verification EN-B456"
+  assert review.route(pair, [docs, ["EN-B456", *docs]], lookup, grade) == ("abstain", [])
+  assert calls == [(pair, ["EN-B456", "pl-a123 owner"])]
+  assert review.route("Which team?", [[], docs], lookup, lambda q, texts: True) == ("fallback", list(range(4)))
+
+
+def test_lookup_does_not_choose_between_duplicate_records_or_missing_codes():
+  question = "Show EN-D999"
+  for docs in ([], ["EN-D999 v1", "EN-D999 v2"], ["EN-D999-X"]):
+    assert review.route(question, [docs, []], lambda _: True, None) == ("abstain", [])
+
+
+def test_routed_replay_validates_all_candidates_before_intent(tmp_path):
+  packet(tmp_path, change={"tenant_id": "other"})
+  with pytest.raises(ValueError, match="Ineligible"):
+    review.replay(tmp_path, "base", "fallback", lookup=lambda _: pytest.fail("No access"))
+
+
+def test_lookup_grader_gets_only_the_question(monkeypatch):
+  calls = []
+  def run(instruction, data):
+    calls.append(data)
+    return True
+  monkeypatch.setattr(review, "_ask", run)
+  assert review.lookup_only("Read PL-A123")
+  assert calls == [{"question": "Read PL-A123"}]
+
+
+def test_exact_lookup_cannot_hide_ambiguity_by_selecting_a_narrower_run():
+  q = "Open EN-A123"
+  one, two = "EN-A123 alpha", "EN-A123 beta"
+  for batches in ([[one], [two]], [[one, two], [one]], [[one], [one, two]]):
+    assert review.route(q, batches, lambda _: True, None) == ("abstain", [])
+  assert review.route(q, [[one], [one]], lambda _: True, None) == ("primary", [0])
+
+
+def test_lexical_replay_recovers_a_missing_id_and_preserves_fact_and_acl_checks(tmp_path):
+  from hashlib import sha256
+  packet(tmp_path)
+  report = json.loads((tmp_path / "report.json").read_text())
+  cases = json.loads((tmp_path / "cases.jsonl").read_text())
+  doc = json.loads((tmp_path / "documents.jsonl").read_text())
+  for denied in (False, True):
+    items = [dict(doc, text="PL-A123 filing policy", acl_subjects=["user:x" if denied else "user:u"]),
+             dict(doc, document_id="other", text="PL-A123-X pricing policy")]
+    for name, rows in (("cases", [dict(cases, task="Read PL-A123")]), ("documents", items)):
+      body = "".join(json.dumps(row) + "\n" for row in rows).encode()
+      (tmp_path / f"{name}.jsonl").write_bytes(body)
+      report[f"dataset_{name}_sha256"] = sha256(body).hexdigest()
+    (tmp_path / "report.json").write_text(json.dumps(report))
+    def run(intent):
+      return review.replay(tmp_path, "base", "base", grader=lambda *_: False,
+                           lookup=lambda _: intent, lexical=True)["all"]
+    assert run(True)["supported"] == int(not denied)
+    assert run(False)["missed"] == 1

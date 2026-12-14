@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-14 — TASK-075 added full-pool stability checks and scoped identifier replay. No production activation or threshold relaxation.
+
 2026-12-14 — TASK-074 checked evaluator agreement, title confidence and retrieval negatives. The selected offline head requested clarification on 221/270 titles. Retrieval completeness remains insufficient. No release.
 
 2026-12-14 — TASK-073 added bilingual priority clarification. On reused synthetic data the expanded model covered 237/271 titles in two choices. The local retrieval grader with retry refused 79/80 unsupported queries but retained only 51/80 complete answers. No model promotion.

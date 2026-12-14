@@ -1,5 +1,14 @@
 # Done
 
+## TASK-075: Stabilize reviewer votes and isolate document lookup
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Replay two additional full GPT-OSS permutations as one reviewer vote. Record first-pass agreement and instability. Keep all data and reviewer thresholds.
+- Test explicit document intent and scoped BM25 in synthetic replay. Retain the original path for comparison.
+- Keep production approval and deployment separate from this evaluation tooling.
+
 ## TASK-074: Validate confidence on fresh tasks and retrieve unseen facts
 **Priority:** P0 | **Tags:** ai, evaluation
 

@@ -91,21 +91,33 @@ def ask(model, batch, *, retry=False):
 
 
 def collect(rows, directory, request=ask):
+  """Keep single-pass diagnostics and older development checkpoints reproducible."""
+  return dict(zip(MODELS, _passes(rows, directory, request, MODELS), strict=True))
+
+
+def collect_panel(rows, directory, request=ask):
+  """Run both additional permutations for every task before examining agreement."""
+  ballots = _passes(rows, directory, request, (*MODELS, MODELS[2], MODELS[2]))
+  return dict(zip(MODELS, ballots[:3], strict=True)), ballots[3:]
+
+
+def _passes(rows, directory, request, reviewers):
   if len({r["id"] for r in rows}) != len(rows) or not rows:
     raise ValueError("Empty pool or duplicate IDs.")
   directory.mkdir(parents=True, exist_ok=True)
   checked = False
-  votes = {}
-  for seed, model in enumerate(MODELS):
+  ballots = []
+  for seed, model in enumerate(reviewers):
     order = list(rows)
     random.Random(seed).shuffle(order)
-    votes[model] = {}
+    ballot = {}
     for start in range(0, len(rows), 20):
       batch = order[start:start + 20]
       path = directory / f"machine-{seed}-{start}.json"
       binding = {"kind": "machine-only", "model": model, "ids": [r["id"] for r in batch],
                  "prompt_sha256": hashlib.sha256(prompt(batch).encode()).hexdigest()}
-      if path.exists():
+      cached = path.exists()
+      if cached:
         saved = json.loads(path.read_text())
         labels = saved.pop("votes")
         if saved != binding:
@@ -115,15 +127,18 @@ def collect(rows, directory, request=ask):
           require_installed()
           checked = True
         labels = request(model, batch)
-        with path.open("x") as stream:
-          json.dump({**binding, "votes": labels}, stream)
-        print(model, start + len(batch), flush=True)
       if not isinstance(labels, list) or len(labels) != len(batch) or any(
         type(label) is not int or label not in range(4) for label in labels
       ):
         raise ValueError("Invalid review checkpoint.")
-      votes[model].update(zip(binding["ids"], labels))
-  return votes
+      if not cached:
+        with path.open("x") as stream:
+          path.chmod(0o600)
+          json.dump({**binding, "votes": labels}, stream)
+        print(model, start + len(batch), flush=True)
+      ballot.update(zip(binding["ids"], labels, strict=True))
+    ballots.append(ballot)
+  return ballots
 
 
 def summarize(rows, votes):
@@ -253,7 +268,8 @@ def freeze_local_pool(pool, directory, generator, digest, *, exclude_pools=()):
     known.add(title)
   directory.mkdir(mode=0o700, parents=True, exist_ok=True)
   path = directory / "machine-evaluation.json"
-  dataset = freeze_panel(rows, collect(rows, directory), generator)
+  votes, repeats = collect_panel(rows, directory)
+  dataset = freeze_panel(rows, votes, generator, repeats=repeats)
   if sha256(pool) != digest:
     raise ValueError("Pool changed during review.")
   with path.open("x") as stream:
