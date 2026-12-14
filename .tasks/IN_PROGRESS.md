@@ -7,13 +7,13 @@
 
 - Enforce production evaluation at load and test rejected and valid generations.
 - Diagnose worker SQLite failures and compare five offline classifier variants.
-- Improve contextual suggestions within the existing contract and verify a lean startup option.
+- Improve contextual suggestions within the existing contract and keep one application startup with no profile selection.
 - Adapt pipeline-templates to project CI and release, preserving required checks and manual promotion.
 - Verify locally and record independent human annotation and rollout prerequisites.
 
 ### Verification
 
-See [ADR 0001](../docs/adr/0001-classifier-and-local-core.md). Human evaluation and promotion remain pending. A branch PR to dev is authorized without merge or deployment.
+See [ADR 0001](../docs/adr/0001-classifier-admission.md). Human evaluation and promotion remain pending. A branch PR to dev is authorized without merge or deployment.
 
 ## TASK-062: Build the governed AWS production core
 **Priority:** P0 | **Tags:** aws, cdk, postgresql, redis, s3, ci-cd, operations

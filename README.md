@@ -115,13 +115,12 @@ Before starting the root Docker Compose stack, copy `.env.example` to `.env` and
 
 The standard backend AI development environment installs `requirements-dev.txt`, which includes core runtime and test/audit tools but excludes research frameworks. Install `requirements-experimental.txt` separately only to run the opt-in LangChain/MinIO experiments.
 
-The canonical application graph is `compose.yaml` for both development and production. Set
+Development and production use one application stack in `compose.yaml`. No startup profile is required. Set
 `APP_ENV` and `AUTH_MODE` explicitly; production accepts only OIDC. The default graph exposes
 one host port from `gateway`; MongoDB, Qdrant, Node, FastAPI, n8n, Prometheus,
 Grafana and OAuth2 Proxy have no host ports.
 
 ```bash
-docker compose --env-file .env config
 docker compose --env-file .env up -d --wait
 ```
 
@@ -141,7 +140,9 @@ operators and supply unique `ADMIN_OIDC_CLIENT_SECRET` and
 refreshed every minute and expires after 15 minutes; the gateway forwards refreshed
 cookies so role revocation is re-evaluated within that bounded session window.
 
-AMD and NVIDIA are standalone provider projects, not overlays of the application topology:
+### Optional GPU provider administration
+
+Only operators provisioning a separate inference provider need the commands below.
 
 ```bash
 docker compose --env-file .env -f deploy/inference/compose.amd.yaml --profile inference-amd up -d

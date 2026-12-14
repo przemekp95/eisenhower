@@ -1,4 +1,4 @@
-# 0001. Classifier admission and local core
+# 0001. Classifier admission
 
 Status: Proposed
 
@@ -31,12 +31,3 @@ The head has the best observed calibration score and accuracy. Test logistic reg
 ## Consequences
 
 Block deployment until two humans complete the [blind packet](../../backend-ai/evaluation/production-v1/annotation-guide.md), agreement and adjudication pass, and the newly evaluated artifact, approved pointer and frozen evaluation are installed together. Exercise readiness and an authenticated classification in an isolated candidate before promotion. Preserve the previous release and paired artifacts for rollback. Changing only a filename, digest or profile cannot qualify an old model.
-
-A separate local overlay reduces the default 16 persistent services to nine plus two initialization jobs. Use Docker Compose 2.40.3 or a compatible version with !override, a separate local environment file with the base stack's required values, isolated volumes, local OIDC and a qualified classifier. The base file is interpolated before profiles apply. Choose an unused loopback port and configure matching origins.
-
-```sh
-docker compose -p matrix-core --env-file .env.core -f compose.yaml -f deploy/local/compose.core.yaml config --services
-docker compose -p matrix-core --env-file .env.core -f compose.yaml -f deploy/local/compose.core.yaml up -d
-```
-
-Knowledge, ingestion, MCP, calendar automation and monitoring are out of scope in this variant. Their gateway routes may return unavailable. Use the base stack alone for full operation. The production acceptance contract remains unchanged.

@@ -1,6 +1,8 @@
 # Completion log
 
 
+2026-12-14 — TASK-068 retained one application startup through compose.yaml and removed the separate local overlay.
+
 2026-12-14 — TASK-068 implementation candidate. Added production evaluation checks, SQLite closure, offline comparison, opt-in context, local core and pipeline checks. Independent labels, approved replacement artifacts and deployed acceptance remain open.
 2026-09-08 — TASK-062 staging endpoint milestone: Issued the correct first-level ACM certificate, removed the unused nested-name certificate, exposed the existing Poland-hosted OIDC and AI services through Cloudflare Tunnel, preserved local and staging Keycloak callbacks, configured disabled GitHub staging inputs, added the missing web runtime contract under RED-GREEN, and kept deployment blocked on DNS convergence, a fresh exact SHA and commit/push authorization.
 

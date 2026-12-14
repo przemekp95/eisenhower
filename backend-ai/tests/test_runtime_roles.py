@@ -139,27 +139,14 @@ def test_generic_deploy_has_manifest_bound_rollback_state():
   assert "up -d --remove-orphans --wait" in deploy_script
 
 
-def test_local_core_compose_is_opt_in_and_keeps_auth_and_model_checks():
-  import re
-  import subprocess
-  import json
-
-  base = ROOT / "compose.yaml"
-  overlay = ROOT / "deploy/local/compose.core.yaml"
-  required = re.findall(r"\$\{([A-Z0-9_]+):\?", base.read_text())
-  sample = dict(line.split("=", 1) for line in (ROOT / ".env.example").read_text().splitlines()
-                if line and not line.startswith("#") and "=" in line)
-  env = {key: sample.get(key) or ("512m" if key.endswith("MEMORY_LIMIT") else "1" if key.endswith(("LIMIT", "THREADS")) else "/tmp/placeholder") for key in required}
-  rendered = subprocess.run(
-    ["docker", "compose", "--env-file", ".env.example", "-f", str(base), "-f", str(overlay),
-     "config", "--format", "json"], cwd=ROOT, env=env, text=True, capture_output=True, check=False,
-  )
-  assert rendered.returncode == 0, rendered.stderr
-  services = json.loads(rendered.stdout)["services"]
-  assert set(services) == {"api-service", "mongodb", "web", "gateway", "oauth2-proxy",
-                           "identity-service", "identity-db", "identity-admin-bootstrap",
-                           "audit-volume-init", "ai-service", "classifier-service"}
-  assert {name for name, spec in services.items() if spec.get("ports")} == {"gateway"}
-  assert services["ai-service"]["environment"]["KNOWLEDGE_SERVICE_URL"] == "http://classifier-service:8000"
-  assert services["classifier-service"]["environment"]["LOCAL_MODEL_REQUIRE_EVALUATION"] == "true"
-  assert services["api-service"]["environment"]["AUTH_MODE"] == "oidc"
+def test_one_application_stack_starts_without_profile_selection():
+  manifests = {
+    path for directory in (ROOT, ROOT / "deploy/local")
+    for pattern in ("*compose*.yaml", "*compose*.yml")
+    for path in directory.glob(pattern)
+  }
+  assert manifests == {ROOT / "compose.yaml"}
+  services = yaml.safe_load((ROOT / "compose.yaml").read_text())["services"]
+  assert {name: service["profiles"] for name, service in services.items() if service.get("profiles")} == {
+    "backup-volume-helper": ["maintenance"],
+  }
