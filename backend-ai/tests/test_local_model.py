@@ -756,6 +756,9 @@ def test_hybrid_round_trip_and_encoder_integrity(tmp_path, monkeypatch):
   current = LocalMiniLMClassifier(settings=settings)
   current.ensure_ready(data)
   assert not current.status()["data_stale"]
+  current._load_artifacts(expected_records=data)
+  with pytest.raises(ModelNotReadyError, match="different data"):
+    current._load_artifacts(expected_records=data[1:])
   changed = LocalMiniLMClassifier(settings=settings)
   changed.ensure_ready(data[1:])
   assert changed.status()["data_stale"]

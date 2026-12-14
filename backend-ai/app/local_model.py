@@ -170,12 +170,9 @@ class LocalMiniLMClassifier:
     try:
       if self.head_path.exists() and self.meta_path.exists() and self.index_path.exists():
         self._load_artifacts(expected_records=None)
-        current = clean_training_records(records)
-        current_fingerprint = records_fingerprint(current)
-        artifact_fingerprint = (self._index or {}).get("dataset_fingerprint")
-        if isinstance(self._head, HybridHead) and artifact_fingerprint != current_fingerprint:
-          current_fingerprint = records_fingerprint(current + context_supplement())
-        self._status["data_stale"] = artifact_fingerprint != current_fingerprint
+        self._status["data_stale"] = not _training_matches(
+          records, (self._index or {}).get("dataset_fingerprint"), isinstance(self._head, HybridHead)
+        )
         return
 
       if self.settings.app_env == "production":
@@ -670,8 +667,7 @@ class LocalMiniLMClassifier:
     if metadata.get("label_contract") != LABEL_CONTRACT:
       raise ModelNotReadyError("Saved model artifacts use a different four-class label contract.")
     if expected_records is not None:
-      expected_fingerprint = records_fingerprint(clean_training_records(expected_records))
-      if metadata.get("dataset_fingerprint") != expected_fingerprint:
+      if not _training_matches(expected_records, metadata.get("dataset_fingerprint"), metadata.get("name") == HYBRID):
         raise ModelNotReadyError("Saved model artifacts were trained on different data. Retrain the local model.")
 
   def _logits_for_head(self, head: Any, embeddings: list[list[float]], texts=None) -> list[list[float]]:
@@ -1011,6 +1007,13 @@ def clean_training_records(records: list[dict[str, Any]]) -> list[dict[str, Any]
       continue
     cleaned.append(candidates[0])
   return cleaned
+
+
+def _training_matches(records: list[dict[str, Any]], fingerprint: str | None, hybrid: bool) -> bool:
+  current = clean_training_records(records)
+  return records_fingerprint(current) == fingerprint or (
+    hybrid and records_fingerprint(current + context_supplement()) == fingerprint
+  )
 
 
 def context_supplement() -> list[dict[str, Any]]:
