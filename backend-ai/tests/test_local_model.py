@@ -720,3 +720,72 @@ def test_production_loader_requires_bound_independent_evidence(tmp_path, monkeyp
   path.write_text("{}")
   with pytest.raises(ModelNotReadyError, match="production evaluation"):
     LocalMiniLMClassifier(settings=production, encoder=FakeEncoder()).ensure_ready(records())
+
+
+def test_startup_does_not_report_ready_before_inference(tmp_path):
+  settings = build_settings(tmp_path)
+  LocalMiniLMClassifier(settings=settings, encoder=FakeEncoder()).train(records())
+
+  class UnavailableEncoder(FakeEncoder):
+    def encode(self, *args, **kwargs):
+      raise RuntimeError("encoder unavailable")
+
+  model = LocalMiniLMClassifier(settings=settings, encoder=UnavailableEncoder())
+  with pytest.raises(ModelNotReadyError, match="encoder unavailable"):
+    model.ensure_ready(records())
+  assert not model.status()["ready"]
+
+
+def test_hybrid_round_trip_and_encoder_integrity(tmp_path, monkeypatch):
+  from app.onnx_minilm import OnnxMiniLM
+
+  monkeypatch.setattr(OnnxMiniLM, "_load", lambda self: None)
+  monkeypatch.setattr(OnnxMiniLM, "encode", FakeEncoder().encode)
+  encoder_dir = tmp_path / "encoder"
+  encoder_dir.mkdir()
+  for name in ("encoder.onnx", "tokenizer.json"):
+    (encoder_dir / name).write_bytes(b"fixture")
+  settings = build_settings(tmp_path)
+  data = [
+    dict(row, text=f"{row['text']} example {i}", semantic_group_id=f"{j}-{i}")
+    for j, row in enumerate(records()) for i in range(3)
+  ]
+  trainer = LocalMiniLMClassifier(settings=settings, encoder=OnnxMiniLM(encoder_dir))
+  supplement = json.loads((Path(__file__).resolve().parents[1] / "benchmarks/context_training.json").read_text())
+  trainer.train(data + supplement)
+  current = LocalMiniLMClassifier(settings=settings)
+  current.ensure_ready(data)
+  assert not current.status()["data_stale"]
+  changed = LocalMiniLMClassifier(settings=settings)
+  changed.ensure_ready(data[1:])
+  assert changed.status()["data_stale"]
+  trainer.train(data)
+  tasks = [row["text"] for row in data[:5]]
+  expected = trainer.predict_many(tasks)
+  assert trainer.head_path.suffix == ".json"
+  loader = LocalMiniLMClassifier(settings=settings)
+  loader.ensure_ready(data)
+  assert loader.predict_many(tasks) == expected
+  assert [loader.predict(t) for t in tasks] == expected
+  assert loader.status()["name"] == "local-minilm-hybrid-int8"
+  assert loader._torch is None
+  import sys
+  from app.http.factory import create_app
+  from fastapi.testclient import TestClient
+  from app.store import TrainingStore
+
+  TrainingStore(settings.training_data_path).save(data)
+  monkeypatch.setenv("TORCH_NUM_THREADS", "2")
+  monkeypatch.setitem(sys.modules, "torch", None)
+  with TestClient(create_app(settings=settings)) as client:
+    assert client.get("/health/ready").status_code == 200
+    reply = client.post("/classify", json={"title": tasks[0]}, headers={"Authorization": "Bearer test-api-token"})
+    assert reply.status_code == 200
+    assert reply.json()["quadrant"] == expected[0].quadrant
+  for name in ("encoder.onnx", "tokenizer.json"):
+    path = loader.head_path.parent / name
+    saved = path.read_bytes()
+    path.write_bytes(b"corrupt")
+    with pytest.raises(ModelNotReadyError, match="checksum"):
+      LocalMiniLMClassifier(settings=settings).ensure_ready(data)
+    path.write_bytes(saved)

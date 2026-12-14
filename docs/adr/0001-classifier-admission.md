@@ -50,9 +50,21 @@ Each rotation fits on 24 or 48 examples and reserves equal halves of the remaind
 
 ### Runtime and boundaries
 
-A local two-CPU affinity probe of the 40-row MiniLM hybrid measured warm p95 of 27.2 ms with PyTorch FP32 and 3.4 ms with dynamic ONNX INT8. Four concurrent callers measured 76.4 and 18.3 ms respectively. The quantized encoder changed one of 160 predictions. Peak process RSS was about 671 MiB for ONNX INT8, excluding HTTP and service initialization. Keep this as an experiment until an isolated full-service test verifies quality and memory under the actual container limit. Retain the single Compose startup. The AI gateway handles routing and allowed hosts, the classifier owns its approved artifacts, and the worker and knowledge service share Qdrant for asynchronous ingestion and search. Combining those roles couples their memory limits and failure handling. Keep the existing retrieval policy pending fresh qualification under [TASK-050](../ai-rebuild/retrieval-task050.md).
+A local two-CPU affinity probe of the 40-row MiniLM hybrid measured warm p95 of 27.2 ms with PyTorch FP32 and 3.4 ms with dynamic ONNX INT8. Four concurrent callers measured 76.4 and 18.3 ms respectively. The quantized encoder changed one of 160 predictions. Peak process RSS was about 671 MiB for ONNX INT8, excluding HTTP and service initialization. These encoder measurements exclude the HTTP service. Retain the single Compose startup. The AI gateway handles routing and allowed hosts, the classifier owns its approved artifacts, and the worker and knowledge service share Qdrant for asynchronous ingestion and search. Combining those roles couples their memory limits and failure handling. Keep the existing retrieval policy pending fresh qualification under [TASK-050](../ai-rebuild/retrieval-task050.md).
 
 Description context is opt-in and follows the annotation input format. Due dates, delegation state and matching owned tasks remain local guidance. The draft form leaves uncertain decisions to the user. No user correction enters training automatically. Startup rechecks recorded metrics against active promotion thresholds, including the operating points for confidence and semantic leakage.
+
+### Offline candidate preparation
+
+From `backend-ai` with development dependencies and the pinned MiniLM snapshot in the local Hugging Face cache, use a fresh directory outside the running service.
+
+```sh
+HF_HUB_OFFLINE=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 venv/bin/python -m scripts.prepare_hybrid /tmp/new-candidate
+```
+
+This builds a development candidate. For independent evaluation use a different fresh directory and append `--approved-evaluation /path/to/frozen.json --sha256 "$LOCAL_MODEL_APPROVED_EVALUATION_SHA256"`. Check the digest against the independent approval record. The builder never updates a live pointer. It has no loaded incumbent, so compare to the incumbent on the same frozen data before approving any replacement. The serving process follows one generation pointer. It checks the JSON head, ONNX graph and tokenizer and exercises inference before reporting readiness.
+
+The INT8 encoder runs on CPU. Word and character TF-IDF vocabularies and logistic regression use 64 rows from the 40 original examples and 40 synthetic contextual examples. A separate grouped fold of 16 calibrates confidence. On the reused 32 development cases the candidate got 31 correct (macro F1 0.9686). All 23 accepted predictions were correct. Nine required confirmation, including a Do Now task classified as Delete. This single split cannot establish generalization or superiority over the rotation averages. An isolated classifier container handled 12 concurrent requests with 500-character titles under 768 MiB and two CPUs. This excludes simultaneous OCR and traffic through the gateway.
 
 ## Consequences
 

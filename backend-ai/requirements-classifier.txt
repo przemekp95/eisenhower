@@ -4,3 +4,5 @@ python-multipart==0.0.32
 pillow==13.0.0
 pytesseract==0.3.13
 torchvision==0.28.0+cpu
+onnxruntime==1.28.0
+scikit-learn==1.9.1

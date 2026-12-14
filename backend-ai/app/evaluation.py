@@ -714,3 +714,20 @@ def _expected_calibration_error(
     accuracy = sum(1 for item in bucket if item[1]) / len(bucket)
     ece += (len(bucket) / len(labels)) * abs(accuracy - average_confidence)
   return ece
+
+
+def conservative_training_group_ids(records: list[dict[str, Any]]) -> list[str]:
+  """Pair same-position PL/EN examples so likely translations never cross CV folds."""
+  positions: dict[tuple[int, str], int] = {}
+  result: list[str] = []
+  for index, record in enumerate(records):
+    explicit = str(record.get("semantic_group_id", "")).strip()
+    if explicit:
+      result.append(explicit)
+      continue
+    language = str(record.get("language", "unknown"))
+    key = (int(record["quadrant"]), language)
+    position = positions.get(key, 0)
+    positions[key] = position + 1
+    result.append(f"paired-{record['quadrant']}-{position}" if language in {"en", "pl"} else f"item-{index}")
+  return result

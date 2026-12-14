@@ -49,7 +49,8 @@ def build_dependencies(
     resolved_settings = load_settings()
   else:
     resolved_settings = settings
-  configure_torch_threads()
+  if resolved_settings.rag_retrieval_enabled:
+    configure_torch_threads()
   if store is None:
     from ..store import TrainingStore
 

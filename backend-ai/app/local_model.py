@@ -18,10 +18,14 @@ import uuid
 
 from .classifier_gate import classifier_gate, production_metrics_pass
 from .config import Settings
+from .hybrid_head import HybridHead
+from .onnx_minilm import HYBRID, OnnxMiniLM
 from .defaults import QUADRANT_NAMES, get_quadrant_name, normalize_language
 from .evaluation import (
   centroid_logits,
   classification_metrics,
+  conservative_training_group_ids,
+  stratified_group_kfold_indices,
   evaluation_governance_issues,
   fit_temperature,
   load_evaluation_dataset,
@@ -137,7 +141,8 @@ class LocalMiniLMClassifier:
 
   @property
   def head_path(self) -> Path:
-    return self._active_artifact_path("local_minilm_head.pt")
+    pointer = self._read_current_pointer() or {}
+    return self._active_artifact_path("hybrid.json" if pointer.get("model") == HYBRID else "local_minilm_head.pt")
 
   @property
   def meta_path(self) -> Path:
@@ -165,8 +170,11 @@ class LocalMiniLMClassifier:
     try:
       if self.head_path.exists() and self.meta_path.exists() and self.index_path.exists():
         self._load_artifacts(expected_records=None)
-        current_fingerprint = records_fingerprint(clean_training_records(records))
+        current = clean_training_records(records)
+        current_fingerprint = records_fingerprint(current)
         artifact_fingerprint = (self._index or {}).get("dataset_fingerprint")
+        if isinstance(self._head, HybridHead) and artifact_fingerprint != current_fingerprint:
+          current_fingerprint = records_fingerprint(current + context_supplement())
         self._status["data_stale"] = artifact_fingerprint != current_fingerprint
         return
 
@@ -183,24 +191,7 @@ class LocalMiniLMClassifier:
       raise ModelNotReadyError(str(issue)) from issue
 
   def predict(self, task: str, limit: int = 3) -> LocalPrediction:
-    self._refresh_if_generation_changed()
-    self._require_ready()
-    if not task.strip():
-      raise ValueError("Task must not be empty.")
-
-    embedding = self._encode([task])[0]
-    probabilities = self._predict_probabilities(embedding)
-    quadrant = max(range(len(probabilities)), key=probabilities.__getitem__)
-    similar_examples = self._find_similar_examples_for_embedding(embedding, limit=limit)
-
-    return LocalPrediction(
-      quadrant=quadrant,
-      confidence=round(probabilities[quadrant], 4),
-      probabilities=[round(value, 4) for value in probabilities],
-      similar_examples=similar_examples,
-      requires_confirmation=probabilities[quadrant] < self.settings.local_model_confidence_threshold,
-      confidence_calibrated=self._calibration_fitted,
-    )
+    return self.predict_many([task], limit=limit)[0]
 
   def predict_many(self, tasks: list[str], limit: int = 3) -> list[LocalPrediction]:
     self._refresh_if_generation_changed()
@@ -209,7 +200,8 @@ class LocalMiniLMClassifier:
       raise ValueError("Task must not be empty.")
 
     embeddings = self._encode(tasks)
-    probability_rows = self._predict_probabilities_many(embeddings)
+    logits = self._logits_for_head(self._head, embeddings, tasks)
+    probability_rows = softmax_rows(logits, self._temperature)
 
     predictions: list[LocalPrediction] = []
     for embedding, probabilities in zip(embeddings, probability_rows):
@@ -338,58 +330,31 @@ class LocalMiniLMClassifier:
     embedding_dim = len(embeddings[0]) if embeddings else self._resolve_embedding_dim()
     self._embedding_dim = embedding_dim
 
-    train_indices, stopping_indices, calibration_indices, validation_skipped = three_way_split_indices(labels)
-    torch = self._require_torch()
-    torch.manual_seed(7)
-
-    embedding_tensor = torch.tensor(embeddings, dtype=torch.float32)
-    label_tensor = torch.tensor(labels, dtype=torch.long)
-
-    head = self._build_head(embedding_dim)
-    optimizer = torch.optim.AdamW(head.parameters(), lr=self.settings.local_model_learning_rate)
-    criterion = torch.nn.CrossEntropyLoss()
-
-    best_state = {key: value.detach().clone() for key, value in head.state_dict().items()}
-    best_loss = math.inf
-    patience_left = self.settings.local_model_patience
-
-    for _ in range(self.settings.local_model_epochs):
-      head.train()
-      optimizer.zero_grad()
-      logits = head(embedding_tensor[train_indices])
-      loss = criterion(logits, label_tensor[train_indices])
-      loss.backward()
-      optimizer.step()
-
-      current_loss = float(loss.detach().item())
-      if stopping_indices:
-        head.eval()
-        with torch.no_grad():
-          validation_logits = head(embedding_tensor[stopping_indices])
-          validation_loss = criterion(validation_logits, label_tensor[stopping_indices])
-          current_loss = float(validation_loss.detach().item())
-
-      if current_loss < best_loss - 1e-4:
-        best_loss = current_loss
-        best_state = {key: value.detach().clone() for key, value in head.state_dict().items()}
-        patience_left = self.settings.local_model_patience
-      else:
-        patience_left -= 1
-        if patience_left <= 0:
-          break
-
-    head.load_state_dict(best_state)
-    candidate_head = head.eval()
+    hybrid = isinstance(self._encoder, OnnxMiniLM)
+    if hybrid:
+      folds = stratified_group_kfold_indices(labels, conservative_training_group_ids(cleaned_records), seed=7)
+      if len(folds) != 5:
+        raise ModelNotReadyError("Hybrid calibration requires five independent groups per class.")
+      train_indices, calibration_indices = folds[0]
+      validation_skipped = False
+      candidate_head = HybridHead.fit(
+        [texts[i] for i in train_indices], [embeddings[i] for i in train_indices], [labels[i] for i in train_indices]
+      )
+    else:
+      train_indices, stopping_indices, calibration_indices, validation_skipped = three_way_split_indices(labels)
+      candidate_head = self._fit_mlp(embeddings, labels, train_indices, stopping_indices, embedding_dim)
 
     temperature = 1.0
     if calibration_indices:
-      validation_logits = self._logits_for_head(candidate_head, [embeddings[index] for index in calibration_indices])
+      validation_logits = self._logits_for_head(
+        candidate_head, [embeddings[i] for i in calibration_indices], [texts[i] for i in calibration_indices]
+      )
       temperature = fit_temperature(validation_logits, [labels[index] for index in calibration_indices])
     calibration_fitted = bool(calibration_indices)
 
     trained_at = utc_now()
     meta = {
-      "name": "local-minilm-mlp",
+      "name": HYBRID if hybrid else "local-minilm-mlp",
       "artifact_schema_version": ARTIFACT_SCHEMA_VERSION,
       "label_contract": LABEL_CONTRACT,
       "encoder_name": self.settings.local_model_name,
@@ -446,6 +411,7 @@ class LocalMiniLMClassifier:
       }
 
     generation_id = self._persist_candidate(candidate_head, meta, index)
+    self._status["name"] = meta["name"]
     self._head = candidate_head
     self._temperature = temperature
     self._calibration_fitted = calibration_fitted
@@ -478,8 +444,50 @@ class LocalMiniLMClassifier:
       "quality_gate": quality_report,
     }
 
-  def _load_artifacts(self, expected_records: list[dict[str, Any]] | None = None) -> None:
+  def _fit_mlp(self, embeddings, labels, train_indices, stopping_indices, embedding_dim):
     torch = self._require_torch()
+    torch.manual_seed(7)
+
+    embedding_tensor = torch.tensor(embeddings, dtype=torch.float32)
+    label_tensor = torch.tensor(labels, dtype=torch.long)
+
+    head = self._build_head(embedding_dim)
+    optimizer = torch.optim.AdamW(head.parameters(), lr=self.settings.local_model_learning_rate)
+    criterion = torch.nn.CrossEntropyLoss()
+
+    best_state = {key: value.detach().clone() for key, value in head.state_dict().items()}
+    best_loss = math.inf
+    patience_left = self.settings.local_model_patience
+
+    for _ in range(self.settings.local_model_epochs):
+      head.train()
+      optimizer.zero_grad()
+      logits = head(embedding_tensor[train_indices])
+      loss = criterion(logits, label_tensor[train_indices])
+      loss.backward()
+      optimizer.step()
+
+      current_loss = float(loss.detach().item())
+      if stopping_indices:
+        head.eval()
+        with torch.no_grad():
+          validation_logits = head(embedding_tensor[stopping_indices])
+          validation_loss = criterion(validation_logits, label_tensor[stopping_indices])
+          current_loss = float(validation_loss.detach().item())
+
+      if current_loss < best_loss - 1e-4:
+        best_loss = current_loss
+        best_state = {key: value.detach().clone() for key, value in head.state_dict().items()}
+        patience_left = self.settings.local_model_patience
+      else:
+        patience_left -= 1
+        if patience_left <= 0:
+          break
+
+    head.load_state_dict(best_state)
+    return head.eval()
+
+  def _load_artifacts(self, expected_records: list[dict[str, Any]] | None = None) -> None:
     metadata = json.loads(self.meta_path.read_text(encoding="utf-8"))
     self._validate_active_generation_checksums()
     self._validate_artifact_metadata(metadata, expected_records=expected_records)
@@ -490,13 +498,29 @@ class LocalMiniLMClassifier:
       raise ModelNotReadyError("Saved model head checksum does not match its metadata.")
     embedding_dim = int(metadata.get("embedding_dim") or self._resolve_embedding_dim())
     self._embedding_dim = embedding_dim
-    head = self._build_head(embedding_dim)
-    try:
-      state = torch.load(self.head_path, map_location="cpu", weights_only=True)
-    except TypeError:
-      state = torch.load(self.head_path, map_location="cpu")
-    head.load_state_dict(state)
-    head.eval()
+    if metadata.get("name") == HYBRID:
+      if self.head_path.name != "hybrid.json" or not metadata.get("encoder_checksums"):
+        raise ModelNotReadyError("Missing hybrid bundle checksums.")
+      head = HybridHead.from_dict(json.loads(self.head_path.read_text(encoding="utf-8")))
+      self._encoder = OnnxMiniLM(self.head_path.parent, metadata["encoder_checksums"])
+    else:
+      if isinstance(self._encoder, OnnxMiniLM):
+        self._encoder = None
+      torch = self._require_torch()
+      head = self._build_head(embedding_dim)
+      try:
+        state = torch.load(self.head_path, map_location="cpu", weights_only=True)
+      except TypeError as issue:
+        if "weights_only" not in str(issue):
+          raise
+        state = torch.load(self.head_path, map_location="cpu")
+      head.load_state_dict(state)
+      head.eval()
+    probe = ["Sprawdź termin / Check deadline"]
+    scores = self._logits_for_head(head, self._encode(probe), probe)
+    if len(scores) != 1 or len(scores[0]) != 4 or not all(map(math.isfinite, scores[0])):
+      raise ModelNotReadyError("Invalid classifier startup prediction.")
+    self._status["name"] = metadata["name"]
     self._head = head
     self._temperature = float(metadata.get("temperature", 1.0))
     self._calibration_fitted = bool(metadata.get("confidence_calibrated", False))
@@ -552,17 +576,6 @@ class LocalMiniLMClassifier:
     index = json.loads(self.index_path.read_text(encoding="utf-8"))
     self._index = index
     return index
-
-  def _predict_probabilities(self, embedding: list[float]) -> list[float]:
-    return self._predict_probabilities_many([embedding])[0]
-
-  def _predict_probabilities_many(self, embeddings: list[list[float]]) -> list[list[float]]:
-    torch = self._require_torch()
-    self._require_ready()
-    with torch.no_grad():
-      logits = self._head(torch.tensor(embeddings, dtype=torch.float32))
-      probability_rows = torch.softmax(logits / self._temperature, dim=1).tolist()
-    return [[float(value) for value in probabilities] for probabilities in probability_rows]
 
   def _build_head(self, input_dim: int | None = None):
     torch = self._require_torch()
@@ -661,9 +674,11 @@ class LocalMiniLMClassifier:
       if metadata.get("dataset_fingerprint") != expected_fingerprint:
         raise ModelNotReadyError("Saved model artifacts were trained on different data. Retrain the local model.")
 
-  def _logits_for_head(self, head: Any, embeddings: list[list[float]]) -> list[list[float]]:
+  def _logits_for_head(self, head: Any, embeddings: list[list[float]], texts=None) -> list[list[float]]:
     if not embeddings:
       return []
+    if isinstance(head, HybridHead):
+      return head.logits(texts, embeddings)
     torch = self._require_torch()
     with torch.no_grad():
       return [[float(value) for value in row] for row in head(torch.tensor(embeddings, dtype=torch.float32)).tolist()]
@@ -701,10 +716,11 @@ class LocalMiniLMClassifier:
     dataset = load_evaluation_dataset(evaluation_path, training_texts=texts)
     evaluation_sha256 = hashlib.sha256(evaluation_path.read_bytes()).hexdigest()
     examples = dataset["examples"]
-    evaluation_embeddings = self._encode([item["text"] for item in examples])
+    evaluation_texts = [item["text"] for item in examples]
+    evaluation_embeddings = self._encode(evaluation_texts)
     evaluation_labels = [int(item["quadrant"]) for item in examples]
 
-    candidate_logits = self._logits_for_head(candidate_head, evaluation_embeddings)
+    candidate_logits = self._logits_for_head(candidate_head, evaluation_embeddings, evaluation_texts)
     candidate_probabilities = softmax_rows(candidate_logits, temperature=temperature)
     candidate_predictions = [max(range(4), key=row.__getitem__) for row in candidate_probabilities]
     candidate_metrics = classification_metrics(evaluation_labels, candidate_predictions, candidate_probabilities)
@@ -751,7 +767,7 @@ class LocalMiniLMClassifier:
 
     incumbent_metrics = None
     if self._head is not None:
-      incumbent_logits = self._logits_for_head(self._head, evaluation_embeddings)
+      incumbent_logits = self._logits_for_head(self._head, evaluation_embeddings, evaluation_texts)
       incumbent_probabilities = softmax_rows(incumbent_logits, temperature=self._temperature)
       incumbent_predictions = [max(range(4), key=row.__getitem__) for row in incumbent_probabilities]
       incumbent_metrics = classification_metrics(evaluation_labels, incumbent_predictions, incumbent_probabilities)
@@ -771,19 +787,28 @@ class LocalMiniLMClassifier:
     return report
 
   def _persist_candidate(self, head: Any, meta: dict[str, Any], index: dict[str, Any]) -> str:
-    torch = self._require_torch()
+    hybrid = isinstance(head, HybridHead)
     self.settings.local_model_artifact_dir.mkdir(parents=True, exist_ok=True)
     candidate_id = uuid.uuid4().hex
     self.generations_dir.mkdir(parents=True, exist_ok=True)
     candidate_dir = self.generations_dir / f".candidate-{candidate_id}"
     generation_dir = self.generations_dir / candidate_id
     candidate_dir.mkdir(parents=False, exist_ok=False)
-    candidate_head = candidate_dir / "local_minilm_head.pt"
+    candidate_head = candidate_dir / ("hybrid.json" if hybrid else "local_minilm_head.pt")
     candidate_meta = candidate_dir / "local_minilm_meta.json"
     candidate_index = candidate_dir / "local_minilm_index.json"
     pointer_candidate = self.settings.local_model_artifact_dir / f".{candidate_id}.current.json"
     try:
-      torch.save(head.state_dict(), candidate_head)
+      if hybrid:
+        self._encoder.copy_to(candidate_dir)
+        meta["encoder_checksums"] = self._encoder.digests
+        self._durable_write_json(candidate_head, head.to_dict())
+        HybridHead.from_dict(json.loads(candidate_head.read_text(encoding="utf-8")))
+      else:
+        torch = self._require_torch()
+        torch.save(head.state_dict(), candidate_head)
+        check_state = torch.load(candidate_head, map_location="cpu", weights_only=True)
+        self._build_head(int(meta["embedding_dim"])).load_state_dict(check_state)
       with candidate_head.open("rb") as artifact_handle:
         os.fsync(artifact_handle.fileno())
       meta["generation_id"] = candidate_id
@@ -791,10 +816,8 @@ class LocalMiniLMClassifier:
       self._durable_write_json(candidate_index, index)
       meta["index_sha256"] = hashlib.sha256(candidate_index.read_bytes()).hexdigest()
       self._durable_write_json(candidate_meta, meta)
-      check_state = torch.load(candidate_head, map_location="cpu", weights_only=True)
-      check_head = self._build_head(int(meta["embedding_dim"]))
-      check_head.load_state_dict(check_state)
       pointer = {
+        "model": meta["name"],
         "generation_id": candidate_id,
         "head_sha256": meta["head_sha256"],
         "index_sha256": meta["index_sha256"],
@@ -900,6 +923,9 @@ class LocalMiniLMClassifier:
   def _require_torch(self):
     if self._torch is None:
       import torch
+      from .runtime_limits import configure_torch_threads
+
+      configure_torch_threads(torch_module=torch)
 
       self._torch = torch
     return self._torch
@@ -985,6 +1011,11 @@ def clean_training_records(records: list[dict[str, Any]]) -> list[dict[str, Any]
       continue
     cleaned.append(candidates[0])
   return cleaned
+
+
+def context_supplement() -> list[dict[str, Any]]:
+  path = Path(__file__).resolve().parents[1] / "benchmarks/context_training.json"
+  return json.loads(path.read_text(encoding="utf-8"))
 
 
 def records_fingerprint(records: list[dict[str, Any]]) -> str:

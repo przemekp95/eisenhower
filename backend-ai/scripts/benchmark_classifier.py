@@ -14,6 +14,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from app.config import load_settings
 from app.evaluation import (
+  conservative_training_group_ids,
   assess_promotion,
   aggregate_metric_runs,
   centroid_logits,
@@ -148,12 +149,16 @@ def evaluate_incumbent(
   evaluation_embeddings: list[list[float]],
   evaluation_labels: list[int],
   evaluation_languages: list[str],
+  evaluation_texts: list[str] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
   if not (model.head_path.exists() and model.meta_path.exists() and model.index_path.exists()):
     return {"available": False, "reason": "incumbent_artifact_missing"}, None
   try:
     model._load_artifacts(expected_records=records)
-    logits = model._logits_for_head(model._head, evaluation_embeddings)
+    if model.status()["name"] == "local-minilm-hybrid-int8":
+      logits = model._logits_for_head(model._head, model._encode(evaluation_texts), evaluation_texts)
+    else:
+      logits = model._logits_for_head(model._head, evaluation_embeddings)
     probabilities = softmax_rows(logits, temperature=model._temperature)
     metrics = metrics_with_slices(evaluation_labels, probabilities, evaluation_languages)
     return {
@@ -167,23 +172,6 @@ def evaluate_incumbent(
       "reason": "incumbent_artifact_invalid",
       "detail": str(issue),
     }, None
-
-
-def conservative_training_group_ids(records: list[dict[str, Any]]) -> list[str]:
-  """Pair same-position PL/EN examples so likely translations never cross CV folds."""
-  positions: dict[tuple[int, str], int] = {}
-  result: list[str] = []
-  for index, record in enumerate(records):
-    explicit = str(record.get("semantic_group_id", "")).strip()
-    if explicit:
-      result.append(explicit)
-      continue
-    language = str(record.get("language", "unknown"))
-    key = (int(record["quadrant"]), language)
-    position = positions.get(key, 0)
-    positions[key] = position + 1
-    result.append(f"paired-{record['quadrant']}-{position}" if language in {"en", "pl"} else f"item-{index}")
-  return result
 
 
 def run_benchmark() -> dict[str, Any]:
@@ -208,6 +196,7 @@ def run_benchmark() -> dict[str, Any]:
     evaluation_embeddings=evaluation_embeddings,
     evaluation_labels=evaluation_labels,
     evaluation_languages=evaluation_languages,
+    evaluation_texts=[item["text"] for item in dataset["examples"]],
   )
 
   fold_reports = []
