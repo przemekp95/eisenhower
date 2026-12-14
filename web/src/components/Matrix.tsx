@@ -104,6 +104,20 @@ export default function Matrix({
     translate: t,
   });
 
+  const matchingTasks =
+    taskView === 'owned' && newTask.title.trim()
+      ? tasks.filter(
+          (task) =>
+            task.lifecycleState !== 'trashed' &&
+            task.title.trim() === newTask.title.trim() &&
+            task.description.trim() === newTask.description.trim()
+        )
+      : [];
+  const precedent =
+    matchingTasks.length > 0
+      ? quadrants.find((quadrant) => matchingTasks.every(quadrant.filter))
+      : undefined;
+
   const assistantTask = tasks.find((task) => task._id === assistantTarget) ?? null;
 
   const applyAssistantPatch = async (target: string, patch: Partial<TaskInput>) => {
@@ -407,6 +421,11 @@ export default function Matrix({
               {t('actions.bulkAdd')}
             </button>
           </div>
+          {precedent ? (
+            <p className="md:col-span-2 text-sm text-cyan-100" role="status">
+              {t('form.precedent').replace('{quadrant}', precedent.label)}
+            </p>
+          ) : null}
           {aiError ? <p className="md:col-span-2 text-sm text-red-200">{aiError}</p> : null}
           {createError ? (
             <p role="alert" className="md:col-span-2 text-sm text-red-200">
@@ -752,6 +771,8 @@ export default function Matrix({
           }
         >
           <AIToolsComponent
+            key={assistantTarget}
+            delegationStatus={assistantTask.delegation?.status}
             taskTitle={assistantTask.title}
             taskDescription={assistantTask.description}
             dueAt={assistantTask.schedule?.dueAt}

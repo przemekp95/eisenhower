@@ -16,10 +16,10 @@ import shutil
 import threading
 import uuid
 
+from .classifier_gate import classifier_gate, production_metrics_pass
 from .config import Settings
 from .defaults import QUADRANT_NAMES, get_quadrant_name, normalize_language
 from .evaluation import (
-  assess_promotion,
   centroid_logits,
   classification_metrics,
   evaluation_governance_issues,
@@ -545,7 +545,7 @@ class LocalMiniLMClassifier:
     items = json.loads(self.index_path.read_text(encoding="utf-8"))["items"]
     dataset = load_evaluation_dataset(path, training_texts=[item["text"] for item in items])
     if (evaluation_governance_issues(dataset, profile="production")
-        or report.get("candidate", {}).get("sample_count") != len(dataset["examples"])):
+        or not production_metrics_pass(self.settings, report, len(dataset["examples"]))):
       raise ModelNotReadyError(message)
 
   def _load_index(self) -> dict[str, Any]:
@@ -756,67 +756,7 @@ class LocalMiniLMClassifier:
       incumbent_predictions = [max(range(4), key=row.__getitem__) for row in incumbent_probabilities]
       incumbent_metrics = classification_metrics(evaluation_labels, incumbent_predictions, incumbent_probabilities)
 
-    gate = assess_promotion(
-      candidate_metrics,
-      baseline_metrics=baseline_metrics,
-      incumbent_metrics=incumbent_metrics,
-      minimum_macro_f1=self.settings.local_model_minimum_macro_f1,
-      maximum_ece=self.settings.local_model_maximum_ece,
-      maximum_nll=self.settings.local_model_maximum_nll,
-      maximum_brier=self.settings.local_model_maximum_brier,
-      minimum_per_class_f1=self.settings.local_model_minimum_per_class_f1,
-      allowed_regression=self.settings.local_model_allowed_regression,
-    )
-    gate_reasons = gate["reasons"]
-    gate_reasons.extend(governance_issues)
-    approved_sha256 = self.settings.local_model_approved_evaluation_sha256
-    if self.settings.local_model_evaluation_profile == "production":
-      if approved_sha256 is None:
-        gate_reasons.append({"code": "approved_evaluation_sha256_missing"})
-      elif evaluation_sha256 != approved_sha256:
-        gate_reasons.append(
-          {"code": "approved_evaluation_sha256_mismatch", "actual": evaluation_sha256, "required": approved_sha256}
-        )
-    if leakage["pairs_above_threshold"] > self.settings.local_model_maximum_semantic_leaks:
-      gate_reasons.append(
-        {
-          "code": "semantic_evaluation_leakage",
-          "actual": leakage["pairs_above_threshold"],
-          "maximum": self.settings.local_model_maximum_semantic_leaks,
-        }
-      )
-    weak_languages = {
-      language: metrics["macro_f1"]
-      for language, metrics in by_language.items()
-      if float(metrics["macro_f1"]) < self.settings.local_model_minimum_language_macro_f1
-    }
-    if weak_languages:
-      gate_reasons.append(
-        {
-          "code": "language_macro_f1_too_low",
-          "actual": weak_languages,
-          "minimum": self.settings.local_model_minimum_language_macro_f1,
-        }
-      )
-    if selective_metrics["coverage"] < self.settings.local_model_minimum_automatic_coverage:
-      gate_reasons.append(
-        {
-          "code": "automatic_coverage_too_low",
-          "actual": selective_metrics["coverage"],
-          "minimum": self.settings.local_model_minimum_automatic_coverage,
-        }
-      )
-    accepted_accuracy = selective_metrics["accepted_accuracy"]
-    if accepted_accuracy is None or accepted_accuracy < self.settings.local_model_minimum_selective_accuracy:
-      gate_reasons.append(
-        {
-          "code": "selective_accuracy_too_low",
-          "actual": accepted_accuracy,
-          "minimum": self.settings.local_model_minimum_selective_accuracy,
-        }
-      )
-    gate["passed"] = not gate_reasons
-    return {
+    report = {
       "evaluation_dataset": dataset["name"],
       "evaluation_sha256": evaluation_sha256,
       "evaluation_profile": self.settings.local_model_evaluation_profile,
@@ -826,8 +766,9 @@ class LocalMiniLMClassifier:
       "candidate": candidate_metrics,
       "centroid_baseline": baseline_metrics,
       "incumbent": incumbent_metrics,
-      "gate": gate,
     }
+    report["gate"] = classifier_gate(self.settings, report)
+    return report
 
   def _persist_candidate(self, head: Any, meta: dict[str, Any], index: dict[str, Any]) -> str:
     torch = self._require_torch()

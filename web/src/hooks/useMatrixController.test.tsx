@@ -1,6 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { useMatrixController } from './useMatrixController';
 import type { OCRResult } from '../services/api';
+import { classifyTask } from '../services/api';
+jest.mock('../services/api');
 
 const result: OCRResult = {
   filename: 'tasks.png',
@@ -64,3 +66,56 @@ it('deduplicates OCR rows and retries failures with the same per-item idempotenc
   expect(retried).toEqual({ imported: 2, failed: 0 });
   expect(onAddTask.mock.calls[2][1]).toBe(failedKey);
 });
+
+it.each([true, false])(
+  'keeps an edited draft intact after a stale classification (success %s)',
+  async (success) => {
+    const mock = jest.mocked(classifyTask);
+    if (success)
+      mock.mockResolvedValueOnce({ urgent: true, important: false } as Awaited<
+        ReturnType<typeof classifyTask>
+      >);
+    else mock.mockRejectedValueOnce(new Error('offline'));
+    const { result: hook } = renderHook(() =>
+      useMatrixController({
+        tasks: [],
+        onAddTask: jest.fn(),
+        onUpdateTask: jest.fn(),
+        translate: (key) => key,
+      })
+    );
+    act(() => hook.current.updateNewTaskField('title', 'Original'));
+    await act(async () => {
+      const pending = hook.current.handleSuggest();
+      hook.current.updateNewTaskField('important', true);
+      await pending;
+    });
+    expect(hook.current.newTask).toMatchObject({ urgent: false, important: true });
+    expect(hook.current.aiError).toBeNull();
+    expect(hook.current.aiLoading).toBe(false);
+  }
+);
+
+it.each([{ requires_confirmation: true }, { confidence_status: 'low' }])(
+  'leaves draft flags untouched on uncertain advice %j',
+  async (uncertainty) => {
+    jest.mocked(classifyTask).mockResolvedValueOnce({
+      urgent: true,
+      important: false,
+      ...uncertainty,
+    } as Awaited<ReturnType<typeof classifyTask>>);
+    const { result: hook } = renderHook(() =>
+      useMatrixController({
+        tasks: [],
+        onAddTask: jest.fn(),
+        onUpdateTask: jest.fn(),
+        translate: (key) => key,
+      })
+    );
+    act(() => hook.current.updateNewTaskField('title', 'Prepare report'));
+    act(() => hook.current.updateNewTaskField('important', true));
+    await act(async () => hook.current.handleSuggest());
+    expect(hook.current.newTask).toMatchObject({ urgent: false, important: true });
+    expect(hook.current.aiError).toBe('ai.analysis.uncertain');
+  }
+);

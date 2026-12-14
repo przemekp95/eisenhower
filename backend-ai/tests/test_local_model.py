@@ -687,8 +687,15 @@ def test_production_loader_requires_bound_independent_evidence(tmp_path, monkeyp
   digest = sha256(path.read_bytes()).hexdigest()
   settings = build_settings(tmp_path)
   trainer = LocalMiniLMClassifier(settings=settings, encoder=FakeEncoder())
+  candidate = dict(sample_count=240, macro_f1=0.92,
+                   calibration=dict(ece=0.03, brier=0.12, nll=0.21),
+                   per_class={str(i): dict(f1=0.92) for i in range(4)},
+                   by_language={lang: dict(macro_f1=0.92) for lang in ("pl", "en")})
   report = dict(gate=dict(passed=True, reasons=[]), evaluation_profile="production",
-                evaluation_sha256=digest, governance_issues=[], candidate=dict(sample_count=240))
+                evaluation_sha256=digest, governance_issues=[], candidate=candidate,
+                centroid_baseline=dict(macro_f1=0.8), incumbent=None,
+                semantic_leakage=dict(pairs_above_threshold=0, threshold=settings.local_model_semantic_leakage_threshold),
+                selective=dict(coverage=0.9, accepted_accuracy=0.95, threshold=settings.local_model_confidence_threshold))
   monkeypatch.setattr(trainer, "_evaluate_candidate", lambda *args, **kwargs: report)
   trainer.train(records())
   production = replace(settings, app_env="production", auth_mode="oidc",
@@ -696,6 +703,20 @@ def test_production_loader_requires_bound_independent_evidence(tmp_path, monkeyp
                        local_model_approved_evaluation_sha256=digest,
                        local_model_approved_artifact_sha256=sha256(trainer.current_pointer_path.read_bytes()).hexdigest())
   LocalMiniLMClassifier(settings=production, encoder=FakeEncoder()).ensure_ready(records())
+  from app.classifier_gate import production_metrics_pass
+  for invalid in (
+    {"semantic_leakage": {**report["semantic_leakage"], "pairs_above_threshold": -1}},
+    {"semantic_leakage": {**report["semantic_leakage"], "pairs_above_threshold": math.nan}},
+    {"selective": {**report["selective"], "threshold": 0.001}},
+    {"candidate": {**candidate, "macro_f1": math.nan}},
+    {"candidate": {**candidate, "by_language": {}}},
+    {"candidate": {**candidate, "per_class": {}}},
+    {"centroid_baseline": None},
+  ):
+    assert not production_metrics_pass(production, {**report, **invalid}, 240)
+  stricter = replace(production, local_model_minimum_macro_f1=0.95)
+  with pytest.raises(ModelNotReadyError, match="production evaluation"):
+    LocalMiniLMClassifier(settings=stricter, encoder=FakeEncoder()).ensure_ready(records())
   path.write_text("{}")
   with pytest.raises(ModelNotReadyError, match="production evaluation"):
     LocalMiniLMClassifier(settings=production, encoder=FakeEncoder()).ensure_ready(records())

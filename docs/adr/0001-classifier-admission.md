@@ -26,7 +26,33 @@ Mean results from five grouped training rotations over 40 records, with the same
 | MiniLM MLP | .800 | .773 | .375 | .314 |
 | MiniLM independent axes | .669 | .642 | .225 | .525 |
 
-The head has the best observed calibration score and accuracy. Test logistic regression and delegation errors again with human labels. These rotations do not constitute independent production evaluations. Description context is optional and bounded. Overdue warnings stay local. No user corrections enter training automatically.
+The MLP has the lowest Brier score among these five variants. Compare the hybrids below on a fresh human-reviewed evaluation before changing the deployed head. These rotations reuse the same 32 development examples. Brier is a probability scoring rule and does not measure calibration alone.
+
+### Additional offline experiments
+
+Run from backend-ai with the pinned encoders cached locally and the thread settings above. The extra data is a synthetic training supplement of 20 paired PL/EN scenarios, including identical titles with different context. Translation pairs stay together. The original training file and release artifacts remain unchanged.
+
+```sh
+venv/bin/python -m scripts.compare_classifiers --with-bge
+venv/bin/python -m scripts.compare_classifiers --with-bge --extra-training benchmarks/context_training.json
+```
+
+| Encoder and features with logistic regression | Training pool | Accuracy | Macro F1 | Delegate recall | Brier |
+|---|---:|---:|---:|---:|---:|
+| MiniLM + words + character fragments | 40 | .894 | .892 | .875 | .315 |
+| MiniLM + words + character fragments | 80 | .900 | .896 | .850 | .237 |
+| BGE-M3 + words | 40 | .925 | .925 | .875 | .329 |
+| BGE-M3 + words | 80 | .938 | .936 | .825 | .249 |
+| BGE-M3 + character fragments | 40 | .925 | .924 | .900 | .348 |
+| BGE-M3 + character fragments | 80 | .931 | .928 | .800 | .259 |
+
+Each rotation fits on 24 or 48 examples and reserves equal halves of the remainder for early stopping and calibration. The split changes with pool size. All three hybrids lost Delegate recall with the larger pool. Selecting against this repeatedly inspected smoke set can overstate generalization.
+
+### Runtime and boundaries
+
+A local two-CPU affinity probe of the 40-row MiniLM hybrid measured warm p95 of 27.2 ms with PyTorch FP32 and 3.4 ms with dynamic ONNX INT8. Four concurrent callers measured 76.4 and 18.3 ms respectively. The quantized encoder changed one of 160 predictions. Peak process RSS was about 671 MiB for ONNX INT8, excluding HTTP and service initialization. Keep this as an experiment until an isolated full-service test verifies quality and memory under the actual container limit. Retain the single Compose startup. The AI gateway handles routing and allowed hosts, the classifier owns its approved artifacts, and the worker and knowledge service share Qdrant for asynchronous ingestion and search. Combining those roles couples their memory limits and failure handling. Keep the existing retrieval policy pending fresh qualification under [TASK-050](../ai-rebuild/retrieval-task050.md).
+
+Description context is opt-in and follows the annotation input format. Due dates, delegation state and matching owned tasks remain local guidance. The draft form leaves uncertain decisions to the user. No user correction enters training automatically. Startup rechecks recorded metrics against active promotion thresholds, including the operating points for confidence and semantic leakage.
 
 ## Consequences
 

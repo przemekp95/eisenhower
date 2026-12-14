@@ -1,6 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { classifyTask, type ClassificationResult } from '../../services/api';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { quadrantToTaskState } from '../matrixUtils';
+import type { TaskDelegationStatus } from '../../types';
+
+const CONTEXT_PREFIX = '\nContext: ';
 
 interface TaskPriorityPatch {
   urgent: boolean;
@@ -11,6 +15,7 @@ interface Props {
   taskTitle: string;
   taskDescription?: string;
   dueAt?: string;
+  delegationStatus?: TaskDelegationStatus;
   currentUrgent: boolean;
   currentImportant: boolean;
   onApply: (patch: TaskPriorityPatch) => Promise<void> | void;
@@ -23,10 +28,24 @@ function quadrantFromFlags(urgent: boolean, important: boolean) {
   return 3;
 }
 
-export default function TaskPrioritySuggestion({
+export default function TaskPrioritySuggestion(props: Props) {
+  const { language } = useLanguage();
+  // Scope consent and pending requests to the exact task context being reviewed.
+  const key = JSON.stringify([
+    language,
+    props.taskTitle,
+    props.taskDescription,
+    props.dueAt,
+    props.delegationStatus,
+  ]);
+  return <PriorityReview key={key} {...props} />;
+}
+
+function PriorityReview({
   taskTitle,
   taskDescription = '',
   dueAt,
+  delegationStatus,
   currentUrgent,
   currentImportant,
   onApply,
@@ -34,22 +53,23 @@ export default function TaskPrioritySuggestion({
   const [includeDescription, setIncludeDescription] = useState(false);
   const title = taskTitle.trim();
   const context = Array.from(taskDescription.trim().slice(0, 1000))
-    .slice(0, Math.max(0, 499 - Array.from(title).length))
+    .slice(0, Math.max(0, 500 - CONTEXT_PREFIX.length - Array.from(title).length))
     .join('');
   const [prediction, setPrediction] = useState<ClassificationResult | null>(null);
   const [loading, setLoading] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [choice, setChoice] = useState<number | null>(null);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const { language, t } = useLanguage();
+  const { t } = useLanguage();
+  const remaining = Date.parse(dueAt ?? '') - Date.now();
 
-  useEffect(() => {
+  const resetSuggestion = () => {
     setPrediction(null);
-    setConfirming(false);
+    setChoice(null);
     setError(null);
     setStatus(null);
-  }, [language, taskTitle, includeDescription, taskDescription, dueAt]);
+  };
 
   const labels: Record<number, string> = {
     0: t('matrix.do'),
@@ -60,13 +80,10 @@ export default function TaskPrioritySuggestion({
 
   const suggest = async () => {
     setLoading(true);
-    setPrediction(null);
-    setConfirming(false);
-    setError(null);
-    setStatus(null);
+    resetSuggestion();
     try {
       setPrediction(
-        await classifyTask(includeDescription && context ? title + '\n' + context : title)
+        await classifyTask(includeDescription && context ? title + CONTEXT_PREFIX + context : title)
       );
     } catch {
       setError(t('ai.priority.failed'));
@@ -75,12 +92,12 @@ export default function TaskPrioritySuggestion({
     }
   };
 
-  const apply = async () => {
+  const apply = async (quadrant: number) => {
     setApplying(true);
     setError(null);
     try {
-      await onApply({ urgent: prediction!.urgent, important: prediction!.important });
-      setConfirming(false);
+      await onApply(quadrantToTaskState(quadrant));
+      setChoice(null);
       setStatus(t('ai.priority.apply.success'));
     } catch {
       setError(t('ai.priority.apply.failed'));
@@ -99,8 +116,15 @@ export default function TaskPrioritySuggestion({
         </h3>
         <p className="mt-1 text-sm leading-6 text-white/60">{t('ai.priority.description')}</p>
       </div>
-      {dueAt && Date.parse(dueAt) < Date.now() ? (
+      {remaining < 0 ? (
         <p className="text-sm text-amber-100">{t('ai.priority.overdue')}</p>
+      ) : remaining <= 86400000 ? (
+        <p className="text-sm text-amber-100">{t('ai.priority.soon')}</p>
+      ) : null}
+      {delegationStatus ? (
+        <p className="text-sm">
+          {t('ai.priority.handoff').replace('{status}', t(`delegation.status.${delegationStatus}`))}
+        </p>
       ) : null}
       {context ? (
         <label className="flex items-center gap-2 text-sm">
@@ -108,7 +132,10 @@ export default function TaskPrioritySuggestion({
             type="checkbox"
             checked={includeDescription}
             disabled={loading || applying}
-            onChange={(event) => setIncludeDescription(event.target.checked)}
+            onChange={(event) => {
+              setIncludeDescription(event.target.checked);
+              resetSuggestion();
+            }}
           />
           {t('ai.priority.include')}
         </label>
@@ -116,7 +143,7 @@ export default function TaskPrioritySuggestion({
       <button
         type="button"
         onClick={() => void suggest()}
-        disabled={loading || !taskTitle.trim()}
+        disabled={loading || applying || !title}
         className="rounded-full border border-white/15 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/8 disabled:cursor-wait disabled:opacity-50"
       >
         {loading ? t('ai.suggesting') : t('ai.suggest')}
@@ -132,24 +159,46 @@ export default function TaskPrioritySuggestion({
           {prediction.requires_confirmation || prediction.confidence_status === 'low' ? (
             <p className="text-sm text-amber-100">{t('ai.priority.lowConfidence')}</p>
           ) : null}
-          {!confirming ? (
+          {prediction.quadrant === 1 ? (
+            <p className="text-sm text-white/75">{t('ai.priority.delegate')}</p>
+          ) : null}
+          {choice === null ? (
             <button
               type="button"
-              onClick={() => setConfirming(true)}
+              disabled={!labels[prediction.quadrant]}
+              onClick={() => {
+                setStatus(null);
+                setChoice(prediction.quadrant);
+              }}
               className="rounded-full border border-cyan-200/30 px-4 py-2 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-200/10"
             >
               {t('ai.priority.apply.open')}
             </button>
           ) : (
             <div className="space-y-3">
+              <label className="flex flex-wrap items-center gap-2 text-sm text-white">
+                {t('ai.priority.choice')}
+                <select
+                  className="rounded border border-white/30 bg-slate-950 px-2 py-1"
+                  value={choice}
+                  disabled={applying}
+                  onChange={(event) => setChoice(Number(event.target.value))}
+                >
+                  {Object.entries(labels).map(([id, label]) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <p className="text-sm text-white">
-                {labels[currentQuadrant]} → {labels[prediction.quadrant]}
+                {labels[currentQuadrant]} → {labels[choice]}
               </p>
               <p className="text-xs leading-5 text-white/55">{t('ai.priority.apply.help')}</p>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => void apply()}
+                  onClick={() => void apply(choice)}
                   disabled={applying}
                   className="rounded-full bg-cyan-200 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-100 disabled:cursor-wait disabled:opacity-50"
                 >
@@ -158,7 +207,7 @@ export default function TaskPrioritySuggestion({
                 <button
                   type="button"
                   onClick={() => {
-                    setConfirming(false);
+                    setChoice(null);
                     setError(null);
                   }}
                   disabled={applying}

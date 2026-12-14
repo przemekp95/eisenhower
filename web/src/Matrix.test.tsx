@@ -214,6 +214,36 @@ describe('Matrix', () => {
     });
   });
 
+  it('shows a local precedent only for matching owned tasks with consistent priorities', () => {
+    const task = {
+      _id: 'p',
+      title: 'Review',
+      description: 'Report',
+      urgent: true,
+      important: true,
+      lifecycleState: 'active' as const,
+    };
+    const draft = () => {
+      fireEvent.change(screen.getByPlaceholderText(/Tytuł zadania/i), {
+        target: { value: ' Review ' },
+      });
+      expect(screen.queryByText(/Takie samo zadanie/)).not.toBeInTheDocument();
+      fireEvent.change(screen.getByPlaceholderText(/Opis/i), { target: { value: 'Report' } });
+    };
+    const conflict = renderMatrix({ tasks: [task, { ...task, _id: 'q', urgent: false }] });
+    draft();
+    expect(screen.queryByText(/Takie samo zadanie/)).not.toBeInTheDocument();
+    conflict.unmount();
+    const delegated = renderMatrix({ tasks: [task], taskView: 'delegated' });
+    draft();
+    expect(screen.queryByText(/Takie samo zadanie/)).not.toBeInTheDocument();
+    delegated.unmount();
+    renderMatrix({ tasks: [task] });
+    draft();
+    expect(screen.getByText(/Takie samo zadanie.*Zrób teraz/)).toBeInTheDocument();
+    expect(classifyTask).not.toHaveBeenCalled();
+  });
+
   it('renders quadrants and tasks', () => {
     renderMatrix();
 

@@ -30,6 +30,7 @@ export function useMatrixController({
   const [aiLoading, setAiLoading] = useState(false);
   const [createPending, setCreatePending] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const suggestionId = useRef(0);
   const createPendingRef = useRef(false);
   const createOperationKeyRef = useRef<string | null>(null);
   const ocrOperationKeysRef = useRef(new Map<string, string>());
@@ -63,11 +64,19 @@ export function useMatrixController({
     [translate]
   );
 
+  const invalidateSuggestion = () => {
+    suggestionId.current += 1;
+    setAiLoading(false);
+    setAiError(null);
+  };
+
   const resetNewTask = () => {
+    invalidateSuggestion();
     setNewTask(EMPTY_TASK);
   };
 
   const updateNewTaskField = <Key extends keyof TaskInput>(key: Key, value: TaskInput[Key]) => {
+    invalidateSuggestion();
     createOperationKeyRef.current = null;
     setNewTask((current) => ({ ...current, [key]: value }));
   };
@@ -109,19 +118,26 @@ export function useMatrixController({
       return;
     }
 
+    const requestId = ++suggestionId.current;
     setAiLoading(true);
     setAiError(null);
     try {
       const prediction = await classifyTask(newTask.title);
+      if (requestId !== suggestionId.current) return;
+      if (prediction.requires_confirmation || prediction.confidence_status === 'low') {
+        setAiError(translate('ai.analysis.uncertain'));
+        return;
+      }
+      createOperationKeyRef.current = null;
       setNewTask((current) => ({
         ...current,
         urgent: prediction.urgent,
         important: prediction.important,
       }));
     } catch {
-      setAiError(translate('ai.analysis.failed'));
+      if (requestId === suggestionId.current) setAiError(translate('ai.analysis.failed'));
     } finally {
-      setAiLoading(false);
+      if (requestId === suggestionId.current) setAiLoading(false);
     }
   };
 

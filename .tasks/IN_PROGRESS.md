@@ -9,6 +9,7 @@
 - Diagnose worker SQLite failures and compare five offline classifier variants.
 - Improve contextual suggestions within the existing contract and keep one application startup with no profile selection.
 - Adapt pipeline-templates to project CI and release, preserving required checks and manual promotion.
+- Compare hybrid classifiers and inference cost offline, isolate model responsibilities and verify contextual suggestions, corrections and deployment constraints.
 - Verify locally and record independent human annotation and rollout prerequisites.
 
 ### Verification

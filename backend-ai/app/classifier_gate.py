@@ -1,0 +1,110 @@
+"""Apply the same quality policy during training and production admission."""
+from typing import Any
+import math
+
+from .config import Settings
+from .evaluation import assess_promotion
+
+
+def classifier_gate(settings: Settings, report: dict[str, Any]) -> dict[str, Any]:
+  candidate_metrics = report["candidate"]
+  baseline_metrics = report["centroid_baseline"]
+  incumbent_metrics = report["incumbent"]
+  governance_issues = report["governance_issues"]
+  evaluation_sha256 = report["evaluation_sha256"]
+  leakage = report["semantic_leakage"]
+  by_language = candidate_metrics["by_language"]
+  selective_metrics = report["selective"]
+  gate = assess_promotion(
+    candidate_metrics,
+    baseline_metrics=baseline_metrics,
+    incumbent_metrics=incumbent_metrics,
+    minimum_macro_f1=settings.local_model_minimum_macro_f1,
+    maximum_ece=settings.local_model_maximum_ece,
+    maximum_nll=settings.local_model_maximum_nll,
+    maximum_brier=settings.local_model_maximum_brier,
+    minimum_per_class_f1=settings.local_model_minimum_per_class_f1,
+    allowed_regression=settings.local_model_allowed_regression,
+  )
+  gate_reasons = gate["reasons"]
+  gate_reasons.extend(governance_issues)
+  approved_sha256 = settings.local_model_approved_evaluation_sha256
+  if settings.local_model_evaluation_profile == "production":
+    if approved_sha256 is None:
+      gate_reasons.append({"code": "approved_evaluation_sha256_missing"})
+    elif evaluation_sha256 != approved_sha256:
+      gate_reasons.append(
+        {"code": "approved_evaluation_sha256_mismatch", "actual": evaluation_sha256, "required": approved_sha256}
+      )
+  if leakage["pairs_above_threshold"] > settings.local_model_maximum_semantic_leaks:
+    gate_reasons.append(
+      {
+        "code": "semantic_evaluation_leakage",
+        "actual": leakage["pairs_above_threshold"],
+        "maximum": settings.local_model_maximum_semantic_leaks,
+      }
+    )
+  weak_languages = {
+    language: metrics["macro_f1"]
+    for language, metrics in by_language.items()
+    if float(metrics["macro_f1"]) < settings.local_model_minimum_language_macro_f1
+  }
+  if weak_languages:
+    gate_reasons.append(
+      {
+        "code": "language_macro_f1_too_low",
+        "actual": weak_languages,
+        "minimum": settings.local_model_minimum_language_macro_f1,
+      }
+    )
+  if selective_metrics["coverage"] < settings.local_model_minimum_automatic_coverage:
+    gate_reasons.append(
+      {
+        "code": "automatic_coverage_too_low",
+        "actual": selective_metrics["coverage"],
+        "minimum": settings.local_model_minimum_automatic_coverage,
+      }
+    )
+  accepted_accuracy = selective_metrics["accepted_accuracy"]
+  if accepted_accuracy is None or accepted_accuracy < settings.local_model_minimum_selective_accuracy:
+    gate_reasons.append(
+      {
+        "code": "selective_accuracy_too_low",
+        "actual": accepted_accuracy,
+        "minimum": settings.local_model_minimum_selective_accuracy,
+      }
+    )
+  gate["passed"] = not gate_reasons
+  return gate
+
+
+def production_metrics_pass(settings: Settings, report: dict[str, Any], count: int) -> bool:
+  """A stored pass may have been issued under different operating thresholds."""
+  try:
+    candidate = report["candidate"]
+    selective = report["selective"]
+    leakage = report["semantic_leakage"]
+    calibration = candidate["calibration"]
+    if (candidate["sample_count"] != count
+        or type(leakage["pairs_above_threshold"]) is not int
+        or leakage["pairs_above_threshold"] < 0
+        or set(candidate["per_class"]) != {"0", "1", "2", "3"}
+        or not {"pl", "en"}.issubset(candidate["by_language"])
+        or selective["threshold"] != settings.local_model_confidence_threshold
+        or leakage["threshold"] != settings.local_model_semantic_leakage_threshold):
+      return False
+    rates = [
+      candidate["macro_f1"], report["centroid_baseline"]["macro_f1"],
+      selective["coverage"], selective["accepted_accuracy"], calibration["ece"],
+      *(row["f1"] for row in candidate["per_class"].values()),
+      *(row["macro_f1"] for row in candidate["by_language"].values()),
+    ]
+    if report["incumbent"] is not None:
+      rates.append(report["incumbent"]["macro_f1"])
+    if not all(type(rate) in (float, int) and 0 <= rate <= 1 for rate in rates):
+      return False
+    if not all(math.isfinite(value) and value >= 0 for value in (calibration["nll"], calibration["brier"])):
+      return False
+    return classifier_gate(settings, report)["passed"]
+  except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
+    return False
