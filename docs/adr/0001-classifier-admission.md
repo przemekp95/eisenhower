@@ -99,6 +99,8 @@ umask 077
 venv/bin/python -m scripts.machine_review "$PRIVATE_DIR" --freeze-pool "$POOL" --pool-sha256 "$POOL_SHA256" --generator "$GENERATOR"
 ```
 
+Use a separate checkpoint directory for each reviewer configuration. The CLI rejects repeated normalized titles before collecting votes. Append `--exclude-pool /path/to/earlier.jsonl` for each earlier private development pool. Keep the original pools with their input digests. Weak agreement reports identify the reviewer pairs, raw agreement and kappa without task text.
+
 The command creates machine-evaluation.json exclusively. Checkpoints allow resuming a failed collection. Retain the output in private storage and pin its digest independently. The panel evidence contains the source rows and all votes. The classifier replays majority decisions at training and load. Three-way splits are excluded only after all three pairwise agreement checks on the complete pool. Require raw agreement and Cohen’s kappa of at least 0.80 per pair, 95% majority support, 240 distinct contexts, at least 240 resolved examples and at least 30 per language and class. Both input formats must pass the selective accuracy and unsafe-discard checks in each language. The coverage requirement applies to contextual inputs. Repeated templates can still inflate results. The source identifier is declared by the operator and the reviewers can share biases. Keep development reports and inspected pools out of independent qualification.
 
 ### Priority clarification (TASK-073)
@@ -106,6 +108,12 @@ The command creates machine-evaluation.json exclusively. Checkpoints allow resum
 Clients use existing class scores to ask a question on title-only input. Sharing a description is optional and bounded by the 500-code-point input limit. Only an accepted contextual prediction with a majority score can skip the question, subject to confirmation, delegation, deadline and Delete safeguards. Invalid scores or an ambiguous cutoff fall back to manual selection. Choosing a quadrant changes priority flags only.
 
 From backend-ai run `venv/bin/python -m scripts.conformal_review EVALUATION PAIRS ARTIFACT` on development evidence. Group translated pairs together. On 271 previously examined machine-labelled examples the expanded candidate matched 183 titles first and 237 within two. At nominal 90% coverage, conformal sets included the target 250 times but needed three or four options 111 times. These offline sets do not drive the UI or establish production accuracy.
+
+### Confidence with incomplete input (TASK-074)
+
+For a generation evaluated by the machine panel, the minimum title confidence is the higher of 0.95 and the configured threshold. A non-empty title followed by the existing `\nContext: ` separator and a non-blank description uses the configured contextual threshold. Delete always requires at least 0.98. Compare probabilities before rounding. Training, inference, diagnostic scoring and admission must agree. Older panel reports using a lower title threshold require re-evaluation. Legacy artifacts without a machine panel retain their previous policy. A rejected candidate must never change the active decision policy.
+
+On 270 majority decisions from 136 new synthetic PL/EN pairs, raising title confidence alone left the previous expanded head at 18 correct out of 22 accepted. A development trial added title-only and contextual versions of 271 historical examples to 120 training rows. Both translations and input formats shared calibration groups. With default logistic regularization, 48/49 accepted titles and 210/213 accepted contextual predictions matched. Coverage was 18.15% and 78.89%. These are selection results. Verify the frozen head against untouched evidence before promotion. Do not reuse the historical training pool for qualification. Keep machine ballots, training supplements and candidate weights private.
 
 ## Consequences
 

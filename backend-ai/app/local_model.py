@@ -23,6 +23,7 @@ from .onnx_minilm import HYBRID, OnnxMiniLM
 from .defaults import QUADRANT_NAMES, get_quadrant_name, normalize_language
 from .evaluation import (
   decision_threshold,
+  panel_threshold,
   centroid_logits,
   classification_metrics,
   conservative_training_group_ids,
@@ -50,7 +51,8 @@ def panel_metrics(examples, contextual, titles, threshold):
       rows = [probabilities[i] for i in indices]
       result[f"{mode}.{language}"] = selective_classification_metrics(
         [examples[i]["quadrant"] for i in indices],
-        [max(range(4), key=row.__getitem__) for row in rows], rows, threshold=threshold,
+        [max(range(4), key=row.__getitem__) for row in rows], rows,
+        threshold=panel_threshold(threshold, title=mode == "title"),
       )
   return result
 
@@ -118,6 +120,7 @@ class LocalMiniLMClassifier:
     self._index: dict[str, Any] | None = None
     self._embedding_dim: int | None = None
     self._temperature = 1.0
+    self._panel_active = False
     self._calibration_fitted = False
     self._generation_id: str | None = None
     self._training_lock = threading.RLock()
@@ -202,6 +205,10 @@ class LocalMiniLMClassifier:
       self._mark_not_ready(str(issue))
       raise ModelNotReadyError(str(issue)) from issue
 
+  def confidence_threshold(self, *, title: bool) -> float:
+    """Use the accepted generation's policy even after another candidate fails."""
+    return panel_threshold(self.settings.local_model_confidence_threshold, title=title and self._panel_active)
+
   def predict(self, task: str, limit: int = 3) -> LocalPrediction:
     return self.predict_many([task], limit=limit)[0]
 
@@ -216,7 +223,8 @@ class LocalMiniLMClassifier:
     probability_rows = softmax_rows(logits, self._temperature)
 
     predictions: list[LocalPrediction] = []
-    for embedding, probabilities in zip(embeddings, probability_rows):
+    for task, embedding, probabilities in zip(tasks, embeddings, probability_rows, strict=True):
+      title, _, context = task.partition("\nContext: ")
       quadrant = max(range(len(probabilities)), key=probabilities.__getitem__)
       predictions.append(
         LocalPrediction(
@@ -225,7 +233,7 @@ class LocalMiniLMClassifier:
           probabilities=[round(value, 4) for value in probabilities],
           similar_examples=self._find_similar_examples_for_embedding(embedding, limit=limit),
           requires_confirmation=probabilities[quadrant] < decision_threshold(
-            quadrant, self.settings.local_model_confidence_threshold,
+            quadrant, self.confidence_threshold(title=not (title.strip() and context.strip())),
           ),
           confidence_calibrated=self._calibration_fitted,
         )
@@ -426,6 +434,7 @@ class LocalMiniLMClassifier:
     self._status["name"] = meta["name"]
     self._head = candidate_head
     self._temperature = temperature
+    self._panel_active = "panel_slices" in (quality_report or {})
     self._calibration_fitted = calibration_fitted
     self._generation_id = generation_id
 
@@ -535,6 +544,7 @@ class LocalMiniLMClassifier:
     self._status["name"] = metadata["name"]
     self._head = head
     self._temperature = float(metadata.get("temperature", 1.0))
+    self._panel_active = "panel_slices" in (metadata.get("quality_gate") or {})
     self._calibration_fitted = bool(metadata.get("confidence_calibrated", False))
     self._generation_id = metadata.get("generation_id")
     self._index = self._load_index()

@@ -3,7 +3,7 @@ from typing import Any
 import math
 
 from .config import Settings
-from .evaluation import assess_promotion, decision_threshold
+from .evaluation import assess_promotion, decision_threshold, panel_threshold
 
 
 def panel_slices_pass(settings, slices):
@@ -16,7 +16,7 @@ def panel_slices_pass(settings, slices):
       if not isinstance(metrics, dict):
         return False
       accuracy = metrics.get("accepted_accuracy")
-      threshold = settings.local_model_confidence_threshold
+      threshold = panel_threshold(settings.local_model_confidence_threshold, title=mode == "title")
       if (type(accuracy) not in (int, float)
           or not settings.local_model_minimum_selective_accuracy <= accuracy <= 1
           or metrics.get("accepted_urgent_discards") != 0):

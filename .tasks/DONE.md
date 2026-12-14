@@ -1,5 +1,14 @@
 # Done
 
+## TASK-074: Validate confidence on fresh tasks and retrieve unseen facts
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Bind the title confidence floor to the evaluated generation, reject stale panel thresholds and report weak reviewer pairs. Exclude earlier titles before voting.
+- Compare bilingual calibration groups, release thresholds and reference weights in isolation. Keep independent promotion in TASK-002.
+- Replay retrieval on 176 synthetic questions including missing details and paraphrases. Keep runtime retrieval unchanged.
+
 ## TASK-073: Clarify ambiguous suggestions and measure evidence sufficiency
 **Priority:** P0 | **Tags:** ai, mobile, web
 

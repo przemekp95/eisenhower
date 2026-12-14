@@ -91,11 +91,14 @@ def test_panel_requires_both_input_formats_and_languages():
   settings = load_settings({"APP_ENV": "test", "LOCAL_MODEL_EVALUATION_PROFILE": "production"})
   metrics = dict(accepted_accuracy=.91, accepted_urgent_discards=0, coverage=.60, threshold=.55, discard_threshold=.98)
   slices = {key: dict(metrics) for key in ("context.pl", "context.en", "title.pl", "title.en")}
+  assert not classifier_gate.panel_slices_pass(settings, slices)
+  for lang in ("pl", "en"):
+    slices[f"title.{lang}"]["threshold"] = .95
   assert classifier_gate.panel_slices_pass(settings, slices)
   slices["title.pl"]["coverage"] = .3
   assert classifier_gate.panel_slices_pass(settings, slices)
   for change in (dict(accepted_accuracy=.89), dict(accepted_urgent_discards=1), dict(accepted_accuracy=None)):
-    assert not classifier_gate.panel_slices_pass(settings, {**slices, "title.pl": {**metrics, **change}})
+    assert not classifier_gate.panel_slices_pass(settings, {**slices, "title.pl": {**slices["title.pl"], **change}})
   assert not classifier_gate.panel_slices_pass(settings, {})
 
 
@@ -130,3 +133,44 @@ def test_blind_titles_must_also_be_held_out(tmp_path):
 def test_panel_screen_never_accepts_nan():
   bad = dict(coverage=.80, accepted_accuracy=float("nan"), accepted_urgent_discards=0)
   assert not review.screen(bad, title=True)["passed"]
+
+
+def test_freeze_checks_title_reuse_before_requesting_votes(tmp_path, monkeypatch):
+  rows, _ = sample()
+  previous = tmp_path / "development.jsonl"
+  previous.write_text(json.dumps({"task": "  TASK   13  "}) + "\n")
+  pool = tmp_path / "held-out.jsonl"
+  monkeypatch.setattr(review, "collect", lambda *_: pytest.fail("No votes on contaminated tasks"))
+  for exclusions in ([previous], []):
+    if not exclusions:
+      rows[6]["task"] = "  TASK  13 "
+    pool.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    with pytest.raises(ValueError, match="fresh"):
+      review.freeze_local_pool(pool, tmp_path, "writer", review.sha256(pool), exclude_pools=exclusions)
+
+
+def test_failed_panel_identifies_weak_pairs_without_exposing_tasks(tmp_path):
+  rows, votes = sample()
+  pool = tmp_path / "pool.jsonl"
+  pool.write_text("".join(json.dumps(row) + "\n" for row in rows))
+  for i in range(70):
+    votes[review.MODELS[0]][str(i)] = (i + 1) % 4
+  review.collect(rows, tmp_path, lambda model, batch: [votes[model][r["id"]] for r in batch])
+  with pytest.raises(ValueError, match="Weak pairwise reviewer agreement") as issue:
+    review.freeze_local_pool(pool, tmp_path, "writer", review.sha256(pool))
+  error = str(issue.value)
+  assert error.count("kappa=") == 2 and error.count("raw=") == 2
+  assert all(name in error for name in review.MODELS)
+  assert "Task 0" not in error and "details" not in error
+  assert not (tmp_path / "machine-evaluation.json").exists()
+
+
+def test_panel_floors_apply_to_titles_before_rounding_and_never_lower_configuration():
+  from app.local_model import panel_metrics
+  examples = [{"language": lang, "quadrant": 0} for lang in ("pl", "en")]
+  rows = [[.94999, .05001, 0, 0], [.95, .05, 0, 0]]
+  report = panel_metrics(examples, rows, rows, .55)
+  assert report["title.pl"]["accepted_count"] == 0
+  assert report["title.en"]["accepted_count"] == 1
+  assert report["context.pl"]["accepted_count"] == 1
+  assert panel_metrics(examples, rows, rows, .99)["title.en"]["threshold"] == .99

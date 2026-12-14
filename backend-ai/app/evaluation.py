@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections import Counter
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 from copy import deepcopy
@@ -270,10 +271,15 @@ def freeze_panel(rows, votes, generator):
   ids = {row["id"] for row in rows}
   if len(ids) != len(rows) or any(set(ballot) != ids for ballot in votes.values()):
     raise ValueError("Every reviewer must cover the same unique pool.")
-  agreements = [annotation_agreement(votes[left], votes[right])
-                for i, left in enumerate(PANEL_MODELS) for right in PANEL_MODELS[i + 1:]]
-  if any(min(pair["raw_agreement"], pair["cohen_kappa"]) < 0.80 for pair in agreements):
-    raise ValueError("Weak pairwise reviewer agreement.")
+  agreements = []
+  weak = []
+  for left, right in combinations(PANEL_MODELS, 2):
+    pair = annotation_agreement(votes[left], votes[right])
+    agreements.append(pair)
+    if min(pair["raw_agreement"], pair["cohen_kappa"]) < 0.80:
+      weak.append(f"{left} / {right} (raw={pair['raw_agreement']}, kappa={pair['cohen_kappa']})")
+  if weak:
+    raise ValueError("Weak pairwise reviewer agreement. " + ", ".join(weak))
   if len({normalize_text(row["context"]) for row in rows}) < 240:
     raise ValueError("Require at least 240 distinct contexts to exclude template repetition.")
   examples = []
@@ -452,6 +458,11 @@ def semantic_leakage_report(
     "pairs_above_threshold": pairs_above_threshold,
     "leaking_evaluation_indices": sorted(leaking_indices),
   }
+
+
+def panel_threshold(threshold: float, *, title: bool) -> float:
+  """Require stronger evidence for a panel model without task context."""
+  return max(threshold, .95) if title else threshold
 
 
 def decision_threshold(quadrant: int, threshold: float) -> float:

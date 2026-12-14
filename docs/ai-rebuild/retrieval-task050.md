@@ -99,3 +99,15 @@ an identifier falsely accepted 32 missing facts in 96 synthetic contrast
 queries. A literal lookup pattern passed that narrow test. Require fresh
 paraphrases and full retrieval evaluation before considering either change.
 Runtime retrieval and access policy are unchanged.
+
+### TASK-074 paraphrase and negative checks
+
+A fresh development replay used 176 queries including 128 newly written cases
+and 48 generated controls. The repository baseline returned 49/64 complete
+sets and refused 55/112 unsupported queries. Local evidence grading with one
+retry reached 53/64 and 112/112. A revised lookup instruction reached 58/64
+and 112/112 but falsely accepted five adjacent questions on the previous trial.
+An explicit identifier-only simulation found all 16 available records and
+refused 32 unavailable records. The simulation assumes the user requests the
+record directly. It cannot authorize bypassing evidence checks for free text.
+Keep the retrieval release blocked pending independent validation.

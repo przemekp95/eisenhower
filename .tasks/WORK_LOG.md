@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-14 — TASK-074 checked evaluator agreement, title confidence and retrieval negatives. The selected offline head requested clarification on 221/270 titles. Retrieval completeness remains insufficient. No release.
+
 2026-12-14 — TASK-073 added bilingual priority clarification. On reused synthetic data the expanded model covered 237/271 titles in two choices. The local retrieval grader with retry refused 79/80 unsupported queries but retained only 51/80 complete answers. No model promotion.
 
 2026-12-14 — TASK-072 added replayable local panel evidence with separate title and context checks, 0.98 for Delete and 60% context coverage. On 48 adjacent negatives the offline retrieval experiment refused 38, below 95%. Keep historical validation sealed and artifacts unchanged.

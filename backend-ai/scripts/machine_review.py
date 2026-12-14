@@ -170,7 +170,9 @@ def score(rows, labels, artifact):
   texts = [f"{r['task']}\nContext: {r['context']}" for r in rows]
   threshold = settings.local_model_confidence_threshold
   result = score_inputs(model, texts, rows, labels, threshold)
-  result["title_only"] = score_inputs(model, [r["task"] for r in rows], rows, labels, threshold, title=True)
+  result["title_only"] = score_inputs(
+    model, [r["task"] for r in rows], rows, labels, model.confidence_threshold(title=True), title=True,
+  )
   if digest != sha256(model.current_pointer_path):
     raise ValueError("Changed classifier artifact during review.")
   return {**result, "name": model.status()["name"], "pointer_sha256": digest}
@@ -235,15 +237,20 @@ def evaluate_pool(pool, directory, artifacts):
   return report
 
 
-def freeze_local_pool(pool, directory, generator, digest):
+def freeze_local_pool(pool, directory, generator, digest, *, exclude_pools=()):
   """Write private, replayable machine evidence without authorizing any model."""
   if sha256(pool) != digest:
     raise ValueError("Pool commitment mismatch.")
   rows = load_jsonl(pool)
-  known = {normalize_text(row["task"]) for path in (POOL, CHALLENGE) for row in load_jsonl(path)}
-  if any(set(row) != {"id", "task", "context", "language"}
-         or normalize_text(row["task"]) in known for row in rows):
-    raise ValueError("Use fresh, unlabeled tasks outside the development pools.")
+  known = {normalize_text(row["task"]) for path in (POOL, CHALLENGE, *exclude_pools)
+           for row in load_jsonl(path)}
+  for row in rows:
+    if set(row) != {"id", "task", "context", "language"} or not isinstance(row["task"], str):
+      raise ValueError("Use fresh, unlabeled tasks outside the development pools.")
+    title = normalize_text(row["task"])
+    if not title or title in known:
+      raise ValueError("Use fresh, unique titles outside the development pools.")
+    known.add(title)
   directory.mkdir(mode=0o700, parents=True, exist_ok=True)
   path = directory / "machine-evaluation.json"
   dataset = freeze_panel(rows, collect(rows, directory), generator)
@@ -265,11 +272,14 @@ def main():
   parser.add_argument("--freeze-pool", type=Path)
   parser.add_argument("--pool-sha256")
   parser.add_argument("--generator")
+  parser.add_argument("--exclude-pool", type=Path, action="append", default=[],
+                      help="Previous task JSONL to exclude before voting (repeatable)")
   args = parser.parse_args()
-  if args.freeze_pool or args.pool_sha256 or args.generator:
+  if args.freeze_pool or args.pool_sha256 or args.generator or args.exclude_pool:
     if not (args.freeze_pool and args.pool_sha256 and args.generator) or args.artifacts:
       parser.error("Provide a committed pool, SHA-256 and generator without classifier paths.")
-    path = freeze_local_pool(args.freeze_pool, args.directory, args.generator, args.pool_sha256)
+    path = freeze_local_pool(args.freeze_pool, args.directory, args.generator, args.pool_sha256,
+                             exclude_pools=args.exclude_pool)
     print(path, sha256(path))
     return
   if Path(args.output).name != args.output or not args.output.endswith(".json"):
