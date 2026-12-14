@@ -8,7 +8,7 @@ BACKEND_AI_PIP ?= $(BACKEND_AI_VENV)/bin/pip
 BACKEND_AI_PYTHONPATH ?=
 BACKEND_AI_TEST_ENV = $(if $(BACKEND_AI_PYTHONPATH),PYTHONPATH=$(BACKEND_AI_PYTHONPATH),)
 
-.PHONY: setup prepare-verify test test-bdd test-ai test-api-client test-mcp test-n8n test-n8n-runtime typecheck-node lint lint-ai format format-web format-check format-check-web build audit-production verify dev-web dev-api dev-ai dev-mobile
+.PHONY: setup prepare-verify test test-bdd test-ai test-api-client test-mcp test-n8n test-n8n-runtime typecheck-node lint lint-ai format format-web format-check format-check-web build audit-mcp audit-production verify dev-web dev-api dev-ai dev-mobile
 
 setup:
 	NPM="$(NPM)" PYTHON="$(PYTHON)" BACKEND_AI_VENV="$(BACKEND_AI_VENV)" BACKEND_AI_PIP="$(BACKEND_AI_PIP)" $(NODE) scripts/prepare-worktree-dependencies.mjs --force
@@ -68,7 +68,12 @@ build:
 	cd backend-node && $(NPM) run build
 	cd web && $(NPM) run build
 
-audit-production:
+audit-mcp:
+	@set -eu; requirements=$$(mktemp); trap 'rm -f "$$requirements"' EXIT; \
+	  $(UV) export --project mcp/eisenhower_adapter --locked --no-dev --no-emit-project --format requirements.txt --output-file "$$requirements" >/dev/null; \
+	  $(BACKEND_AI_PYTHON) -m pip_audit --requirement "$$requirements" --require-hashes --disable-pip --progress-spinner off
+
+audit-production: audit-mcp
 	cd backend-node && $(NPM) audit --omit=dev --audit-level=high
 	cd web && $(NPM) audit --omit=dev --audit-level=high
 	cd mobile/eisenhower-matrix && $(NPM) run audit:production

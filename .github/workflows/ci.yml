@@ -706,9 +706,16 @@ jobs:
         if: ${{ needs.resolve-run-mode.outputs.backend_ai == 'true' }}
         working-directory: backend-ai
         run: |
-          python -m pip install --upgrade pip
-          umask 022
-          pip install -r requirements-dev.txt
+          # A shared tool-cache ancestor can fail NLTK's trusted-path check.
+          umask 077
+          ai_env="$(mktemp -d "$HOME/ai-ci.XXXXXXXX")"
+          python -m venv "$ai_env"
+          "$ai_env/bin/python" -m pip install --upgrade pip
+          "$ai_env/bin/python" -m pip install -r requirements-dev.txt
+          cache=$("$ai_env/bin/python" -c 'from importlib.metadata import distribution; print(distribution("llama-index-core").locate_file("llama_index/core/_static/nltk_cache"))')
+          test -s "$cache/corpora/stopwords/english"
+          chmod -R go-w "$cache"
+          echo "$ai_env/bin" >> "$GITHUB_PATH"
 
       - name: Cache immutable MiniLM snapshot
         if: ${{ needs.resolve-run-mode.outputs.backend_ai == 'true' }}

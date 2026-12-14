@@ -145,3 +145,9 @@ test("the template gate audits tooling as well as shipped packages", () => {
   const gate = readFileSync(".codex/verify", "utf8");
   assert.match(gate, /--include=dev --audit-level=high/);
 });
+
+test("AI jobs install into a private environment and the local gate audits the MCP lock", () => {
+  assert.match(readWorkflow("ci.yml"), /python -m venv "\$ai_env"/);
+  assert.match(readWorkflow("ci.yml"), /echo "\$ai_env\/bin" >> "\$GITHUB_PATH"/);
+  assert.match(readFileSync("Makefile", "utf8"), /pip_audit .*--require-hashes --disable-pip/);
+});
