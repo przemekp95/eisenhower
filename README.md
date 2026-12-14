@@ -231,11 +231,17 @@ can send the received ETag in `If-Match` on `PUT /tasks/:id` or `DELETE /tasks/:
 returns `412` with `code=task_revision_conflict` and does not mutate the task. For compatibility,
 legacy requests without `If-Match` remain accepted while clients migrate to conditional writes.
 
-`GET /tasks` still returns the historical JSON array. Optional `limit` (1-200) and opaque `cursor`
-query parameters add cursor pagination without changing that body shape. When another page exists,
-the response exposes `X-Next-Cursor` and an RFC 8288-style `Link` header. In OIDC mode list, update
-and delete operations always scope records by both `tenantId` and `ownerId`; production rejects a
-host-selected static authentication mode.
+Both `GET /tasks` (owned, default 100) and `GET /tasks/delegated` (assigned to the caller,
+default 200) return JSON arrays scoped to the tenant. Both accept `limit` (1–200) and an opaque
+`cursor`. Follow the `Link` header or pass `X-Next-Cursor` back with the same route and lifecycle
+filter until the header disappears. Owned tasks sort by creation time, delegated tasks by status
+update time in MongoDB or task update time in PostgreSQL. All orders use descending timestamps
+and descending IDs to break ties. Concurrent updates can move tasks between pages.
+
+The shared client requests 200 tasks per page and stops with an error after 100 pages if more
+remain. The web calendar reuses the active owned list when available. The local gateway enables
+gzip for task list JSON from 1 KiB. No shared response cache is used. Updates and deletes retain
+tenant and owner checks. Production rejects a host-selected static authentication mode.
 
 `POST /tasks` accepts a scoped `Idempotency-Key`. An exact replay returns the original task, while
 reusing the key with another payload returns `409`. Deleting an idempotently created task retains

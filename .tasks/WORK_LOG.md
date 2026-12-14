@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-14 — TASK-069 paginated both lists, added query budgets and a PostgreSQL delegation index, enabled gateway gzip and shared progressive web results. Three isolated runs fetched 1,000 owned tasks in five requests and all 250 delegated tasks in two. No live migration or deployment.
+
 2026-12-14 — TASK-068 added resumable offline comparison using three local model reviewers. Reports remain machine-only and separate from the human admission process. No change to deployment or to the running classifier.
 
 2026-12-14 — TASK-068 calibrated the example classifier limit at 1536 MiB for concurrent classification and 40 MP OCR after reproducing OOM at 768 MiB. Verified Compose rendering. No running service was changed.

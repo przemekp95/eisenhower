@@ -1,5 +1,14 @@
 # Done
 
+## TASK-069: Improve task list performance and completeness
+**Priority:** P1 | **Tags:** api, web, performance
+
+### Delivered
+
+- Page delegated tasks in both stores and cover MongoDB command counts at the HTTP boundary.
+- Fetch 200 rows per request, render early, cancel stale reads and share active tasks with the calendar.
+- Compress JSON at the gateway and remeasure on isolated fixtures before updating PR 399 without deployment.
+
 ## TASK-067: Promote and deploy the NestJS/Fastify migration
 **Priority:** P1 | **Tags:** release, deployment, nestjs, fastify, fastapi
 

@@ -533,10 +533,16 @@ export const CALENDAR_API_PATHS: {
   readonly oauthDisconnect: '/calendar/oauth/disconnect';
 };
 
+export interface TaskListOptions {
+  signal?: AbortSignal;
+  /** Called with just the newly validated page, including the final one. */
+  onPage?: (page: TaskDto[], hasMore: boolean) => void;
+}
+
 export interface TaskApiClient {
   paths: typeof TASK_API_PATHS;
-  listTasks(lifecycle?: TaskLifecycleFilter): Promise<TaskDto[]>;
-  listDelegatedTasks(lifecycle?: TaskLifecycleFilter): Promise<TaskDto[]>;
+  listTasks(lifecycle?: TaskLifecycleFilter, options?: TaskListOptions): Promise<TaskDto[]>;
+  listDelegatedTasks(lifecycle?: TaskLifecycleFilter, options?: TaskListOptions): Promise<TaskDto[]>;
   createTask(task: TaskInputDto, idempotencyKey?: string): Promise<TaskDto>;
   updateTask(id: string, patch: Partial<TaskInputDto>, revision?: number): Promise<TaskDto>;
   transitionTaskLifecycle(

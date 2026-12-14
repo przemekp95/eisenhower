@@ -13,6 +13,7 @@ import apiClient, {
   type TaskInputDto,
   type TaskLifecycleAction,
   type TaskLifecycleFilter,
+  type TaskListOptions,
   type TaskScheduleDto,
   type CalendarStatusDto,
   type CalendarConflictDto,
@@ -85,14 +86,18 @@ export type {
   CalendarLinkPreviewDto,
 };
 
-export async function getTasks(lifecycle: TaskLifecycleFilter = 'active'): Promise<TaskDto[]> {
-  return getTaskApi().listTasks(lifecycle);
+export async function getTasks(
+  lifecycle: TaskLifecycleFilter = 'active',
+  options?: TaskListOptions
+): Promise<TaskDto[]> {
+  return getTaskApi().listTasks(lifecycle, options);
 }
 
 export async function getDelegatedTasks(
-  lifecycle: TaskLifecycleFilter = 'active'
+  lifecycle: TaskLifecycleFilter = 'active',
+  options?: TaskListOptions
 ): Promise<TaskDto[]> {
-  return getTaskApi().listDelegatedTasks(lifecycle);
+  return getTaskApi().listDelegatedTasks(lifecycle, options);
 }
 
 export async function createTask(task: TaskInputDto, idempotencyKey?: string): Promise<TaskDto> {

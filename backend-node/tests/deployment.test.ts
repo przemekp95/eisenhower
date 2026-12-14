@@ -58,6 +58,19 @@ describe('host-neutral deployment and release boundaries', () => {
     expect(release.toLowerCase()).not.toContain('mikrus');
   });
 
+  it('limits JSON compression to the task collections and varies by encoding', () => {
+    const gateway = fs.readFileSync(
+      path.join(repositoryRoot, 'deploy/local/access-gateway.conf.template'), 'utf8',
+    );
+    const location = gateway.split('location ~ ^/api/tasks(?:/delegated)?$ {')[1]?.split('}')[0];
+    expect(location).toContain('gzip on;');
+    expect(location).toContain('gzip_vary on;');
+    expect(location).toContain('gzip_min_length 1024;');
+    expect(location).toContain('gzip_types application/json;');
+    expect(location).toContain('proxy_pass http://$api_upstream;');
+    expect(gateway.match(/gzip on;/g)).toHaveLength(1);
+  });
+
   it('builds production runtimes from digest-pinned scanner-visible packages', () => {
     const ai = fs.readFileSync(path.join(repositoryRoot, 'backend-ai/Dockerfile'), 'utf8');
     const node = fs.readFileSync(path.join(repositoryRoot, 'backend-node/Dockerfile'), 'utf8');

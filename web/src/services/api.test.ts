@@ -301,11 +301,15 @@ describe('api service', () => {
       json: async () => [],
     });
 
-    await getTasks();
+    const { signal } = new AbortController();
+    const onPage = jest.fn();
+    await getTasks('active', { signal, onPage });
+    expect(onPage).toHaveBeenCalledWith([], false);
 
     expect(global.fetch).toHaveBeenCalledWith(
-      `${runtimeConfig.apiUrl}/tasks`,
+      `${runtimeConfig.apiUrl}/tasks?limit=200`,
       expect.objectContaining({
+        signal,
         headers: expect.objectContaining({ Authorization: 'Bearer runtime-only-test-token' }),
       })
     );
@@ -384,7 +388,7 @@ describe('api service', () => {
     await deleteTask('1', 4);
 
     expect(global.fetch).toHaveBeenCalledWith(
-      `${runtimeConfig.apiUrl}/tasks`,
+      `${runtimeConfig.apiUrl}/tasks?limit=200`,
       expect.objectContaining({
         headers: expect.objectContaining({ Authorization: 'Bearer runtime-only-test-token' }),
       })
@@ -632,7 +636,7 @@ describe('api service', () => {
 
     expect(global.fetch).toHaveBeenNthCalledWith(
       1,
-      `${runtimeConfig.apiUrl}/tasks?lifecycle=trashed`,
+      `${runtimeConfig.apiUrl}/tasks?lifecycle=trashed&limit=200`,
       expect.any(Object)
     );
     expect(global.fetch).toHaveBeenNthCalledWith(
@@ -728,7 +732,7 @@ describe('api service', () => {
 
     expect(global.fetch).toHaveBeenNthCalledWith(
       1,
-      `${runtimeConfig.apiUrl}/tasks/delegated?lifecycle=active`,
+      `${runtimeConfig.apiUrl}/tasks/delegated?lifecycle=active&limit=200`,
       expect.any(Object)
     );
     expect(global.fetch).toHaveBeenNthCalledWith(

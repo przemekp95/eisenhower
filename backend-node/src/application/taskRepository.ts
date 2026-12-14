@@ -120,8 +120,26 @@ export type DelegationTransitionResult =
   | { status: 'revision_conflict' };
 
 export interface TaskPageCursor {
-  createdAt: Date;
+  orderedAt: Date;
   id: string;
+}
+
+export interface TaskPage {
+  tasks: StoredTask[];
+  nextCursor?: TaskPageCursor;
+}
+
+export function taskPage(
+  rows: StoredTask[],
+  limit: number,
+  orderTime: (task: StoredTask) => Date,
+): TaskPage {
+  if (rows.length <= limit) return { tasks: rows };
+  const last = rows[limit - 1];
+  return {
+    tasks: rows.slice(0, limit),
+    nextCursor: { orderedAt: orderTime(last), id: last._id },
+  };
 }
 
 export interface CreateOperation {
@@ -143,10 +161,7 @@ export interface TaskRepository {
     limit: number,
     cursor?: TaskPageCursor,
     lifecycle?: TaskLifecycleFilter
-  ): Promise<{
-    tasks: StoredTask[];
-    hasNextPage: boolean;
-  }>;
+  ): Promise<TaskPage>;
   create(
     scope: TaskScope,
     payload: TaskPayload,
@@ -173,8 +188,9 @@ export interface TaskRepository {
   listDelegated(
     scope: TaskPrincipalScope,
     limit: number,
-    lifecycle: TaskLifecycleFilter
-  ): Promise<StoredTask[]>;
+    lifecycle: TaskLifecycleFilter,
+    cursor?: TaskPageCursor
+  ): Promise<TaskPage>;
   updateDelegation(
     scope: TaskScope,
     id: string,

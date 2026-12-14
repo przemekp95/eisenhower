@@ -471,7 +471,7 @@ test('filters task lists by lifecycle and sends conflict-safe lifecycle transiti
 
   assert.equal(trashedTasks[0].lifecycleState, 'trashed');
   assert.equal(completedTask.lifecycleState, 'completed');
-  assert.equal(calls[0][0], 'https://api.example.com/tasks?lifecycle=trashed');
+  assert.equal(calls[0][0], 'https://api.example.com/tasks?lifecycle=trashed&limit=200');
   assert.equal(calls[1][0], 'https://api.example.com/tasks/task%2F1/lifecycle');
   assert.equal(calls[1][1].method, 'PUT');
   assert.equal(calls[1][1].headers['If-Match'], '"4"');
@@ -538,7 +538,7 @@ test('lists delegated work and sends revision-safe owner and assignee delegation
   await api.transitionTaskDelegation('task/1', 'accepted', 5);
 
   assert.equal(delegated[0].delegation.status, 'offered');
-  assert.equal(calls[0][0], 'https://api.example.com/tasks/delegated?lifecycle=completed');
+  assert.equal(calls[0][0], 'https://api.example.com/tasks/delegated?lifecycle=completed&limit=200');
   assert.equal(calls[1][0], 'https://api.example.com/tasks/task%2F1/delegation');
   assert.equal(calls[1][1].headers['If-Match'], '"4"');
   assert.deepEqual(JSON.parse(calls[1][1].body), {
@@ -730,8 +730,8 @@ test('listTasks follows encoded pagination cursors with bearer auth and aggregat
     tasks.map((task) => task._id),
     ['task-1', 'task-2']
   );
-  assert.equal(calls[0][0], 'https://api.example.com/tasks');
-  assert.equal(calls[1][0], 'https://api.example.com/tasks?cursor=next%20cursor%2F%2B%3F');
+  assert.equal(calls[0][0], 'https://api.example.com/tasks?limit=200');
+  assert.equal(calls[1][0], 'https://api.example.com/tasks?limit=200&cursor=next%20cursor%2F%2B%3F');
   assert.equal(calls[0][1].headers.Authorization, 'Bearer access-token');
   assert.equal(calls[1][1].headers.Authorization, 'Bearer access-token');
 });
@@ -1024,3 +1024,45 @@ test('accepts representative payloads for every declared public response contrac
 
   assert.equal(responses.length, 0);
 });
+
+for (const [method, path] of [['listTasks', 'tasks'], ['listDelegatedTasks', 'tasks/delegated']]) {
+  test(`${method} streams validated pages in order and preserves lifecycle, token and cancellation`, async () => {
+    const controller = new AbortController();
+    const seen = [];
+    let requests = 0;
+    const api = createTaskApi('https://api.example.com', {
+      accessToken: 'owned-token',
+      fetch: async (url, init) => {
+        assert.equal(seen.length, requests);
+        assert.equal(init.signal, controller.signal);
+        assert.equal(init.headers.Authorization, 'Bearer owned-token');
+        const next = requests === 0;
+        assert.equal(url, `https://api.example.com/${path}?lifecycle=trashed&limit=200${next ? '' : '&cursor=a%2Bb'}`);
+        requests++;
+        return jsonResponse([taskFixture({ _id: String(requests) })], {
+          headers: { get: () => next ? 'a+b' : null },
+        });
+      },
+    });
+    const all = await api[method]('trashed', {
+      signal: controller.signal,
+      onPage: (rows, more) => seen.push([rows[0]._id, more]),
+    });
+    assert.deepEqual(seen, [['1', true], ['2', false]]);
+    assert.deepEqual(all.map((row) => row._id), ['1', '2']);
+  });
+
+  test(`${method} discards late results even if fetch ignores cancellation`, async () => {
+    const controller = new AbortController();
+    let calls = 0;
+    const api = createTaskApi('', async () => {
+      calls++;
+      controller.abort();
+      return jsonResponse([taskFixture()]);
+    });
+    const options = { signal: controller.signal, onPage: () => assert.fail('stale page') };
+    await assert.rejects(api[method]('active', options), { name: 'AbortError' });
+    await assert.rejects(api[method]('active', options), { name: 'AbortError' });
+    assert.equal(calls, 1);
+  });
+}

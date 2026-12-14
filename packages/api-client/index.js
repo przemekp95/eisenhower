@@ -447,67 +447,57 @@ function toAcceptedOcrLearningPayload(tasks) {
 function createTaskApi(baseUrl, optionsOrFetch) {
   const request = createAuthorizedRequest(optionsOrFetch);
 
-  return {
-    paths: TASK_API_PATHS,
-    async listTasks(lifecycle = 'active') {
-      const tasks = [];
-      const seenCursors = new Set();
-      let cursor;
+  async function list(path, lifecycle = 'active', { signal, onPage } = {}) {
+    if (!TASK_LIFECYCLE_FILTERS.includes(lifecycle)) {
+      throw createRequestError('Task lifecycle filter is invalid', { code: 'invalid_request' });
+    }
 
-      if (!TASK_LIFECYCLE_FILTERS.includes(lifecycle)) {
-        throw createRequestError('Task lifecycle filter is invalid', { code: 'invalid_request' });
+    const tasks = [];
+    const seenCursors = new Set();
+    const filter = lifecycle !== 'active' || path === TASK_API_PATHS.delegatedTasks
+      ? `lifecycle=${encodeURIComponent(lifecycle)}&`
+      : '';
+    const url = buildUrl(baseUrl, `${path}?${filter}limit=200`);
+    let cursor;
+    function checkCancelled() {
+      if (signal?.aborted) {
+        throw signal.reason ?? Object.assign(new Error('Task list cancelled'), { name: 'AbortError' });
       }
+    }
 
-      for (let page = 0; page < MAX_TASK_LIST_PAGES; page += 1) {
-        const query = [];
-        if (lifecycle !== 'active') {
-          query.push(`lifecycle=${encodeURIComponent(lifecycle)}`);
-        }
-        if (cursor !== undefined) {
-          query.push(`cursor=${encodeURIComponent(cursor)}`);
-        }
-        const path =
-          query.length > 0 ? `${TASK_API_PATHS.tasks}?${query.join('&')}` : TASK_API_PATHS.tasks;
-        const response = await request(buildUrl(baseUrl, path));
-        const pageTasks = await readJson(response, {
-          defaultError: 'Task request failed',
-          errorCode: 'task_request_failed',
-          validate: isTaskListDto,
-          invalidResponse: 'Task API returned an invalid response',
-        });
-        tasks.push(...pageTasks);
-
-        const nextCursor = response?.headers?.get?.('X-Next-Cursor');
-        if (!nextCursor) {
-          return tasks;
-        }
-        if (seenCursors.has(nextCursor)) {
-          throw createRequestError('Task API returned a repeated pagination cursor', {
-            code: 'invalid_response',
-            status: response.status,
-          });
-        }
-        seenCursors.add(nextCursor);
-        cursor = nextCursor;
-      }
-
-      throw createRequestError('Task API pagination exceeded the page limit', {
-        code: 'invalid_response',
-      });
-    },
-    async listDelegatedTasks(lifecycle = 'active') {
-      if (!TASK_LIFECYCLE_FILTERS.includes(lifecycle)) {
-        throw createRequestError('Task lifecycle filter is invalid', { code: 'invalid_request' });
-      }
-      const path = `${TASK_API_PATHS.delegatedTasks}?lifecycle=${encodeURIComponent(lifecycle)}`;
-      const response = await request(buildUrl(baseUrl, path));
-      return readJson(response, {
+    for (let page = 0; page < MAX_TASK_LIST_PAGES; page += 1) {
+      checkCancelled();
+      const pageUrl = cursor ? `${url}&cursor=${encodeURIComponent(cursor)}` : url;
+      const response = await request(pageUrl, signal ? { signal } : {});
+      const rows = await readJson(response, {
         defaultError: 'Task request failed',
         errorCode: 'task_request_failed',
         validate: isTaskListDto,
         invalidResponse: 'Task API returned an invalid response',
       });
-    },
+      checkCancelled();
+      cursor = response.headers?.get?.('X-Next-Cursor');
+      if (cursor && seenCursors.has(cursor)) {
+        throw createRequestError('Task API returned a repeated pagination cursor', {
+          code: 'invalid_response',
+          status: response.status,
+        });
+      }
+      tasks.push(...rows);
+      onPage?.(rows, Boolean(cursor));
+      if (!cursor) return tasks;
+      seenCursors.add(cursor);
+    }
+
+    throw createRequestError('Task API pagination exceeded the page limit', {
+      code: 'invalid_response',
+    });
+  }
+
+  return {
+    paths: TASK_API_PATHS,
+    listTasks: (lifecycle, options) => list(TASK_API_PATHS.tasks, lifecycle, options),
+    listDelegatedTasks: (lifecycle, options) => list(TASK_API_PATHS.delegatedTasks, lifecycle, options),
     async createTask(task, idempotencyKey) {
       const idempotencyHeaders = typeof idempotencyKey === 'string' && idempotencyKey.length > 0
         ? { 'Idempotency-Key': idempotencyKey }
