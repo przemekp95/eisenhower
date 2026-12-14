@@ -122,10 +122,14 @@ venv/bin/python -m scripts.review_sufficiency "$TRIAL_DIR" margin072 floor071 --
 
 With a single structured code, the replay rebuilds BM25 over the scoped snapshot,
 checks up to 20 results and requires one exact matching document. The local
-intent judge sees the query alone. Only an explicit request for the document
-itself can skip fact grading. A request for any attribute still requires
-support in the matching document. Multiple codes require evidence for all of
-them. Queries without codes use the original sufficiency check.
+intent judge sees the query alone. Use the lexical result only to locate
+the record itself. Require a positive evidence judgment even then, and
+abstain when that lookup is ambiguous or unsupported. Fact requests use
+the original scoped result batches. Reject a batch missing any requested
+code before grading. With no structured code, a second local check must
+also confirm the same real-world activity and subject. Count lookup
+decisions separately from primary and fallback decisions. Without
+`--route` the original replay remains available for comparison.
 
 A unique hit in the first 20 results does not prove a global uniqueness
 constraint. A code can also appear as a reference in another record.

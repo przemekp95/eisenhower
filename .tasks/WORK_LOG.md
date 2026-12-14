@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-14 — TASK-076 tightened title confirmation and offline evidence checks. No change to release authorization.
+
 2026-12-14 — TASK-075 added full-pool stability checks and scoped identifier replay. No production activation or threshold relaxation.
 
 2026-12-14 — TASK-074 checked evaluator agreement, title confidence and retrieval negatives. The selected offline head requested clarification on 221/270 titles. Retrieval completeness remains insufficient. No release.

@@ -98,8 +98,8 @@ def test_route_separates_lookup_from_fact_and_demands_every_exact_id():
     calls.append((q, texts))
     return False
 
-  assert review.route(question, [docs, []], lookup, grade) == ("primary", [0])
-  assert calls == [question]
+  assert review.route(question, [docs, []], lookup, grade) == ("abstain", [])
+  assert calls == [question, (question, ["pl-a123 owner"])]
   calls.clear()
   assert review.route(facts, [docs[1:], docs], lookup, grade) == ("abstain", [])
   assert calls == [facts, (facts, ["pl-a123 owner"])]
@@ -137,7 +137,7 @@ def test_exact_lookup_cannot_hide_ambiguity_by_selecting_a_narrower_run():
   one, two = "EN-A123 alpha", "EN-A123 beta"
   for batches in ([[one], [two]], [[one, two], [one]], [[one], [one, two]]):
     assert review.route(q, batches, lambda _: True, None) == ("abstain", [])
-  assert review.route(q, [[one], [one]], lambda _: True, None) == ("primary", [0])
+  assert review.route(q, [[one], [one]], lambda _: True, lambda *_: True) == ("primary", [0])
 
 
 def test_lexical_replay_recovers_a_missing_id_and_preserves_fact_and_acl_checks(tmp_path):
@@ -154,8 +154,41 @@ def test_lexical_replay_recovers_a_missing_id_and_preserves_fact_and_acl_checks(
       (tmp_path / f"{name}.jsonl").write_bytes(body)
       report[f"dataset_{name}_sha256"] = sha256(body).hexdigest()
     (tmp_path / "report.json").write_text(json.dumps(report))
-    def run(intent):
-      return review.replay(tmp_path, "base", "base", grader=lambda *_: False,
+    def run(intent, sufficient=False):
+      return review.replay(tmp_path, "base", "base", grader=lambda *_: sufficient,
                            lookup=lambda _: intent, lexical=True)["all"]
-    assert run(True)["supported"] == int(not denied)
+    assert run(True, True)["supported"] == int(not denied)
+    assert run(True)["missed"] == 1
+    assert run(False, True)["missed"] == 1
     assert run(False)["missed"] == 1
+
+
+def test_unqualified_topic_match_requires_domain_confirmation(tmp_path, monkeypatch):
+  packet(tmp_path)
+  seen = []
+  def ask(instruction, data):
+    seen.append((instruction, data))
+    return len(seen) == 1
+  monkeypatch.setattr(review, "_ask", ask)
+  result = review.replay(tmp_path, "base", "fallback", grader=review.checked_judge,
+                         lookup=lambda _: pytest.fail("No code"), lexical=True)
+  assert result["all"]["missed"] == 1
+  assert len(seen) == 2 and seen[0][0] != seen[1][0]
+  assert seen[0][1] == seen[1][1]
+  assert set(seen[1][1]) == {"question", "documents"}
+
+
+def test_checked_fact_rejects_missing_exact_ids_before_grading(monkeypatch):
+  monkeypatch.setattr(review, "_ask", lambda *_: pytest.fail("Missing record"))
+  assert not review.checked_judge("Compare PL-A123 and EN-B456", ["PL-A123", "EN-B456-X"])
+
+
+def test_checked_fact_requires_evidence_even_with_both_ids(monkeypatch):
+  calls = []
+  def ask(instruction, data):
+    calls.append(data)
+    return False
+  monkeypatch.setattr(review, "_ask", ask)
+  docs = ["PL-A123", "EN-B456"]
+  assert not review.checked_judge("Compare PL-A123 and EN-B456", docs)
+  assert len(calls) == 1 and calls[0]["documents"] == docs

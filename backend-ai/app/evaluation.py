@@ -502,7 +502,7 @@ def semantic_leakage_report(
 
 def panel_threshold(threshold: float, *, title: bool) -> float:
   """Require stronger evidence for a panel model without task context."""
-  return max(threshold, .95) if title else threshold
+  return max(threshold, .98) if title else threshold
 
 
 def decision_threshold(quadrant: int, threshold: float) -> float:

@@ -1,5 +1,12 @@
 # Done
 
+## TASK-076: Confirm title decisions and require evidence for document lookups
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Require 0.98 title confidence for machine-panel generations. Recheck title policy on load. Separate offline document lookup from fact requests and reject unsupported topic matches. Keep release qualification separate.
+
 ## TASK-075: Stabilize reviewer votes and isolate document lookup
 **Priority:** P0 | **Tags:** ai, evaluation
 

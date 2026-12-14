@@ -117,11 +117,13 @@ Clients use existing class scores to ask a question on title-only input. Sharing
 
 From backend-ai run `venv/bin/python -m scripts.conformal_review EVALUATION PAIRS ARTIFACT` on development evidence. Group translated pairs together. On 271 previously examined machine-labelled examples the expanded candidate matched 183 titles first and 237 within two. At nominal 90% coverage, conformal sets included the target 250 times but needed three or four options 111 times. These offline sets do not drive the UI or establish production accuracy.
 
-### Confidence with incomplete input (TASK-074)
+### Confidence with incomplete input (TASK-074, TASK-076)
 
-For a generation evaluated by the machine panel, the minimum title confidence is the higher of 0.95 and the configured threshold. A non-empty title followed by the existing `\nContext: ` separator and a non-blank description uses the configured contextual threshold. Delete always requires at least 0.98. Compare probabilities before rounding. Training, inference, diagnostic scoring and admission must agree. Older panel reports using a lower title threshold require re-evaluation. Legacy artifacts without a machine panel retain their previous policy. A rejected candidate must never change the active decision policy.
+For a generation evaluated by the machine panel, the minimum title confidence is the higher of 0.98 and the configured threshold. A non-empty title followed by the existing `\nContext: ` separator and a non-blank description uses the configured contextual threshold. Delete always requires at least 0.98. Compare probabilities before rounding. Training, inference, diagnostic scoring and admission must agree. Older panel reports using a lower title threshold require re-evaluation. Legacy artifacts without a machine panel retain their previous policy. A rejected candidate must never change the active decision policy.
 
 On 270 majority decisions from 136 new synthetic PL/EN pairs, raising title confidence alone left the previous expanded head at 18 correct out of 22 accepted. A development trial added title-only and contextual versions of 271 historical examples to 120 training rows. Both translations and input formats shared calibration groups. With default logistic regularization, 48/49 accepted titles and 210/213 accepted contextual predictions matched. Coverage was 18.15% and 78.89%. These are selection results. Verify the frozen head against untouched evidence before promotion. Do not reuse the historical training pool for qualification. Keep machine ballots, training supplements and candidate weights private.
+
+TASK-075 exposed three incorrect accepted Polish titles at confidence 0.9707–0.9789. With the new floor, the same selection sample retained only 8/148 Polish titles and 17/149 English titles. Report coverage alongside accuracy and keep the draft available for clarification. Treat this sample as development evidence only. Keep the contextual threshold, the 90% selective accuracy requirement per language and input mode, and the 60% minimum contextual coverage.
 
 ## Consequences
 

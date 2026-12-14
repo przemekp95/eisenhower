@@ -94,6 +94,9 @@ def test_panel_requires_both_input_formats_and_languages():
   assert not classifier_gate.panel_slices_pass(settings, slices)
   for lang in ("pl", "en"):
     slices[f"title.{lang}"]["threshold"] = .95
+  assert not classifier_gate.panel_slices_pass(settings, slices)
+  for lang in ("pl", "en"):
+    slices[f"title.{lang}"]["threshold"] = .98
   assert classifier_gate.panel_slices_pass(settings, slices)
   slices["title.pl"]["coverage"] = .3
   assert classifier_gate.panel_slices_pass(settings, slices)
@@ -168,7 +171,7 @@ def test_failed_panel_identifies_weak_pairs_without_exposing_tasks(tmp_path):
 def test_panel_floors_apply_to_titles_before_rounding_and_never_lower_configuration():
   from app.local_model import panel_metrics
   examples = [{"language": lang, "quadrant": 0} for lang in ("pl", "en")]
-  rows = [[.94999, .05001, 0, 0], [.95, .05, 0, 0]]
+  rows = [[.97999, .02001, 0, 0], [.98, .02, 0, 0]]
   report = panel_metrics(examples, rows, rows, .55)
   assert report["title.pl"]["accepted_count"] == 0
   assert report["title.en"]["accepted_count"] == 1

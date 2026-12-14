@@ -821,7 +821,7 @@ def test_active_panel_title_policy_survives_reload_and_rejected_retraining(tmp_p
   monkeypatch.setattr(trainer, "_evaluate_candidate", lambda *_: {"gate": {"passed": False}})
   assert trainer.train(records())["promoted"] is False
   tasks = ["a", "a\nContext: ", "a\nContext: due now", "b", "c", "d\nContext: optional"]
-  rows = [[.94999, .05001, 0, 0]] * 3 + [[.95, .05, 0, 0], [0, 0, .03, .97], [0, 0, .03, .97]]
+  rows = [[.97999, .02001, 0, 0]] * 3 + [[.98, .02, 0, 0], [0, 0, .03, .97], [0, 0, .03, .97]]
   monkeypatch.setattr("app.local_model.softmax_rows", lambda *_: rows)
   for model in (trainer, reloaded):
     out = model.predict_many(tasks, limit=0)
