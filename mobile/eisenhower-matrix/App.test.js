@@ -831,6 +831,27 @@ afterEach(async () => {
     });
   });
 
+  it('sends a bounded description only for the specific contextual suggestion', async () => {
+    const { getByPlaceholderText, getByTestId, queryByTestId, findByText } = await render(<App />);
+    await findByText('Seed task');
+    expect(queryByTestId('suggest-context-button')).toBeNull();
+    await fireEvent.changeText(getByPlaceholderText('Tytuł zadania'), '  Opinia ');
+    await fireEvent.changeText(getByPlaceholderText('Opis'), '   ');
+    expect(queryByTestId('suggest-context-button')).toBeNull();
+    await fireEvent.changeText(getByPlaceholderText('Opis'), '  Tylko ja  ');
+    await fireEvent.press(getByTestId('suggest-task-button'));
+    await fireEvent.press(getByTestId('suggest-context-button'));
+    await fireEvent.press(getByTestId('suggest-task-button'));
+    expect(ai.suggestTaskQuadrant.mock.calls).toEqual([
+      ['Opinia'], ['Opinia\nContext: Tylko ja'], ['Opinia'],
+    ]);
+    const long = '🌍'.repeat(600);
+    await fireEvent.changeText(getByPlaceholderText('Opis'), long);
+    await fireEvent.press(getByTestId('suggest-context-button'));
+    expect(ai.suggestTaskQuadrant).toHaveBeenLastCalledWith('Opinia\nContext: ' + '🌍'.repeat(484));
+    expect(getByPlaceholderText('Opis').props.value).toBe(long);
+  });
+
   it('keeps a priority edited while a quick suggestion is pending', async () => {
     let finish;
     ai.suggestTaskQuadrant.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));

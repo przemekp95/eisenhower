@@ -9,6 +9,7 @@ from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Requ
 from scripts.measure_annotation_agreement import load_jsonl
 
 POOL = Path(__file__).resolve().parents[1] / "evaluation/production-v1/pool.jsonl"
+CHALLENGE = Path(__file__).resolve().parents[1] / "benchmarks/machine_challenge.jsonl"
 MODELS = ("Gemma4-26B", "Qwen3.5-27B-GGUF", "gpt-oss-20b-mxfp4-GGUF")
 INSTRUCTION = """Classify each independent Polish or English task with its context.
 0 Do Now: important and urgent, owner should act personally now.
@@ -155,7 +156,6 @@ def screen(metrics):
 def score(rows, labels, artifact):
   import os
   from app.config import load_settings
-  from app.evaluation import classification_metrics, selective_classification_metrics
   from app.local_model import LocalMiniLMClassifier
   from scripts.measure_annotation_agreement import sha256
 
@@ -165,12 +165,23 @@ def score(rows, labels, artifact):
   digest = sha256(model.current_pointer_path)
   model._load_artifacts()
   texts = [f"{r['task']}\nContext: {r['context']}" for r in rows]
+  threshold = settings.local_model_confidence_threshold
+  result = score_inputs(model, texts, rows, labels, threshold)
+  result["title_only"] = score_inputs(model, [r["task"] for r in rows], rows, labels, threshold)
+  if digest != sha256(model.current_pointer_path):
+    raise ValueError("Changed classifier artifact during review.")
+  return {**result, "name": model.status()["name"], "pointer_sha256": digest}
+
+
+def score_inputs(model, texts, rows, labels, threshold):
+  from app.evaluation import classification_metrics, selective_decision_metrics
+
   outputs = []
   for start in range(0, len(rows), 16):
     outputs.extend(model.predict_many(texts[start:start + 16], limit=0))
-  if digest != sha256(model.current_pointer_path) or len(outputs) != len(rows):
-    raise ValueError("Incomplete run or changed artifact.")
-  result = {"name": model.status()["name"], "pointer_sha256": digest}
+  if len(outputs) != len(rows):
+    raise ValueError("Incomplete classifier output.")
+  result = {}
   for lang in ("all", "pl", "en"):
     pairs = [(labels[r["id"]], o) for r, o in zip(rows, outputs)
              if labels[r["id"]] is not None and lang in ("all", r["language"])]
@@ -180,32 +191,63 @@ def score(rows, labels, artifact):
     predicted = [o.quadrant for _, o in pairs]
     probabilities = [o.probabilities for _, o in pairs]
     result[lang] = classification_metrics(truth, predicted, probabilities)
-    result[lang]["selective"] = selective_classification_metrics(
-      truth, predicted, probabilities, threshold=settings.local_model_confidence_threshold,
+    accepted = [i for i, (_, output) in enumerate(pairs) if not output.requires_confirmation]
+    result[lang]["selective"] = selective_decision_metrics(
+      truth, predicted, probabilities, accepted, threshold=threshold,
     )
     result[lang]["machine_screen"] = screen(result[lang]["selective"])
   result["predictions"] = {r["id"]: o.quadrant for r, o in zip(rows, outputs)}
   return result
 
 
+def verdict(primary, challenge):
+  """Keep a sparse or unsafe slice from disappearing in an aggregate."""
+  if primary.get("pointer_sha256") != challenge.get("pointer_sha256"):
+    raise ValueError("Changed classifier artifact between pools.")
+  failures = {}
+  for name, result in (
+    ("primary", primary), ("challenge", challenge),
+    ("primary.title_only", primary.get("title_only", {})),
+    ("challenge.title_only", challenge.get("title_only", {})),
+  ):
+    for language in ("all", "pl", "en"):
+      decision = result.get(language, {}).get("machine_screen")
+      if not decision or not decision["passed"]:
+        failures[f"{name}.{language}"] = decision["reasons"] if decision else ["no_majority_labels"]
+  return {"passed": not failures, "failures": failures}
+
+
+def evaluate_pool(pool, directory, artifacts):
+  from scripts.measure_annotation_agreement import sha256
+
+  digest = sha256(pool)
+  rows = load_jsonl(pool)
+  report = summarize(rows, collect(rows, directory))
+  report["pool_sha256"] = digest
+  report["classifiers"] = [score(rows, report["labels"], path) for path in artifacts]
+  if digest != sha256(pool):
+    raise ValueError("Review pool changed during execution.")
+  return report
+
+
 def main():
   import argparse
-  from scripts.measure_annotation_agreement import sha256
 
   parser = argparse.ArgumentParser(description=__doc__)
   parser.add_argument("directory", type=Path)
   parser.add_argument("artifacts", type=Path, nargs="*")
+  parser.add_argument("--output", default="machine-report.json", help="New report file name within directory")
   args = parser.parse_args()
-  output = args.directory / "machine-report.json"
+  if Path(args.output).name != args.output or not args.output.endswith(".json"):
+    parser.error("Provide a JSON file name without a path.")
+  output = args.directory / args.output
   if output.exists():
-    parser.error("Machine report already exists. Use a fresh directory.")
-  digest = sha256(POOL)
-  rows = load_jsonl(POOL)
-  report = summarize(rows, collect(rows, args.directory))
-  report["pool_sha256"] = digest
-  report["classifiers"] = [score(rows, report["labels"], path) for path in args.artifacts]
-  if digest != sha256(POOL):
-    raise ValueError("Review pool changed during execution.")
+    parser.error("Machine report already exists. Choose a new --output name to reuse checkpoints.")
+  report = evaluate_pool(POOL, args.directory, args.artifacts)
+  challenge = evaluate_pool(CHALLENGE, args.directory / "challenge", args.artifacts)
+  report["challenge"] = challenge
+  for first, second in zip(report["classifiers"], challenge["classifiers"], strict=True):
+    first["machine_verdict"] = verdict(first, second)
   with output.open("x") as stream:
     json.dump(report, stream, indent=2)
   print(output)

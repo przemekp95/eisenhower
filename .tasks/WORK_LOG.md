@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-14 — TASK-071 added separate local machine review pools, title-only comparison and one-shot mobile context. None of the three candidates passed every slice. Offline RAG tests found four false returns on adjacent topics. No production artifact, retrieval policy or live environment changed.
+
 2026-12-14 — TASK-070 added grouped out-of-fold calibration, a machine-only screen, stricter discard decisions, mobile draft protection and batched RAG reads. Synthetic restore and API rollback passed. The candidate missed automatic coverage and RAG missed answerability and latency. Production qualification, physical release APK and live rollout remain open.
 
 2026-12-14 — TASK-069 paginated both lists, added query budgets and a PostgreSQL delegation index, enabled gateway gzip and shared progressive web results. Three isolated runs fetched 1,000 owned tasks in five requests and all 250 delegated tasks in two. No live migration or deployment.

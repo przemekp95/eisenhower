@@ -466,7 +466,7 @@ export default function useTaskSyncController() {
     setNewTask(EMPTY_TASK);
   };
 
-  const handleSuggest = async () => {
+  const handleSuggest = async (context = '') => {
     const requestedTitle = newTask.title.trim();
     if (!requestedTitle || suggestionInFlightRef.current) {
       return;
@@ -475,7 +475,7 @@ export default function useTaskSyncController() {
     suggestionInFlightRef.current = true;
     setSuggestLoading(true);
     try {
-      const suggestion = await suggestTaskQuadrant(requestedTitle);
+      const suggestion = await suggestTaskQuadrant(requestedTitle + context);
       if (suggestion.requiresConfirmation) {
         setNotice(t.reviewSuggestion);
         return;

@@ -1,5 +1,15 @@
 # Done
 
+## TASK-071: Check machine suggestions on separate bilingual pools
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Compare regularization and training variants offline. Recheck retrieval on adjacent topics.
+- Replay bound local reviews on two disjoint pools. Require both languages and the same model for a machine-only recommendation.
+- Verify the title-only path and allow a one-time mobile suggestion with description.
+- Verify decisions before rounding, preserve production admission, and rerun repository checks.
+
 ## TASK-070: Screen machine candidates and preserve uncertain priorities
 **Priority:** P0 | **Tags:** ai, mobile, reliability
 

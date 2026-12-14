@@ -14,6 +14,12 @@ export default function TaskComposer({
   toolsDisabled,
   t,
 }) {
+  const title = newTask.title.trim();
+  const description = newTask.description.trim();
+  const prefix = '\nContext: ';
+  const available = Math.max(0, 500 - Array.from(title).length - prefix.length);
+  const context = Array.from(description.slice(0, 1000)).slice(0, available).join('').trimEnd();
+  const label = context === description ? t.suggestWithDescription : t.suggestWithExcerpt;
   return (
     <View style={styles.form}>
       <TextInput
@@ -59,12 +65,25 @@ export default function TaskComposer({
           accessibilityRole="button"
           accessibilityLabel={t.suggest}
           accessibilityState={{ disabled: suggestDisabled }}
-          onPress={onSuggest}
+          onPress={() => onSuggest()}
           disabled={suggestDisabled}
           style={[styles.secondaryButton, suggestDisabled && styles.disabledButton]}
         >
           <Text style={styles.secondaryButtonText}>{t.suggest}</Text>
         </Pressable>
+        {title && context ? (
+          <Pressable
+            testID="suggest-context-button"
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            accessibilityState={{ disabled: suggestDisabled }}
+            onPress={() => onSuggest(prefix + context)}
+            disabled={suggestDisabled}
+            style={[styles.secondaryButton, suggestDisabled && styles.disabledButton]}
+          >
+            <Text style={styles.secondaryButtonText}>{label}</Text>
+          </Pressable>
+        ) : null}
         <Pressable
           testID="scan-task-button"
           accessibilityRole="button"

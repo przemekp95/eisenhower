@@ -409,6 +409,18 @@ def selective_classification_metrics(
     index for index, (prediction, row) in enumerate(zip(predictions, probabilities))
     if float(row[prediction]) >= decision_threshold(prediction, threshold)
   ]
+  return selective_decision_metrics(labels, predictions, probabilities, accepted_indices, threshold=threshold)
+
+
+def selective_decision_metrics(
+  labels: list[int],
+  predictions: list[int],
+  probabilities: list[list[float]],
+  accepted_indices: list[int],
+  *,
+  threshold: float,
+) -> dict[str, Any]:
+  """Summarize actual decisions, including decisions made before rounding scores."""
   rejected_count = len(labels) - len(accepted_indices)
   accepted_accuracy = None
   accepted_macro_f1 = None

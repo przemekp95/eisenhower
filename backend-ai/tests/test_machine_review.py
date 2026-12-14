@@ -117,3 +117,85 @@ def test_machine_screen_requires_coverage_quality_and_safe_discards():
                  {"accepted_accuracy": 0.89}, {"accepted_urgent_discards": 1}):
     result = review.screen({**metrics, **change})
     assert not result["passed"] and result["reasons"]
+
+
+def test_supplemental_pool_is_unique_bilingual_and_disjoint():
+  from collections import Counter
+  from app.evaluation import normalize_text
+  from app.local_model import context_supplement
+
+  rows = review.load_jsonl(review.CHALLENGE)
+  base = review.load_jsonl(review.POOL)
+  assert Counter(r["language"] for r in rows) == {"pl": 40, "en": 40}
+  assert len({r["id"] for r in base + rows}) == len(base) + len(rows)
+  assert all(set(r) == {"id", "task", "context", "language"} for r in rows)
+  titles = {normalize_text(r["task"]) for r in rows}
+  assert len(titles) == len(rows)
+  assert titles.isdisjoint(normalize_text(r["task"]) for r in base)
+  training = json.loads((review.POOL.parents[2] / "data/training_data.json").read_text())
+  assert titles.isdisjoint(normalize_text(r["text"].splitlines()[0]) for r in training + context_supplement())
+
+
+def test_machine_score_uses_runtime_decision_before_rounding(tmp_path, monkeypatch):
+  from app.local_model import LocalMiniLMClassifier, LocalPrediction
+
+  model = LocalMiniLMClassifier
+  (tmp_path / "local_minilm_current.json").write_text(json.dumps({"generation_id": "test"}))
+  monkeypatch.setattr(model, "_load_artifacts", lambda self: None)
+  monkeypatch.setattr(model, "status", lambda self: {"name": "fixture"})
+  monkeypatch.setattr(model, "predict_many", lambda *_args, **_kwargs: [
+    LocalPrediction(3, 0.8, [0.1, 0.05, 0.05, 0.8], [], requires_confirmation=True),
+  ])
+  row = dict(id="x", task="Review", context="Urgent", language="en")
+  result = review.score([row], {"x": 0}, tmp_path)
+  assert result["all"]["selective"]["accepted_count"] == 0
+  assert result["all"]["selective"]["accepted_urgent_discards"] == 0
+  assert result["title_only"]["all"]["sample_count"] == 1
+
+
+def test_machine_verdict_requires_matching_artifacts_and_every_slice():
+  def metrics():
+    return {"machine_screen": {"passed": True, "reasons": []}}
+  first = dict(pointer_sha256="a", all=metrics(), pl=metrics(), en=metrics())
+  second = dict(pointer_sha256="a", all=metrics(), pl=metrics(), en=metrics())
+  first["title_only"] = second["title_only"] = dict(all=metrics(), pl=metrics(), en=metrics())
+  assert review.verdict(first, second)["passed"]
+  assert not review.verdict(first, {"pointer_sha256": "a"})["passed"]
+  second["en"] = {"machine_screen": {"passed": False, "reasons": ["unsafe_urgent_discard"]}}
+  assert review.verdict(first, second)["failures"] == {"challenge.en": ["unsafe_urgent_discard"]}
+  del second["en"]
+  assert not review.verdict(first, second)["passed"]
+  second["pointer_sha256"] = "b"
+  with pytest.raises(ValueError, match="artifact"):
+    review.verdict(first, second)
+
+
+def test_replay_checks_both_pools_without_requests_or_overwrites(tmp_path, monkeypatch):
+  import sys
+  for pool, directory in [(review.POOL, tmp_path), (review.CHALLENGE, tmp_path / "challenge")]:
+    review.collect(review.load_jsonl(pool), directory, lambda model, batch: [0] * len(batch))
+  def fake_score(rows, labels, artifact):
+    assert set(labels) == {row["id"] for row in rows}
+    metrics = {k: {"machine_screen": {"passed": True}} for k in ("all", "en", "pl")}
+    return dict(pointer_sha256="hash", title_only=metrics, **metrics)
+
+  monkeypatch.setattr(review, "score", fake_score)
+  monkeypatch.setattr(review, "require_installed", lambda: pytest.fail("network access"))
+  monkeypatch.setattr(sys, "argv", ["machine_review", str(tmp_path), "artifact", "--output", "again.json"])
+  review.main()
+  report = json.loads((tmp_path / "again.json").read_text())
+  assert report["support"] == 240 and report["challenge"]["support"] == 80
+  assert report["production_eligible"] is False
+  assert report["classifiers"][0]["machine_verdict"]["passed"]
+  with pytest.raises(SystemExit):
+    review.main()
+
+
+def test_machine_verdict_cannot_hide_weak_default_behind_context():
+  passed = {"machine_screen": {"passed": True, "reasons": []}}
+  slices = {key: passed for key in ("all", "pl", "en")}
+  candidate = dict(pointer_sha256="hash", **slices, title_only=dict(slices))
+  candidate["title_only"]["pl"] = {"machine_screen": {"passed": False, "reasons": ["weak"]}}
+  assert review.verdict(candidate, candidate)["failures"] == {
+    "primary.title_only.pl": ["weak"], "challenge.title_only.pl": ["weak"],
+  }
