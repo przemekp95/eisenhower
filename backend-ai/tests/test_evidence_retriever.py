@@ -1,0 +1,175 @@
+import json
+from unittest.mock import Mock
+
+import pytest
+
+from app.generation.models import KnowledgeAnswerResult
+from app.rag.evidence import EvidenceRetriever
+from app.rag.application import RagAnalysisService
+from app.rag.errors import RerankerUnavailable
+from app.rag.hybrid import CandidateScopeViolation, InvalidCandidateSet
+from app.rag.models import AccessScope, RetrievalHit
+
+
+SCOPE = AccessScope(tenant_id="t", user_id="u", project_ids=["p"])
+QUESTION = "Kto zatwierdza regulamin?"
+DRAFT = "Sekretarz redaguje regulamin."
+APPROVED = "Regulamin zatwierdza zarząd."
+
+
+def hit(key, text, score):
+  return RetrievalHit(
+    document_id=key, chunk_id="chunk-" + key, tenant_id="t", project_id="p",
+    source_uri="knowledge://" + key, content_version="v2", embedding_version="e",
+    text=text, score=score, title="Private title",
+  )
+
+
+def service(response, hits=None):
+  base, review, generator = Mock(), Mock(), Mock()
+  base.retrieve.return_value = hits if hits is not None else [
+    hit("draft", DRAFT, 0.9), hit("decision", APPROVED, 0.8),
+  ]
+  review.return_value = response
+  return RagAnalysisService(EvidenceRetriever(base, review), generator, None), review, generator
+
+
+def test_only_verified_passages_reach_search_and_generation():
+  app, review, generator = service(json.dumps({"evidence": [{"source": 2, "quote": APPROVED}]}))
+  result = app.search(QUESTION, SCOPE)
+  assert [c.document_id for c in result["citations"]] == ["decision"]
+  assert result["retrieval"].top_score == 0.8
+  review.assert_called_once_with(QUESTION, (DRAFT, APPROVED))
+  generator.answer.return_value = KnowledgeAnswerResult(
+    output={
+      "status": "answered", "answer": "zarząd", "no_answer_reason": "none",
+      "claims": [{"statement": "zarząd", "citation_ids": ["chunk-decision"]}],
+      "citations": ["chunk-decision"],
+    },
+    context_chunk_ids=["chunk-decision"], execution_id="a" * 64, prompt_id="knowledge-answer",
+    prompt_version="1.0.0", language="pl", model_id="test", model_revision="dev",
+    schema_version="1.0.0", input_tokens=50,
+  )
+  answer = app.answer(QUESTION, SCOPE, language="pl")
+  assert answer.answer == "zarząd"
+  assert [c.excerpt for c in answer.citations] == [APPROVED]
+  assert [h.text for h in generator.answer.call_args.args[0].context] == [APPROVED]
+
+
+def test_empty_decision_abstains_in_both_paths_without_calling_generator():
+  app, _, generator = service('{"evidence":[]}')
+  assert app.search(QUESTION, SCOPE)["citations"] == []
+  assert app.answer(QUESTION, SCOPE).no_answer_reason == "no_retrieval_hits"
+  generator.answer.assert_not_called()
+
+
+def test_no_hits_no_disclosure():
+  app, review, _ = service(None, [])
+  assert app.search(QUESTION, SCOPE)["citations"] == []
+  review.assert_not_called()
+
+
+@pytest.mark.parametrize("reply", [
+  'null', '{"evidence":[],"evidence":[]}', '{"evidence":[],"other":true}',
+  '{"evidence":[{"source":true,"quote":"Sekretarz"}]}',
+  '{"evidence":[{"source":0,"quote":"zarząd"}]}',
+  '{"evidence":[{"source":3,"quote":"zarząd"}]}',
+  '{"evidence":[{"source":1,"quote":"zarząd"}]}',
+  '{"evidence":[{"source":2,"quote":" "}]}',
+  '{"evidence":[{"source":2,"quote":"zarząd"},{"source":2,"quote":"Regulamin"}]}',
+  '{"evidence":[{"source":2,"quote":"zarząd"},{"source":1,"quote":"invented"}]}',
+])
+def test_bad_proof_never_downgrades_to_unverified_hits(reply):
+  app, _, generator = service(reply)
+  with pytest.raises(RerankerUnavailable):
+    app.search(QUESTION, SCOPE)
+  assert app.answer(QUESTION, SCOPE).no_answer_reason == "reranker_unavailable"
+  generator.answer.assert_not_called()
+
+
+@pytest.mark.parametrize("field,value", [("tenant_id", "foreign"), ("project_id", "other")])
+def test_scope_checked_before_review(field, value):
+  foreign = hit("other", "secret", 0.1).model_copy(update={field: value})
+  app, review, _ = service(None, [hit("ok", DRAFT, 0.8), foreign])
+  with pytest.raises(CandidateScopeViolation):
+    app.search(QUESTION, SCOPE, project_id="p")
+  review.assert_not_called()
+
+
+def test_duplicate_candidates_never_reach_reviewer():
+  doc = hit("same", DRAFT, 0.8)
+  app, review, _ = service(None, [doc, doc])
+  with pytest.raises(InvalidCandidateSet):
+    app.search(QUESTION, SCOPE)
+  review.assert_not_called()
+
+
+def test_incomplete_identifier_coverage_abstains_and_order_stays_canonical():
+  first, second = hit("a", "Code AB-100", 0.8), hit("b", "Code AB-101", 0.7)
+  votes = [{"source": 2, "quote": second.text}, {"source": 1, "quote": first.text}]
+  app, review, _ = service(json.dumps({"evidence": votes}), [first, second])
+  question = "Find AB-100 and AB-101"
+  assert [c.document_id for c in app.search(question, SCOPE)["citations"]] == ["a", "b"]
+  review.return_value = json.dumps({"evidence": votes[:1]})
+  assert not app.search(question, SCOPE)["citations"]
+
+
+def test_identifier_at_preview_boundary_is_not_a_different_shorter_identifier():
+  text = " " * 274 + "AB-100-X"
+  app, _, _ = service('{"evidence":[{"source":1,"quote":"AB-100"}]}', [hit("doc", text, 1)])
+  assert not app.search("Find AB-100", SCOPE)["citations"]
+
+
+def test_timeout_never_releases_candidates():
+  app, review, generator = service(None)
+  review.side_effect = TimeoutError
+  assert app.answer(QUESTION, SCOPE).no_answer_reason == "reranker_unavailable"
+  generator.answer.assert_not_called()
+
+
+def test_candidates_over_limit_never_reach_reviewer():
+  app, review, _ = service(None)
+  with pytest.raises(InvalidCandidateSet):
+    app.search(QUESTION, SCOPE, limit=1)
+  review.assert_not_called()
+
+
+def test_proof_outside_visible_preview_cannot_authorize_search_result():
+  app, _, _ = service('{"evidence":[{"source":1,"quote":"hidden"}]}',
+                      [hit("doc", "x" * 280 + " hidden", 1)])
+  with pytest.raises(RerankerUnavailable):
+    app.search(QUESTION, SCOPE)
+
+
+def test_review_result_is_bound_to_snapshot_even_if_retriever_reuses_its_list():
+  shared = [hit("doc", APPROVED, 1)]
+  app, review, _ = service(None, shared)
+
+  def concurrent_change(_question, _passages):
+    shared[0].text = "Changed after verification started"
+    shared.append(hit("other", "Not reviewed", 0.5))
+    return json.dumps({"evidence": [{"source": 1, "quote": APPROVED}]})
+
+  review.side_effect = concurrent_change
+  assert [c.excerpt for c in app.search(QUESTION, SCOPE)["citations"]] == [APPROVED]
+
+
+def test_multi_record_search_does_not_authorize_an_answer_citing_one_record():
+  first, second = hit("a", "Code AB-100", 0.8), hit("b", "Code AB-101", 0.7)
+  votes = [{"source": 1, "quote": first.text}, {"source": 2, "quote": second.text}]
+  app, _, generator = service(json.dumps({"evidence": votes}), [first, second])
+  question = "Find AB-100 and AB-101"
+  assert len(app.search(question, SCOPE)["citations"]) == 2
+  generator.answer.return_value = KnowledgeAnswerResult(
+    output={
+      "status": "answered", "answer": first.text, "no_answer_reason": "none",
+      "claims": [{"statement": first.text, "citation_ids": ["chunk-a"]}],
+      "citations": ["chunk-a"],
+    },
+    context_chunk_ids=["chunk-a", "chunk-b"], execution_id="b" * 64, prompt_id="knowledge-answer",
+    prompt_version="1.0.0", language="en", model_id="test", model_revision="dev",
+    schema_version="1.0.0", input_tokens=50,
+  )
+  result = app.answer(question, SCOPE)
+  assert result.no_answer_reason == "invalid_citations"
+  assert result.answer is None

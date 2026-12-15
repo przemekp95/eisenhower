@@ -343,3 +343,33 @@ Unfiltered FP32 top five contained all 80 complete sets but produced 96
 unsupported matches. This experiment used one warm pass, with only eight
 adjacent negatives per language. Keep these experimental models out of
 runtime. No release decision follows from a faster ranking step.
+
+## TASK-101 — opt-in evidence review
+
+For local development only, pass an EvidenceRetriever as the retriever of
+RagAnalysisService. Wrap an existing canonical ACL-filtered retriever, never
+a raw projection. The local adapter is an explicit choice for synthetic data
+on the loopback server. Do not send private production documents to this
+development reviewer.
+
+```python
+from app.rag.application import RagAnalysisService
+from app.rag.evidence import EvidenceRetriever
+from scripts.local_evidence import review
+
+candidate = RagAnalysisService(
+    EvidenceRetriever(canonical_retriever, review), generator, fallback_classifier,
+)
+```
+
+The reviewer sees the question and numbered passage text. It can remove hits
+but cannot supply documents or reorder them. Every selected passage needs a
+literal quote visible in the search preview. A valid empty list abstains.
+Treat reviewer failures as failed requests in evaluation, even when the answer
+service safely declines through the reranker-unavailable path. Never count them
+as correct abstentions. Capture retrieval time inside the wrapped retriever and
+end-to-end time outside the wrapper on the same request for prospective v4 runs.
+
+Quote presence does not establish entailment. The downstream answer can
+still introduce unsupported claims. Review those separately. This candidate
+is not part of the default bootstrap or the frozen TASK-050 evaluation.

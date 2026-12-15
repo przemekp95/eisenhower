@@ -1,5 +1,13 @@
 # Done
 
+## TASK-101: Verify passage support before knowledge generation
+**Priority:** P0 | **Tags:** ai, rag
+
+### Delivered
+
+- Added an opt-in evidence retriever and a loopback development reviewer. Bind quotes and codes to scoped hit snapshots. Fail closed on invalid review.
+- Exercised search and answer paths. The local selection probe had a false acceptance and an incorrect refusal. No production activation.
+
 ## TASK-100: Count chat input tokens across tokenizer formats
 **Priority:** P0 | **Tags:** ai, rag
 

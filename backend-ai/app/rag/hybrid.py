@@ -89,6 +89,25 @@ class InvalidCandidateSet(HybridRetrievalError):
   pass
 
 
+def validate_candidates(
+  query: RetrievalQuery,
+  candidates: Sequence[RetrievalHit],
+) -> None:
+  chunk_ids: set[str] = set()
+  for candidate in candidates:
+    if not isfinite(candidate.score):
+      raise InvalidCandidateSet("candidate score must be finite")
+    if candidate.chunk_id in chunk_ids:
+      raise InvalidCandidateSet("canonical candidate chunk ids must be unique")
+    chunk_ids.add(candidate.chunk_id)
+    if candidate.tenant_id != query.scope.tenant_id:
+      raise CandidateScopeViolation("candidate tenant is outside the authorized scope")
+    if candidate.project_id is not None and candidate.project_id not in query.scope.project_ids:
+      raise CandidateScopeViolation("candidate project is outside the authorized scope")
+    if query.project_id is not None and candidate.project_id != query.project_id:
+      raise CandidateScopeViolation("candidate does not match the requested project")
+
+
 class Reranker(Protocol):
   def score(
     self,
@@ -228,7 +247,7 @@ class HybridRetrievalCore:
     *,
     confidence_policy: RetrievalConfidencePolicy | None = None,
   ) -> list[RetrievalHit]:
-    self._validate_candidates(query, dense_candidates)
+    validate_candidates(query, dense_candidates)
     if lexical_candidates is None:
       lexical_candidates = dense_candidates
       lexical_scores = self._bm25_scores(
@@ -238,7 +257,7 @@ class HybridRetrievalCore:
         text_weight=self.text_weight,
       )
     else:
-      self._validate_candidates(query, lexical_candidates)
+      validate_candidates(query, lexical_candidates)
       lexical_scores = {item.chunk_id: item.score for item in lexical_candidates}
     self._validate_shared_candidates(dense_candidates, lexical_candidates)
     if not dense_candidates and not lexical_candidates:
@@ -386,25 +405,6 @@ class HybridRetrievalCore:
   @staticmethod
   def _rank_of(chunk_id: str, candidates: Sequence[RetrievalHit]) -> int:
     return next(index for index, item in enumerate(candidates) if item.chunk_id == chunk_id)
-
-  @staticmethod
-  def _validate_candidates(
-    query: RetrievalQuery,
-    candidates: Sequence[RetrievalHit],
-  ) -> None:
-    chunk_ids: set[str] = set()
-    for candidate in candidates:
-      if not isfinite(candidate.score):
-        raise InvalidCandidateSet("candidate score must be finite")
-      if candidate.chunk_id in chunk_ids:
-        raise InvalidCandidateSet("canonical candidate chunk ids must be unique")
-      chunk_ids.add(candidate.chunk_id)
-      if candidate.tenant_id != query.scope.tenant_id:
-        raise CandidateScopeViolation("candidate tenant is outside the authorized scope")
-      if candidate.project_id is not None and candidate.project_id not in query.scope.project_ids:
-        raise CandidateScopeViolation("candidate project is outside the authorized scope")
-      if query.project_id is not None and candidate.project_id != query.project_id:
-        raise CandidateScopeViolation("candidate does not match the requested project")
 
   @staticmethod
   def _validate_shared_candidates(

@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-15 — TASK-101 added opt-in passage review before knowledge generation. The 48-case development replay reached 46 correct selections or abstentions and failed qualification.
+
 2026-12-15 — TASK-100 corrected chat token counting for mapping outputs. A separate Qwen4 single-passage screen still missed the semantic gate (46/48, one false acceptance).
 
 2026-12-15 — TASK-099 preserved mobile drafts and OCR retry identity, reconciled changes during calendar creation and closed the literal-answer shortcut in the v5 development review. No deployment.
