@@ -6,6 +6,43 @@ from .config import Settings
 from .evaluation import assess_promotion, decision_threshold, panel_threshold
 
 
+def _decision_counts(metrics, size):
+  """Recover discrete decisions from the six-decimal selective report."""
+  accepted = metrics.get("accepted_count")
+  rejected = metrics.get("rejected_count")
+  accuracy = metrics.get("accepted_accuracy")
+  counts = (size, accepted, rejected, metrics.get("accepted_urgent_discards"))
+  if any(isinstance(n, bool) or not isinstance(n, int) for n in counts):
+    return None
+  if accepted <= 0 or rejected < 0 or accepted + rejected != size:
+    return None
+  if (any(type(metrics.get(key)) not in (int, float)
+          for key in ("coverage", "confirmation_rate", "accepted_accuracy"))
+      or metrics["coverage"] != round(accepted / size, 6)
+      or metrics["confirmation_rate"] != round(rejected / size, 6)
+      or not 0 <= accuracy <= 1):
+    return None
+  correct = round(accuracy * accepted)
+  return (accepted, correct) if round(correct / accepted, 6) == accuracy else None
+
+
+def _panel_counts_match(report):
+  """Titles and context share examples. Only the context feeds the overall score."""
+  candidate = report["candidate"]
+  slices = report["panel_slices"]
+  total = accepted = correct = 0
+  for lang in ("pl", "en"):
+    size = candidate["by_language"].get(lang, {}).get("sample_count")
+    context = _decision_counts(slices[f"context.{lang}"], size)
+    if context is None or _decision_counts(slices[f"title.{lang}"], size) is None:
+      return False
+    total += size
+    accepted += context[0]
+    correct += context[1]
+  return (total == candidate["sample_count"]
+          and _decision_counts(report["selective"], total) == (accepted, correct))
+
+
 def panel_slices_pass(settings, slices):
   """A short title may abstain more often. Accepted suggestions must stay reliable."""
   if not isinstance(slices, dict):
@@ -21,10 +58,12 @@ def panel_slices_pass(settings, slices):
           or not settings.local_model_minimum_selective_accuracy <= accuracy <= 1
           or metrics.get("accepted_urgent_discards") != 0):
         return False
+      coverage = metrics.get("coverage")
+      if type(coverage) not in (int, float) or not 0 < coverage <= 1:
+        return False
       if (metrics.get("threshold") != threshold
           or metrics.get("discard_threshold") != decision_threshold(3, threshold)
-          or not 0 < metrics.get("coverage", 0) <= 1
-          or (mode == "context" and metrics["coverage"] < settings.local_model_minimum_automatic_coverage)):
+          or (mode == "context" and coverage < settings.local_model_minimum_automatic_coverage)):
         return False
   return True
 
@@ -51,7 +90,9 @@ def classifier_gate(settings: Settings, report: dict[str, Any]) -> dict[str, Any
   )
   gate_reasons = gate["reasons"]
   gate_reasons.extend(governance_issues)
-  if "panel_slices" in report and not panel_slices_pass(settings, report["panel_slices"]):
+  if "panel_slices" in report and (
+      not panel_slices_pass(settings, report["panel_slices"]) or not _panel_counts_match(report)
+  ):
     gate_reasons.append({"code": "weak_machine_panel_slice"})
   approved_sha256 = settings.local_model_approved_evaluation_sha256
   if settings.local_model_evaluation_profile == "production":
@@ -105,7 +146,7 @@ def classifier_gate(settings: Settings, report: dict[str, Any]) -> dict[str, Any
   return gate
 
 
-def production_metrics_pass(settings: Settings, report: dict[str, Any], count: int) -> bool:
+def production_metrics_pass(settings: Settings, report: dict[str, Any], count: int, *, language_counts=None) -> bool:
   """A stored pass may have been issued under different operating thresholds."""
   try:
     candidate = report["candidate"]
@@ -119,6 +160,9 @@ def production_metrics_pass(settings: Settings, report: dict[str, Any], count: i
         or set(candidate["per_class"]) != {"0", "1", "2", "3"}
         or not {"pl", "en"}.issubset(candidate["by_language"])):
       return False
+    if "panel_slices" in report and language_counts is not None:
+      if {lang: data["sample_count"] for lang, data in candidate["by_language"].items()} != language_counts:
+        return False
     if (selective["threshold"] != settings.local_model_confidence_threshold
         or selective["discard_threshold"] != decision_threshold(3, settings.local_model_confidence_threshold)
         or leakage["threshold"] != settings.local_model_semantic_leakage_threshold):

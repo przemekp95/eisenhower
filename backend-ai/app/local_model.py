@@ -594,7 +594,10 @@ class LocalMiniLMClassifier:
         and "panel_slices" not in report):
       raise ModelNotReadyError(message)
     if (evaluation_governance_issues(dataset, profile="production")
-        or not production_metrics_pass(self.settings, report, len(dataset["examples"]))):
+        or not production_metrics_pass(
+          self.settings, report, len(dataset["examples"]),
+          language_counts=Counter(item["language"] for item in dataset["examples"]),
+        )):
       raise ModelNotReadyError(message)
 
   def _load_index(self) -> dict[str, Any]:

@@ -1,5 +1,13 @@
 # Done
 
+## TASK-091: Reconcile classifier panel counts before admission
+**Priority:** P0 | **Tags:** ai, reliability
+
+### Delivered
+
+- Reconcile panel decisions and six-decimal rates for each language and input mode. Check combined context results against overall selective decisions and language sizes against frozen examples on admission.
+- Reproduced acceptance of four inconsistent copies of the 296-example report. The original still passes, the four copies fail, and 59 focused tests passed.
+
 ## TASK-090: Measure the project-scoped context actually used for RAG analysis
 **Priority:** P0 | **Tags:** ai, retrieval
 

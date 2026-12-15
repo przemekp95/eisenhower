@@ -247,3 +247,55 @@ def test_panel_stores_replayable_repeat_counts_and_single_pass_baseline():
   assert "disagreement_ids" not in audit["first_pass_agreement"][0]
   audit["changed"] = 99
   assert evaluation.evaluation_governance_issues(data, profile="production")
+
+
+def panel_report():
+  settings = load_settings({"APP_ENV": "test", "LOCAL_MODEL_EVALUATION_PROFILE": "production",
+                            "LOCAL_MODEL_APPROVED_EVALUATION_SHA256": "a" * 64})
+  threshold = settings.local_model_confidence_threshold
+
+  def decisions(size, accepted, correct, cutoff):
+    return dict(accepted_count=accepted, rejected_count=size - accepted, accepted_urgent_discards=0,
+                accepted_accuracy=round(correct / accepted, 6), threshold=cutoff, discard_threshold=.98,
+                coverage=round(accepted / size, 6), confirmation_rate=round((size - accepted) / size, 6))
+
+  report = dict(candidate=dict(sample_count=296, macro_f1=.95, calibration=dict(ece=.03, nll=.2, brier=.1),
+                               per_class={str(i): dict(f1=.95) for i in range(4)},
+                               by_language={lang: dict(sample_count=148, macro_f1=.95) for lang in ("pl", "en")}),
+                centroid_baseline=dict(macro_f1=.8), incumbent=None, evaluation_sha256="a" * 64,
+                governance_issues=[], semantic_leakage=dict(pairs_above_threshold=0,
+                  threshold=settings.local_model_semantic_leakage_threshold),
+                selective=decisions(296, 272, 263, threshold),
+                panel_slices={"title.pl": decisions(148, 22, 22, .98), "title.en": decisions(148, 34, 34, .98),
+                              "context.pl": decisions(148, 138, 137, threshold),
+                              "context.en": decisions(148, 134, 126, threshold)})
+  return settings, report
+
+
+@pytest.mark.parametrize("section,change", [
+  ("context.pl", dict(accepted_count=0, rejected_count=148)),
+  ("context.pl", dict(coverage=True)),
+  ("context.pl", dict(accepted_accuracy=1.0)),
+  ("context.pl", dict(accepted_count=1, rejected_count=0, accepted_accuracy=1., coverage=1., confirmation_rate=0.)),
+  ("title.en", dict(accepted_accuracy=.999999)),
+  ("title.en", dict(confirmation_rate=0)),
+  ("title.en", dict(accepted_count=34.0)),
+  ("title.en", dict(accepted_urgent_discards=False)),
+  ("selective", dict(accepted_count=271, rejected_count=25)),
+  ("selective", dict(accepted_accuracy=1.0)),
+])
+def test_machine_panel_must_account_for_every_decision(section, change):
+  from app.classifier_gate import classifier_gate, production_metrics_pass
+  settings, report = panel_report()
+  assert production_metrics_pass(settings, report, 296)
+  target = report["selective"] if section == "selective" else report["panel_slices"][section]
+  target.update(change)
+  assert not classifier_gate(settings, report)["passed"]
+  assert not production_metrics_pass(settings, report, 296)
+
+
+def test_machine_panel_language_counts_match_frozen_examples():
+  from app.classifier_gate import production_metrics_pass
+  settings, report = panel_report()
+  assert not production_metrics_pass(settings, report, 296, language_counts={"pl": 147, "en": 149})
+  assert production_metrics_pass(settings, report, 296, language_counts={"pl": 148, "en": 148})

@@ -3,7 +3,7 @@
   "taskplannerVersion": "2.1.1",
   "readmeAttribution": true,
   "idPrefix": "TASK",
-  "nextId": 91,
+  "nextId": 92,
   "states": {
     "Backlog": "BACKLOG.md",
     "Next": "NEXT.md",
