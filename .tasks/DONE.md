@@ -1,5 +1,12 @@
 # Done
 
+## TASK-085: Handle direct record requests with ID markers and polite phrasing
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Recognize polite PL/EN navigation requests and explicit ID markers in confidence-gated retrieval. Test qualifiers, factual requests and repeated identifiers.
+
 ## TASK-084: Verify paired retrieval latency evidence
 **Priority:** P0 | **Tags:** ai, retrieval
 

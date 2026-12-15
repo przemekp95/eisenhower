@@ -443,7 +443,17 @@ def lookup_retriever(*, titles=("Record EN-123",), reranker=None, confidence=Tru
   )
 
 
-@pytest.mark.parametrize("text", ["en-123", "Find document EN-123.", "Pokaż mi kartę EN-123"])
+@pytest.mark.parametrize("text", [
+  "en-123", "EN-123 for me.", "Find document EN-123.", "Pokaż mi kartę EN-123",
+  "Fetch record EN-123.", "Please look up EN-123.", "Open the file for EN-123.",
+  "Show me the document with ID EN-123.", "Wyświetl dokument EN-123, proszę.",
+  "Szukam karty o numerze EN-123.", "Proszę, otwórz wpis o kodzie EN-123.",
+  "LOOK UP   the entry with id EN-123, please!",
+  "Could you open the EN-123 document?", "Can I see the record marked EN-123?",
+  "Please fetch ticket EN-123.", "Get me the file numbered EN-123.",
+  "Otwórz proszę rekord EN-123.", "Czy możesz znaleźć zgłoszenie EN-123?",
+  "Chcę zobaczyć raport EN-123.", "Odszukaj dla mnie sprawę EN-123.",
+])
 def test_direct_lookup_preserves_unique_lexical_title_outside_dense_results(text):
   results = lookup_retriever().retrieve(query(text, limit=2))
   assert [h.chunk_id for h in results] == ["record-0", "near-0"]
@@ -459,6 +469,13 @@ def test_direct_lookup_reaches_bounded_reranker_before_final_limit():
 @pytest.mark.parametrize("text", [
   "Find the deadline for EN-123", "Pokaż kartę EN-123 i jej koszt",
   "EN-123 EN-456", "EN-123 EN-123", "How do I open EN-123?",
+  "Please look up the fee for EN-123.", "Open the file for EN-123 and EN-456.",
+  "Show me the document with ID EN-123 from March, please.",
+  "Szukam daty karty o numerze EN-123.", "Wyświetl dokument EN-123, proszę o kwotę.",
+  "Please fetch EN-123, please check its status.", "Please find EN-123 with ID EN-123.",
+  "Can I see the balance on EN-123?", "Could you open the EN-123 document if signed?",
+  "Czy możesz znaleźć termin zgłoszenia EN-123?", "Chcę zobaczyć raport EN-123 z marca.",
+  "Get me the access key for EN-123.", "Otwórz proszę rekord EN-123 tylko jeśli aktywny.",
 ])
 def test_direct_lookup_does_not_promote_a_title_for_fact_or_comparison(text):
   assert lookup_retriever().retrieve(query(text, limit=1)) == []

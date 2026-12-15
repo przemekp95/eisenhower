@@ -41,13 +41,25 @@ _SENSITIVE_VALUE_REQUEST = re.compile(
 
 # Only navigation commands may promote a title. A fact or qualifier
 # anywhere around the code must stay on the ordinary ranking path.
-_DIRECT_LOOKUP = re.compile(
-  r"(?:(?:find|open|show|locate|display|retrieve|pull up|bring up|let me see|i need)"
-  r"(?: me)?(?: the)?(?: (?:document|record|file|entry|item))?(?: (?:marked|under))?"
-  r"|(?:znajdź|odszukaj|otwórz|pokaż|wyświetl|przywołaj|poproszę o)"
-  r"(?: mi)?(?: zawartość)?(?: (?:dokument|kartę|wpis|wpisu|zapis|pozycję))?)?"
-  r" ?#(?: for me)?[.!?]?"
+_EN_RECORD = r"(?:document|record|file|entry|item|ticket|case|request|report|invoice|order|contract|policy)"
+_EN_LOOKUP = (
+  r"(?:please,? )?(?:(?:can|could|would) you (?:please )?)?"
+  r"(?:find|open|show|locate|display|retrieve|fetch|get|look up|pull up|bring up|"
+  r"take me to|let me see|can i see|i need|i'd like a copy of)"
+  r"(?: me)?(?: the)? "
+  rf"(?:# {_EN_RECORD}|(?:{_EN_RECORD} )?(?:(?:marked|numbered|under|for|with id) )?#)"
+  r"(?: for me)?(?:,? please)?"
 )
+_PL_LOOKUP = (
+  r"(?:proszę,? )?(?:"
+  r"(?:(?:znajdź|odszukaj|otwórz|pokaż|wyświetl|przywołaj|znajdziesz|poproszę o|chcę zobaczyć)"
+  r"|(?:czy )?możesz (?:znaleźć|odszukać|otworzyć|pokazać|wyświetlić))"
+  r"(?: proszę)?(?: mi| dla mnie)?(?: zawartość)?"
+  r"(?: (?:dokument|kartę|wpis|wpisu|zapis|pozycję|rekord|zgłoszenie|sprawę|raport|fakturę|zamówienie|umowę))?"
+  r"|(?:szukam|potrzebuję) (?:dokumentu|karty|wpisu|zapisu|pozycji|rekordu|zgłoszenia|raportu|instrukcji)"
+  r")(?: o (?:numerze|kodzie))? #(?:,? proszę)?"
+)
+_DIRECT_LOOKUP = re.compile(rf"(?:#(?: for me)?|{_EN_LOOKUP}|{_PL_LOOKUP})[.!?]?")
 
 
 def _prioritize_lookup(text: str, code: str, ranked: list[RetrievalHit]) -> None:

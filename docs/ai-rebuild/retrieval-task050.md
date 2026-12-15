@@ -48,7 +48,7 @@ records zero input tokens and cannot reset provider failures. Search can
 still retrieve several sources for a comparison that this answer contract
 cannot express. Matching codes does not prove that the requested facts exist.
 
-## TASK-081 — direct document lookups
+## TASK-081 and TASK-085 — direct document lookups
 
 A lexical hit can rank below the returned window even when its title contains
 the exact requested code. After source validation and confidence checks, move
@@ -58,6 +58,10 @@ matching document among the bounded candidates. This does not imply global
 uniqueness. Keep supporting hits, the configured reranker and final identifier
 checks. If reranking drops the code, abstain as before.
 
+The entire normalized request must match a navigation phrase. Recognized
+forms include polite prefixes and suffixes, document types, and explicit
+ID markers such as "with ID" or "o numerze". They express lookup intent
+only. A document type in the request does not verify the type of the hit.
 Other requests, including questions about a fact in the record and comparisons,
 keep normal fusion. A title alone does not establish that the answer is present.
 This change does not qualify or promote a model.

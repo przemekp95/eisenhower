@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-15 — TASK-085 expanded bounded direct lookups without changing the configured retrieval strategy.
+
 2026-12-15 — TASK-084 added paired retrieval checks and rejected incomplete latency evidence. No promotion or serving change.
 
 2026-12-15 — TASK-083 reproduced the private hybrid training snapshot through the offline builder. No serving changes or release approval.
