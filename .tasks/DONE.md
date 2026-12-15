@@ -1,5 +1,13 @@
 # Done
 
+## TASK-078: Separate retrieval replay from fresh qualification
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Separated v2 historical replay from digest-bound replacement of 24 invariant questions. Added regression checks for input reuse and changed thresholds.
+- Compared indexed questions on a synthetic development packet. Quality still fails. Kept validation sealed and runtime unchanged.
+
 ## TASK-077: Benchmark bounded local reranking for retrieval
 **Priority:** P0 | **Tags:** ai, evaluation
 

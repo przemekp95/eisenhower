@@ -14,6 +14,30 @@ failure is quality: eight Polish semantic paraphrases and one English paraphrase
 unstructured English no-answer questions still received unrelated evidence. Tuning further on the observed
 qualification packet would invalidate it, so the attempt stops here.
 
+## TASK-078 — replay and fresh evidence
+
+Changing the seed left 24 of 104 questions unchanged across development and
+v2 qualification (16 paraphrases and 8 unstructured negatives). The other 80
+use templates with seeded identifiers. Treat the results below as historical
+diagnostics. For a historical run, pass `--replay` to
+`scripts/run_task050_qualification.py` with the original v2 policy and seed.
+The resulting scope is `historical_replay_only`.
+
+For a new attempt, freeze the candidate commit and a private copy of
+`evaluation/retrieval-task050-v1/policy-v2.json` before scoring. Change only
+`schema_version` to `task050-policy-v3`, replace `qualification_seed_sha256`
+with the SHA-256 of a new private seed, and add `questions_sha256` for the
+exact bytes of a private UTF-8 JSON array. Supply that file via
+`--questions FILE` alongside `--policy POLICY --seed-file SEED --output RESULT`.
+Each object contains only `case_id` and `task`, once for each of the 24 cases.
+Preserve language, intended facts and answerability. Check against earlier
+private packets and verify labels separately before freezing. The runner
+checks commitments, reserved seeds, fixed gates, identifiers and normalized
+duplicates against the generated base and within the replacements. It cannot
+establish semantic novelty, attest the freeze date or detect reuse across
+unavailable private runs. Keep TASK-049 validation sealed. A synthetic
+qualification does not authorize promotion.
+
 ## Test-first slices and measured outcome
 
 The first red test required an explicit structured identifier in returned canonical title/text rather than
@@ -36,7 +60,7 @@ recall `0.85`, no-answer `1.0` and p95 `125 ms` gates. Validation was not opened
 | Historical selected p95 | 252.996 ms | unchanged | older TASK-048 frozen packet |
 | TASK-049 best no-reranker | 0.8594 Recall / 0.8516 MRR / 0.6042 no-answer / 109.67 ms | superseded as experiment only | physical calibration |
 | TASK-050 dev v1 | not available | 0.9688 / 0.9297 / 0.9519 / 120.84 ms | tuning split only |
-| TASK-050 qualification v2 | not available | 0.8594 / 0.8594 / 0.8942 / 134.77 ms | independent single-use packet; failed |
+| TASK-050 qualification v2 | not available | 0.8594 / 0.8594 / 0.8942 / 134.77 ms | historical packet with repeated questions, failed |
 | Security/isolation rates | all zero | all zero | ACL and canonical revalidation preserved |
 | Knowledge image | 10,613,987,777 B / 13 layers | unchanged | exact selected dependency image |
 | Image SBOM / fixed findings | 772 / 0 | 772 / 0 | fresh CycloneDX and fixed-vulnerability scan |

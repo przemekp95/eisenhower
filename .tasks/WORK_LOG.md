@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-15 — TASK-078 separated replay from fresh retrieval inputs. Indexed questions improved recall but failed the development screen.
+
 2026-12-14 — TASK-077 measured local reranking and strengthened development report verification. CPU latency alone did not qualify either reranker.
 
 2026-12-14 — TASK-076 tightened title confirmation and offline evidence checks. No change to release authorization.

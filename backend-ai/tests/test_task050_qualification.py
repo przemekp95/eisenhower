@@ -1,0 +1,129 @@
+import json
+import sys
+from hashlib import sha256
+from pathlib import Path
+
+import pytest
+
+from app.rag.task049_evaluation import generate_task050_development_dataset
+from scripts import run_task050_qualification as cli
+
+
+def test_reseeding_alone_cannot_claim_independent_qualification(monkeypatch, tmp_path):
+  first, second = [generate_task050_development_dataset(bytes([i]) * 32) for i in (1, 2)]
+  assert len({c.task for c in first.cases} & {c.task for c in second.cases}) == 24
+  policy = Path(__file__).parents[1] / "evaluation/retrieval-task050-v1/policy-v2.json"
+  monkeypatch.setattr(sys, "argv", ["qualify", "--policy", str(policy),
+                                    "--seed-file", "seed", "--output", str(tmp_path / "report")])
+  runs = []
+  monkeypatch.setattr(cli, "run_calibration", lambda **kwargs: runs.append(kwargs))
+  with pytest.raises(SystemExit):
+    cli.main()
+  assert not runs
+  monkeypatch.setattr(sys, "argv", [*sys.argv, "--replay"])
+  assert cli.main() == 0
+  assert runs[0]["evidence_scope"] == "historical_replay_only"
+  assert runs[0]["dataset_factory"](bytes([2]) * 32) == second
+
+
+def packet(tmp_path):
+  seed = bytes([3]) * 32
+  dataset = generate_task050_development_dataset(seed)
+  rows = [
+    {"case_id": c.case_id, "task": f"New question {i}?"}
+    for i, c in enumerate(dataset.cases)
+    if {"category:paraphrase", "category:no-answer-unstructured"}.intersection(c.tags)
+  ]
+  path = tmp_path / "questions.json"
+  path.write_text(json.dumps(rows))
+  policy = json.loads((Path(__file__).parents[1] / "evaluation/retrieval-task050-v1/policy-v2.json").read_bytes())
+  policy.update(schema_version="task050-policy-v3",
+                qualification_seed_sha256=sha256(seed).hexdigest(),
+                questions_sha256=sha256(path.read_bytes()).hexdigest())
+  return seed, dataset, path, policy
+
+
+def test_new_questions_preserve_labels_and_remove_all_reused_queries(tmp_path):
+  seed, original, path, policy = packet(tmp_path)
+  result = cli.qualification_dataset(seed, policy, path)
+  assert len(result.cases) == 104
+  assert original.documents == result.documents
+  for old, new in zip(original.cases, result.cases, strict=True):
+    assert old == new.model_copy(update={"task": old.task, "dataset_version": old.dataset_version})
+  previous = generate_task050_development_dataset(bytes([4]) * 32)
+  assert not {c.task for c in previous.cases} & {c.task for c in result.cases}
+  assert {c.dataset_version for c in result.cases} == {"task050-qualification-v3"}
+
+
+@pytest.mark.parametrize("problem", ["tamper", "repeat", "prior", "missing", "extra", "identifier", "blank"])
+def test_question_packet_rejects_invalid_evidence(tmp_path, problem):
+  seed, original, path, policy = packet(tmp_path)
+  rows = json.loads(path.read_bytes())
+  if problem == "missing":
+    rows.pop()
+  elif problem == "extra":
+    rows.append(rows[1])
+  elif problem == "prior":
+    rows[0]["task"] = next(c.task for c in original.cases if "category:paraphrase" in c.tags).upper()
+  else:
+    rows[0]["task"] = {"repeat": "  " + rows[1]["task"].upper().replace(" ", "  ") + " ", "identifier": "Find PL-12345678",
+                       "blank": "  ", "tamper": "Changed"}[problem]
+  path.write_text(json.dumps(rows))
+  if problem != "tamper":
+    policy["questions_sha256"] = sha256(path.read_bytes()).hexdigest()
+  with pytest.raises(ValueError):
+    cli.qualification_dataset(seed, policy, path)
+
+
+@pytest.mark.parametrize("problem", ["validation", "reuse", "threshold", "promotion"])
+def test_fresh_qualification_keeps_policy_and_seeds_separate(tmp_path, problem):
+  seed, _, path, policy = packet(tmp_path)
+  if problem == "validation":
+    policy["qualification_seed_sha256"] = policy["task049_validation_seed_sha256"]
+  elif problem == "reuse":
+    policy["qualification_seed_sha256"] = json.loads(
+      (Path(__file__).parents[1] / "evaluation/retrieval-task050-v1/policy-v2.json").read_bytes()
+    )["qualification_seed_sha256"]
+  elif problem == "threshold":
+    policy["global"]["no_answer_accuracy_min"] = 0.9
+  else:
+    policy["promotion"]["allowed_from_qualification_result"] = True
+  with pytest.raises(ValueError):
+    cli.qualification_dataset(seed, policy, path)
+
+
+def test_policy_is_checked_before_opening_seed(tmp_path):
+  from scripts.run_task049_calibration import run_calibration
+
+  path = tmp_path / "policy.json"
+  path.write_text("{}")
+  with pytest.raises(ValueError, match="policy digest"):
+    run_calibration(repository_root=tmp_path, seed_path=tmp_path / "absent", policy_path=path,
+                    output_path=tmp_path / "out", mongo_uri="", qdrant_url="", model_name="",
+                    model_revision="", device="cpu", expected_policy_sha256="0" * 64)
+
+
+def test_cli_binds_the_fresh_questions_and_policy_before_calibration(monkeypatch, tmp_path):
+  seed, _, questions, policy = packet(tmp_path)
+  path = tmp_path / "policy.json"
+  path.write_text(json.dumps(policy))
+  monkeypatch.setattr(sys, "argv", ["qualify", "--policy", str(path), "--questions", str(questions),
+                                    "--seed-file", "seed", "--output", str(tmp_path / "result")])
+  runs = []
+  monkeypatch.setattr(cli, "run_calibration", lambda **kwargs: runs.append(kwargs))
+  assert cli.main() == 0
+  args, = runs
+  assert args["expected_policy_sha256"] == sha256(path.read_bytes()).hexdigest()
+  assert args["schema_version"] == "task050-qualification-v3"
+  assert args["evidence_scope"] == "synthetic_local_physical_qualification"
+  assert args["dataset_factory"](seed) == cli.qualification_dataset(seed, policy, questions)
+  questions.write_text("[]")
+  with pytest.raises(ValueError, match="Uncommitted"):
+    args["dataset_factory"](seed)
+
+
+def test_policy_does_not_accept_boolean_as_numeric_threshold(tmp_path):
+  seed, _, questions, policy = packet(tmp_path)
+  policy["global"]["no_answer_accuracy_min"] = True
+  with pytest.raises(ValueError):
+    cli.qualification_dataset(seed, policy, questions)
