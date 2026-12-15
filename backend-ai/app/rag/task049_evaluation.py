@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from copy import deepcopy
 from hashlib import sha256
 import json
-from math import ceil
+from math import ceil, isfinite
 from pathlib import Path
 import random
 import unicodedata
@@ -564,14 +564,12 @@ def aggregate_repeated_reports(reports: list[dict], *, repetitions: int = 5) -> 
   baseline = _without_latency(reports[0])
   if any(_without_latency(report) != baseline for report in reports[1:]):
     raise ValueError("TASK-049 validation quality drifted between repetitions")
-  latencies = [
-    float(case["latency_ms"])
-    for report in reports
-    for case in report["cases"]
-    if "latency_ms" in case
-  ]
-  if not latencies:
-    latencies = [float(report["metrics"]["latency_ms"]["p95"]) for report in reports]
+  latencies = [case.get("latency_ms") for report in reports for case in report["cases"]]
+  if not latencies or any(
+    isinstance(ms, bool) or not isinstance(ms, (int, float)) or not isfinite(ms) or ms < 0
+    for ms in latencies
+  ):
+    raise ValueError("TASK-049 requires a finite nonnegative latency for every case")
   ordered = sorted(latencies)
   metrics = deepcopy(reports[0]["metrics"])
   metrics["latency_ms"] = {

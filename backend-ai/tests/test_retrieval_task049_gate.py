@@ -169,3 +169,21 @@ def test_next_retrieval_gate_preserves_safety_and_rejects_bad_ranking():
   trial["metrics"]["forbidden_hit_rate"] = 0
   trial["metrics"]["recall_at_k"] = .89
   assert not all(review_retrieval(trial, hard).values())
+
+
+@pytest.mark.parametrize("value", [None, -1, True, "2", float("inf"), float("nan")])
+def test_pool_requires_a_real_latency_for_each_result(value):
+  row = dict(case_id="q", latency_ms=20)
+  reports = [dict(report(), dataset_version="dev", cases=[row.copy()]) for _ in range(5)]
+  if value is None:
+    del reports[2]["cases"][0]["latency_ms"]
+  else:
+    reports[2]["cases"][0]["latency_ms"] = value
+  with pytest.raises(ValueError, match="latency"):
+    aggregate_repeated_reports(reports)
+
+
+def test_pool_never_substitutes_run_percentiles_for_raw_samples():
+  reports = [dict(report(), dataset_version="dev", cases=[{"case_id": "q"}])] * 5
+  with pytest.raises(ValueError, match="latency"):
+    aggregate_repeated_reports(reports)

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from app.rag.evaluation import EvaluationCaseResult, evaluate_results
 from app.rag.golden import parse_golden_dataset
-from app.rag.task049_evaluation import review_retrieval
+from app.rag.task049_evaluation import aggregate_repeated_reports, review_retrieval, validation_gate
 
 
 def verify_report(questions, report):
@@ -39,10 +39,56 @@ def verify_report(questions, report):
     raise ValueError("Incomplete cases or inconsistent metrics")
 
 
+def _development_checks(questions, report):
+  adjacent = {q.case_id for q in questions
+              if {"category:adjacent", "category:fresh-adjacent"}.intersection(q.tags)}
+  return review_retrieval(report, adjacent)
+
+
+def _series(data, questions, name):
+  keys = [f"{name}-{i}" for i in range(5)]
+  found = {key for key in data["reports"]
+           if key.rpartition("-")[0] == name and key.rpartition("-")[2].isdigit()}
+  if found != set(keys):
+    raise ValueError("Expected exactly five numbered runs")
+  configs = [data["configurations"][key] for key in keys]
+  if not isinstance(configs[0], dict) or not configs[0] or any(c != configs[0] for c in configs):
+    raise ValueError("Inconsistent retrieval configuration")
+  runs = [data["reports"][key] for key in keys]
+  for run in runs:
+    verify_report(questions, run)
+  return aggregate_repeated_reports(runs)
+
+
+def compare_series(data, questions, candidate, incumbent):
+  """Apply validation thresholds to development data without opening validation."""
+  if candidate == incumbent:
+    raise ValueError("Expected distinct retrieval series")
+  trial = _series(data, questions, candidate)
+  reference = _series(data, questions, incumbent)
+  p95 = trial["metrics"]["latency_ms"]["p95"]
+  baseline = reference["metrics"]["latency_ms"]["p95"]
+  if min(p95, baseline) <= 0:
+    raise ValueError("Expected positive measured p95 values")
+  policy = Path(__file__).resolve().parents[1] / "evaluation/retrieval-task049-v1/policy.json"
+  gate = validation_gate(trial, reference, json.loads(policy.read_bytes()))
+  pooled = {"cases": trial["repetitions"][0]["cases"], "metrics": trial["metrics"]}
+  screen = _development_checks(questions, pooled)
+  gate["checks"].update({f"development.{key}": passed for key, passed in screen.items()})
+  return {
+    "scope": "development_only",
+    "checks": gate["checks"],
+    "candidate_p95_ms": p95,
+    "incumbent_p95_ms": baseline,
+    "p95_ratio": p95 / baseline,
+  }
+
+
 def main():
   parser = argparse.ArgumentParser(description=__doc__)
   parser.add_argument("directory", type=Path)
   parser.add_argument("candidate")
+  parser.add_argument("--incumbent", help="Compare two development series with suffixes -0 through -4")
   args = parser.parse_args()
   data = json.loads((args.directory / "report.json").read_text())
   cases = (args.directory / "cases.jsonl").read_bytes()
@@ -50,13 +96,15 @@ def main():
     parser.error("Case digest mismatch.")
   try:
     questions = parse_golden_dataset(cases.decode())
+    if args.incumbent is not None:
+      comparison = compare_series(data, questions, args.candidate, args.incumbent)
+      print(json.dumps(comparison, indent=2))
+      return 0 if all(comparison["checks"].values()) else 1
     report = data["reports"][args.candidate]
     verify_report(questions, report)
   except (KeyError, TypeError, ValueError) as error:
     parser.error(f"Invalid development report: {error}")
-  adjacent = {q.case_id for q in questions
-              if {"category:adjacent", "category:fresh-adjacent"}.intersection(q.tags)}
-  checks = review_retrieval(report, adjacent)
+  checks = _development_checks(questions, report)
   print(json.dumps(checks, indent=2))
   return 0 if all(checks.values()) else 1
 

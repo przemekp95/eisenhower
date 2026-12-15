@@ -14,6 +14,24 @@ failure is quality: eight Polish semantic paraphrases and one English paraphrase
 unstructured English no-answer questions still received unrelated evidence. Tuning further on the observed
 qualification packet would invalidate it, so the attempt stops here.
 
+## TASK-084 — paired development measurements
+
+From backend-ai run
+`venv/bin/python -m scripts.review_retrieval DIRECTORY CHALLENGER --incumbent REFERENCE`.
+Use the same development cases.jsonl and report.json as in TASK-077. Each
+name identifies five runs suffixed -0 through -4 in reports and configurations.
+Alternate the order on a warm, isolated host. Keep each configuration fixed.
+Record the actual provider, revision, precision and hardware with the experiment.
+
+The command verifies all ten rankings and their metrics against the same case
+digest. It requires stable results per series and pools every raw case latency
+before computing each p95. It checks the bilingual development screen together
+with the absolute, non-inferiority and relative limits in the TASK-049 policy.
+Exit 1 reports failed checks. Exit 2 reports invalid evidence. A successful
+comparison is development evidence only. The command cannot establish that
+a named reference is the serving model, verify hardware or certify warm-up.
+Keep independent qualification and sealed validation separate.
+
 ## TASK-082 — knowledge answers with one citation
 
 The PL and EN knowledge-answer 1.0.0 prompts require one passage to support

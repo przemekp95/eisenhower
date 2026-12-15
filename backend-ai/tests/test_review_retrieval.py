@@ -58,18 +58,78 @@ def test_inconsistent_rankings_are_invalid_input(tmp_path, monkeypatch, change):
   assert exc.value.code == 2
 
 
-def test_complete_ranking_and_correct_refusals_pass(tmp_path, monkeypatch, capsys):
+def fill_hits(report):
   from app.rag.evaluation import EvaluationCaseResult, evaluate_results
 
-  def fill_hits(report):
-    for row in report["cases"]:
-      if not row["expected_no_answer"]:
-        row.update(retrieved_document_ids=["doc"], retrieved_chunk_ids=["chunk"],
-                   retrieved_content_versions=["v1"], actual_no_answer=False, result_mode="rag")
-    report["metrics"] = evaluate_results(
-      [EvaluationCaseResult.model_validate(row) for row in report["cases"]], k=5,
-    )
+  for row in report["cases"]:
+    if not row["expected_no_answer"]:
+      row.update(retrieved_document_ids=["doc"], retrieved_chunk_ids=["chunk"],
+                 retrieved_content_versions=["v1"], actual_no_answer=False, result_mode="rag")
+  report["metrics"] = evaluate_results(
+    [EvaluationCaseResult.model_validate(row) for row in report["cases"]], k=5,
+  )
 
+
+def test_complete_ranking_and_correct_refusals_pass(tmp_path, monkeypatch, capsys):
   trial(tmp_path, monkeypatch, fill_hits)
   assert cli.main() == 0
   assert all(json.loads(capsys.readouterr().out).values())
+
+
+def paired_trial(tmp_path, monkeypatch, latency):
+  trial(tmp_path, monkeypatch, lambda _: None)
+  path = tmp_path / "report.json"
+  data = json.loads(path.read_text())
+  original = data.pop("reports")["cpu"]
+  data.update(configurations={}, reports={})
+  for name, duration in (("fast", latency), ("reference", 200)):
+    for i in range(5):
+      key = f"{name}-{i}"
+      run = json.loads(json.dumps(original))
+      for row in run["cases"]:
+        row["latency_ms"] = duration
+      fill_hits(run)
+      data["reports"][key] = run
+      data["configurations"][key] = {"strategy": name}
+  path.write_text(json.dumps(data))
+  monkeypatch.setattr(sys, "argv", ["review", str(tmp_path), "fast", "--incumbent", "reference"])
+  return path
+
+
+@pytest.mark.parametrize(("latency", "code"), [(120, 0), (121, 1)])
+def test_paired_screen_enforces_relative_budget_even_below_125(tmp_path, monkeypatch, capsys, latency, code):
+  paired_trial(tmp_path, monkeypatch, latency)
+  assert cli.main() == code
+  result = json.loads(capsys.readouterr().out)
+  assert result["checks"]["latency.warm_p95_ms_max"]
+  assert result["checks"]["latency.incumbent_ratio_max"] == (code == 0)
+  assert result["p95_ratio"] == latency / 200
+
+
+@pytest.mark.parametrize("change", [
+  lambda data: data["reports"].pop("reference-4"),
+  lambda data: data["reports"].update({"fast-5": data["reports"]["fast-0"]}),
+  lambda data: data["configurations"]["fast-2"].update(strategy="other"),
+  lambda data: data["reports"]["reference-1"]["cases"][0].update(language="en"),
+  lambda data: data["reports"]["fast-3"]["metrics"]["latency_ms"].update(p95=1),
+])
+def test_paired_screen_rejects_mixed_or_invalid_runs(tmp_path, monkeypatch, change, capsys):
+  path = paired_trial(tmp_path, monkeypatch, 100)
+  data = json.loads(path.read_text())
+  change(data)
+  path.write_text(json.dumps(data))
+  with pytest.raises(SystemExit) as exc:
+    cli.main()
+  assert exc.value.code == 2
+  assert "Invalid development report" in capsys.readouterr().err
+
+
+def test_paired_screen_keeps_required_adjacent_examples(tmp_path, monkeypatch, capsys):
+  path = paired_trial(tmp_path, monkeypatch, 100)
+  cases = tmp_path / "cases.jsonl"
+  cases.write_bytes(cases.read_bytes().replace(b"fresh-adjacent", b"unrelated"))
+  data = json.loads(path.read_text())
+  data["dataset_cases_sha256"] = sha256(cases.read_bytes()).hexdigest()
+  path.write_text(json.dumps(data))
+  assert cli.main() == 1
+  assert not json.loads(capsys.readouterr().out)["checks"]["development.pl.sample"]

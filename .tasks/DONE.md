@@ -1,5 +1,12 @@
 # Done
 
+## TASK-084: Verify paired retrieval latency evidence
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Verify five complete series entries per retriever against the same development cases. Check pooled latency, non-inferiority and bilingual refusals without opening validation.
+
 ## TASK-083: Rebuild a hybrid candidate from an exact training snapshot
 **Priority:** P0 | **Tags:** ai, reliability
 
