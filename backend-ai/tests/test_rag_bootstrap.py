@@ -156,6 +156,7 @@ def test_rag_bootstrap_supports_retrieval_without_generator_configuration(tmp_pa
   )
 
   assert service.generation_enabled is False
+  assert service.retriever.require_identifiers is True
   assert isinstance(service.retriever, CanonicalRetriever)
 
 
@@ -284,6 +285,7 @@ def test_rag_bootstrap_defaults_to_the_selected_hybrid_reranker(tmp_path):
 
   assert isinstance(service.retriever, HybridRetriever)
   assert service.retriever.candidate_multiplier == 4
+  assert service.retriever.dense_retriever.require_identifiers is False
   assert service.retriever.core.rrf_k == 20
   assert service.retriever.core.dense_rrf_weight == 1.0
   assert service.retriever.core.lexical_rrf_weight == 2.0

@@ -3,9 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from hashlib import sha256
-from typing import Protocol
+from typing import Iterable, Protocol
 
 from .errors import ProjectionUnavailable
+from .identifiers import identifiers, supports_identifiers
 from .models import RetrievalHit, RetrievalQuery, SourceDocument
 from .ports import ChunkingEngine, EmbeddingProvider, IngestionPort, Retriever
 
@@ -29,6 +30,9 @@ class CanonicalDocumentStore(Protocol):
   def pending_documents(self, tenant_id: str, project_id: str | None = None) -> list[SourceDocument]: ...
   def project_documents(self, tenant_id: str, project_id: str | None = None) -> list[SourceDocument]: ...
   def get(self, tenant_id: str, document_id: str) -> SourceDocument | None: ...
+  def retrieval_states(
+    self, tenant_id: str, project_id: str | None, document_ids: set[str] | None = None,
+  ) -> Iterable[CanonicalDocumentState]: ...
   def retrieval_state(self, tenant_id: str, document_id: str) -> CanonicalDocumentState | None: ...
 
 
@@ -54,6 +58,7 @@ class CanonicalRetriever:
     embedding_version: str,
     chunking_engine: ChunkingEngine,
     candidate_multiplier: int = 4,
+    require_identifiers: bool = False,
   ):
     if candidate_multiplier < 1:
       raise ValueError("candidate_multiplier must be positive")
@@ -62,14 +67,30 @@ class CanonicalRetriever:
     self.embedding_version = embedding_version
     self.chunking_engine = chunking_engine
     self.candidate_multiplier = candidate_multiplier
+    self.require_identifiers = require_identifiers
 
   def retrieve(self, query: RetrievalQuery) -> list[RetrievalHit]:
     candidate_limit = min(20, max(query.limit, query.limit * self.candidate_multiplier))
     candidates = self.projection.retrieve(query.model_copy(update={"limit": candidate_limit}))
+    required = identifiers(query.text) if self.require_identifiers else set()
+    if required:
+      # Reject unrelated vectors before hydration. Only verified canonical hits can satisfy the query.
+      candidates = [
+        hit for hit in candidates
+        if required.intersection(identifiers(hit.title)) or required.intersection(identifiers(hit.text))
+      ]
     accepted: list[RetrievalHit] = []
     accepted_chunk_ids: set[str] = set()
+    if not candidates:
+      return []
+    states = {
+      state.document.document_id: state
+      for state in self.document_store.retrieval_states(
+        query.scope.tenant_id, query.project_id, {item.document_id for item in candidates},
+      )
+    }
     for candidate in candidates:
-      state = self.document_store.retrieval_state(query.scope.tenant_id, candidate.document_id)
+      state = states.get(candidate.document_id)
       if state is None or state.projection_pending:
         continue
       canonical = state.document
@@ -106,6 +127,8 @@ class CanonicalRetriever:
       accepted_chunk_ids.add(candidate.chunk_id)
       if len(accepted) >= query.limit:
         break
+    if required and not supports_identifiers(required, accepted):
+      return []
     return accepted
 
   @staticmethod

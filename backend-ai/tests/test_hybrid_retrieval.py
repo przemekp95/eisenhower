@@ -75,12 +75,9 @@ class CanonicalStore:
     self.states = states
     self.project_queries = []
 
-  def project_documents(self, tenant_id, project_id=None):
+  def retrieval_states(self, tenant_id, project_id=None):
     self.project_queries.append((tenant_id, project_id))
-    return list(self.documents)
-
-  def retrieval_state(self, tenant_id, document_id):
-    return self.states.get((tenant_id, document_id))
+    return [self.states[(tenant_id, doc.document_id)] for doc in self.documents]
 
 
 def document(
@@ -180,7 +177,7 @@ def test_lexical_retriever_enforces_pending_tombstone_version_acl_and_scope_boun
 
 def test_lexical_canonical_store_failure_propagates_instead_of_falling_back():
   class UnavailableStore:
-    def project_documents(self, _tenant_id, _project_id=None):
+    def retrieval_states(self, _tenant_id, _project_id=None):
       raise RuntimeError("canonical store unavailable")
 
   retriever = CanonicalBm25Retriever(
@@ -400,6 +397,129 @@ class RecordingReranker:
     if self.error is not None:
       raise self.error
     return self.scores
+
+
+@pytest.mark.parametrize(("text", "score"), [
+  ("Find EN-123 and PL-456", 0.9),
+  ("Find EN-123", 0.3),
+  ("Generic guidance", 0.3),
+])
+def test_rejected_evidence_never_calls_the_reranker(text, score):
+  hits = [hit("doc", "EN-123 and PL-456-A", score=score)]
+  reranker = RecordingReranker(scores=[0.99])
+  retriever = HybridRetriever(
+    DenseRetriever(hits), DenseRetriever(hits),
+    confidence_policy=RetrievalConfidencePolicy(), reranker=reranker,
+  )
+
+  assert retriever.retrieve(query(text)) == []
+  assert reranker.received is None
+
+
+def test_rejection_cannot_hide_scope_violations_in_weak_candidates():
+  foreign = hit("foreign", "irrelevant", tenant_id="other", score=0.1)
+  reranker = RecordingReranker(scores=[0.99])
+  retriever = HybridRetriever(
+    DenseRetriever([]), DenseRetriever([foreign]),
+    confidence_policy=RetrievalConfidencePolicy(), reranker=reranker,
+  )
+
+  with pytest.raises(CandidateScopeViolation):
+    retriever.retrieve(query("PL-456"))
+  assert reranker.received is None
+
+
+def lookup_retriever(*, titles=("Record EN-123",), reranker=None, confidence=True, pool_size=1):
+  dense = [hit(f"near-{i}", "Related topic EN-123-X", score=0.8) for i in range(5)]
+  lexical = [
+    hit(f"record-{i}", "Record contents", score=8.0).model_copy(update={"title": title})
+    for i, title in enumerate(titles)
+  ]
+  return HybridRetriever(
+    DenseRetriever(dense), DenseRetriever(lexical),
+    dense_rrf_weight=2, lexical_rrf_weight=1, fusion_mode="dbsf",
+    confidence_policy=RetrievalConfidencePolicy() if confidence else None,
+    reranker=reranker, reranker_candidate_limit=pool_size,
+  )
+
+
+@pytest.mark.parametrize("text", [
+  "en-123", "EN-123 for me.", "Find document EN-123.", "Pokaż mi kartę EN-123",
+  "Fetch record EN-123.", "Please look up EN-123.", "Open the file for EN-123.",
+  "Show me the document with ID EN-123.", "Wyświetl dokument EN-123, proszę.",
+  "Szukam karty o numerze EN-123.", "Proszę, otwórz wpis o kodzie EN-123.",
+  "LOOK UP   the entry with id EN-123, please!",
+  "Could you open the EN-123 document?", "Can I see the record marked EN-123?",
+  "Please fetch ticket EN-123.", "Get me the file numbered EN-123.",
+  "Otwórz proszę rekord EN-123.", "Czy możesz znaleźć zgłoszenie EN-123?",
+  "Chcę zobaczyć raport EN-123.", "Odszukaj dla mnie sprawę EN-123.",
+  "Odszukaj i otwórz EN-123.", "Przejdź do rekordu EN-123.",
+  "Znajdź i wyświetl kartę EN-123.", "Proszę przejść do dokumentu o kodzie EN-123.",
+  "Przejdź proszę do wpisu EN-123.", "Czy możesz przejść do karty EN-123?",
+  "Czy możesz znaleźć i otworzyć dokument EN-123?", "Wyszukaj i pokaż mi EN-123.",
+  "Znajdź wpis EN-123 i pokaż mi go.", "Please find EN-123 and open it.",
+  "Find and open EN-123.", "Please go to the record with ID EN-123.",
+  "Could you locate and show me the file EN-123?", "Navigate to EN-123.",
+])
+def test_direct_lookup_preserves_unique_lexical_title_outside_dense_results(text):
+  results = lookup_retriever().retrieve(query(text, limit=2))
+  assert [h.chunk_id for h in results] == ["record-0", "near-0"]
+
+
+def test_direct_lookup_reaches_bounded_reranker_before_final_limit():
+  reranker = RecordingReranker(scores=[0.8])
+  results = lookup_retriever(reranker=reranker).retrieve(query("EN-123", limit=1))
+  assert [h.chunk_id for h in results] == ["record-0"]
+  assert [h.chunk_id for h in reranker.received[1]] == ["record-0"]
+
+
+@pytest.mark.parametrize("text", [
+  "Find the deadline for EN-123", "Pokaż kartę EN-123 i jej koszt",
+  "EN-123 EN-456", "EN-123 EN-123", "How do I open EN-123?",
+  "Please look up the fee for EN-123.", "Open the file for EN-123 and EN-456.",
+  "Show me the document with ID EN-123 from March, please.",
+  "Szukam daty karty o numerze EN-123.", "Wyświetl dokument EN-123, proszę o kwotę.",
+  "Please fetch EN-123, please check its status.", "Please find EN-123 with ID EN-123.",
+  "Can I see the balance on EN-123?", "Could you open the EN-123 document if signed?",
+  "Czy możesz znaleźć termin zgłoszenia EN-123?", "Chcę zobaczyć raport EN-123 z marca.",
+  "Get me the access key for EN-123.", "Otwórz proszę rekord EN-123 tylko jeśli aktywny.",
+  "Odszukaj i otwórz EN-123, jeśli jest gotowy.", "Przejdź do terminu w EN-123.",
+  "Znajdź i wyświetl kwotę z EN-123.", "Przejdź do rekordu EN-123 i usuń go.",
+  "Czy możesz przejść do historii EN-123?", "Znajdź wpis EN-123 i pokaż mi jego cenę.",
+  "Please find EN-123 and open it if paid.", "Locate EN-123 and open EN-456.",
+  "Go to the deadline in EN-123.", "Find and open EN-123 and EN-456.",
+  "Locate and show me the price of EN-123.", "Navigate to EN-123 and sign it.",
+])
+def test_direct_lookup_does_not_promote_a_title_for_fact_or_comparison(text):
+  assert lookup_retriever().retrieve(query(text, limit=1)) == []
+
+
+def test_direct_lookup_still_abstains_when_reranker_removes_the_code():
+  retriever = lookup_retriever(reranker=RecordingReranker(scores=[0.1, 0.9]), pool_size=2)
+  assert retriever.retrieve(query("EN-123", limit=1)) == []
+
+
+def test_direct_lookup_requires_unique_title_and_confidence_policy():
+  ambiguous = lookup_retriever(titles=("EN-123", "Another EN-123"))
+  assert ambiguous.retrieve(query("EN-123", limit=1)) == []
+  legacy = lookup_retriever(confidence=False)
+  assert legacy.retrieve(query("EN-123", limit=1))[0].chunk_id == "near-0"
+
+
+def test_confident_hybrid_requires_all_requested_codes_after_reranking_and_limit():
+  hits = [
+    hit("first", "PL-1234 and PL-1234-Y", score=0.93),
+    hit("second", "Another procedure", score=0.75).model_copy(update={"title": "PL-123"}),
+  ]
+  retriever = HybridRetriever(
+    DenseRetriever(hits), DenseRetriever(hits),
+    confidence_policy=RetrievalConfidencePolicy(),
+    reranker=RecordingReranker(scores=[0.99, 0.1]),
+  )
+  text = "Porównaj pl-123 z PL-1234-Y."
+  assert retriever.retrieve(query(text, limit=1)) == []
+  assert [h.chunk_id for h in retriever.retrieve(query(text, limit=2))] == ["first", "second"]
+  assert retriever.retrieve(query("PL-1234-X")) == []
 
 
 def test_bounded_reranker_weight_blends_cross_encoder_with_fused_order():

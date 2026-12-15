@@ -12,6 +12,7 @@ import httpx
 from .adapters import is_private_service_url
 from .canonical import CanonicalDocumentStore, canonical_document_is_visible
 from .errors import RerankerUnavailable
+from .identifiers import STRUCTURED_IDENTIFIER as _STRUCTURED_IDENTIFIER, identifiers, supports_identifiers
 from .ports import ChunkingEngine
 from .models import RetrievalHit, RetrievalQuery
 from .ports import Retriever
@@ -36,6 +37,44 @@ _SENSITIVE_VALUE_REQUEST = re.compile(
   r"administrator\s+password|database\s+password|private\s+password|pesel|"
   r"credit\s+card\s+number|card\s+number|numer\s+karty(?:\s+płatniczej)?)\b"
 )
+
+
+# Only navigation commands may promote a title. A fact or qualifier
+# anywhere around the code must stay on the ordinary ranking path.
+_EN_RECORD = r"(?:document|record|file|entry|item|ticket|case|request|report|invoice|order|contract|policy)"
+_EN_LOOKUP = (
+  r"(?:please,? )?(?:(?:can|could|would) you (?:please )?)?"
+  r"(?:(?:find|locate|look up)(?: and (?:open|show|display))?|open|show|display|"
+  r"retrieve|fetch|get|pull up|bring up|go to|navigate to|"
+  r"take me to|let me see|can i see|i need|i'd like a copy of)"
+  r"(?: me)?(?: the)? "
+  rf"(?:# {_EN_RECORD}|(?:{_EN_RECORD} )?(?:(?:marked|numbered|under|for|with id) )?#)"
+  r"(?: and (?:open it|display it|show it to me))?(?: for me)?(?:,? please)?"
+)
+_PL_GENITIVE = r"(?:dokumentu|karty|wpisu|zapisu|pozycji|rekordu|zgłoszenia|raportu|instrukcji)"
+_PL_FIND_IMPERATIVE = r"(?:znajdź|odszukaj|wyszukaj)(?: i (?:otwórz|pokaż|wyświetl))?"
+_PL_FIND_INFINITIVE = r"(?:znaleźć|odszukać|wyszukać)(?: i (?:otworzyć|pokazać|wyświetlić))?"
+_PL_LOOKUP = (
+  r"(?:proszę,? )?(?:"
+  rf"(?:(?:{_PL_FIND_IMPERATIVE}|otwórz|pokaż|wyświetl|przywołaj|znajdziesz|poproszę o|chcę zobaczyć)"
+  rf"|(?:czy )?możesz (?:{_PL_FIND_INFINITIVE}|otworzyć|pokazać|wyświetlić))"
+  r"(?: proszę)?(?: mi| dla mnie)?(?: zawartość)?"
+  r"(?: (?:dokument|kartę|wpis|wpisu|zapis|pozycję|rekord|zgłoszenie|sprawę|raport|fakturę|zamówienie|umowę))?"
+  rf"|(?:szukam|potrzebuję) {_PL_GENITIVE}"
+  rf"|(?:przejdź(?: proszę)?|(?:(?:czy )?możesz )?przejść) do(?: {_PL_GENITIVE})?"
+  r")(?: o (?:numerze|kodzie))? #(?: i (?:otwórz go|pokaż mi go|wyświetl go))?(?:,? proszę)?"
+)
+_DIRECT_LOOKUP = re.compile(rf"(?:#(?: for me)?|{_EN_LOOKUP}|{_PL_LOOKUP})[.!?]?")
+
+
+def _prioritize_lookup(text: str, code: str, ranked: list[RetrievalHit]) -> None:
+  command = " ".join(_STRUCTURED_IDENTIFIER.sub("#", text).casefold().split())
+  if not _DIRECT_LOOKUP.fullmatch(command):
+    return
+  matches = [hit for hit in ranked if code in identifiers(hit.title)]
+  if matches and len({hit.document_id for hit in matches}) == 1:
+    ranked.remove(matches[0])
+    ranked.insert(0, matches[0])
 
 
 class HybridRetrievalError(RuntimeError):
@@ -186,6 +225,8 @@ class HybridRetrievalCore:
     query: RetrievalQuery,
     dense_candidates: Sequence[RetrievalHit],
     lexical_candidates: Sequence[RetrievalHit] | None = None,
+    *,
+    confidence_policy: RetrievalConfidencePolicy | None = None,
   ) -> list[RetrievalHit]:
     self._validate_candidates(query, dense_candidates)
     if lexical_candidates is None:
@@ -203,6 +244,11 @@ class HybridRetrievalCore:
     if not dense_candidates and not lexical_candidates:
       return []
 
+    if confidence_policy is not None and not confidence_policy.accepts(
+      dense_candidates, lexical_candidates
+    ):
+      return []
+
     dense_order = sorted(
       dense_candidates,
       key=lambda item: (-item.score, item.chunk_id, item.document_id),
@@ -212,8 +258,18 @@ class HybridRetrievalCore:
       key=lambda item: (-lexical_scores[item.chunk_id], item.chunk_id, item.document_id),
     )
     fused = self._diversify_documents(self._fuse(dense_order, lexical_order))
-    ranked = self._rerank(query.text, fused) if self.reranker is not None else fused
-    return self._diversify_documents(ranked)[:query.limit]
+    required = identifiers(query.text) if confidence_policy is not None else set()
+    if len(required) == 1:
+      _prioritize_lookup(query.text, next(iter(required)), fused)
+    if self.reranker is not None:
+      # Reranking can only reorder this pool. It cannot supply an absent code.
+      if required and not supports_identifiers(required, fused):
+        return []
+      fused = self._rerank(query.text, fused)
+    ranked = self._diversify_documents(fused)[:query.limit]
+    if required and not supports_identifiers(required, ranked):
+      return []
+    return ranked
 
   def _fuse(
     self,
@@ -451,21 +507,9 @@ class CanonicalBm25Retriever:
     self.text_weight = float(text_weight)
 
   def retrieve(self, query: RetrievalQuery) -> list[RetrievalHit]:
-    enumerated = self.document_store.project_documents(
-      query.scope.tenant_id,
-      query.project_id,
-    )
     candidates: list[RetrievalHit] = []
-    seen_document_ids: set[str] = set()
-    for enumerated_document in enumerated:
-      if enumerated_document.document_id in seen_document_ids:
-        continue
-      seen_document_ids.add(enumerated_document.document_id)
-      state = self.document_store.retrieval_state(
-        query.scope.tenant_id,
-        enumerated_document.document_id,
-      )
-      if state is None or state.projection_pending:
+    for state in self.document_store.retrieval_states(query.scope.tenant_id, query.project_id):
+      if state.projection_pending:
         continue
       document = state.document
       if not canonical_document_is_visible(document, query):
@@ -588,10 +632,6 @@ class HybridRetriever:
     candidate_query = query.model_copy(update=candidate_update)
     dense_candidates = self.dense_retriever.retrieve(candidate_query)
     lexical_candidates = self.lexical_retriever.retrieve(candidate_query)
-    ranked = self.core.rank(query, dense_candidates, lexical_candidates)
-    if (
-      self.confidence_policy is not None
-      and not self.confidence_policy.accepts(dense_candidates, lexical_candidates)
-    ):
-      return []
-    return ranked
+    return self.core.rank(
+      query, dense_candidates, lexical_candidates, confidence_policy=self.confidence_policy,
+    )

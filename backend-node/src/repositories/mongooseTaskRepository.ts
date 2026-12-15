@@ -6,6 +6,7 @@ import {
   LifecycleTransitionResult,
   StoredTask,
   TaskPageCursor,
+  taskPage,
   TaskPayload,
   TaskDelegationAssignment,
   TaskDelegationStatus,
@@ -85,6 +86,39 @@ function toStoredTask(task: PersistedTask): StoredTask {
   };
 }
 
+async function readTaskPage(
+  scope: QueryFilter<Task>,
+  lifecycle: TaskLifecycleFilter,
+  limit: number,
+  cursor: TaskPageCursor | undefined,
+  order: 'createdAt' | 'delegation.statusUpdatedAt',
+) {
+  const constraints = [scope];
+  if (lifecycle === 'active') {
+    constraints.push({ $or: [{ lifecycleState: 'active' }, { lifecycleState: { $exists: false } }] });
+  } else if (lifecycle !== 'all') {
+    constraints.push({ lifecycleState: lifecycle });
+  }
+  if (cursor) {
+    constraints.push({
+      $or: [
+        { [order]: { $lt: cursor.orderedAt } },
+        { [order]: cursor.orderedAt, _id: { $lt: cursor.id } },
+      ],
+    });
+  }
+  const rows = await TaskModel.find({ $and: constraints })
+    .sort({ [order]: -1, _id: -1 })
+    .limit(limit + 1)
+    .batchSize(limit + 1)
+    .lean();
+  return taskPage(
+    rows.map(row => toStoredTask(row as PersistedTask)),
+    limit,
+    task => order === 'createdAt' ? task.createdAt : task.delegation!.statusUpdatedAt,
+  );
+}
+
 export class MongooseTaskRepository implements TaskRepository {
   async get(scope: TaskScope, id: string) {
     const task = await TaskModel.findOne({ _id: id, ...scope, deletedAt: { $exists: false } }).lean();
@@ -96,36 +130,9 @@ export class MongooseTaskRepository implements TaskRepository {
     cursor?: TaskPageCursor,
     lifecycle: TaskLifecycleFilter = 'active'
   ) {
-    const lifecycleScope: QueryFilter<Task> =
-      lifecycle === 'all'
-        ? {}
-        : lifecycle === 'active'
-          ? { $or: [{ lifecycleState: 'active' as const }, { lifecycleState: { $exists: false } }] }
-          : { lifecycleState: lifecycle };
-    const constraints: QueryFilter<Task>[] = [
-      { ...scope, deletedAt: { $exists: false } },
-      lifecycleScope,
-    ];
-    if (cursor) {
-      constraints.push({
-        $or: [
-          { createdAt: { $lt: cursor.createdAt } },
-          { createdAt: cursor.createdAt, _id: { $lt: cursor.id } },
-        ],
-      });
-    }
-    const filter: QueryFilter<Task> = { $and: constraints };
-    const page = await TaskModel.find(filter)
-      .sort({ createdAt: -1, _id: -1 })
-      .limit(limit + 1)
-      .lean();
-    const hasNextPage = page.length > limit;
-    return {
-      tasks: (hasNextPage ? page.slice(0, limit) : page).map((task) =>
-        toStoredTask(task as PersistedTask)
-      ),
-      hasNextPage,
-    };
+    return readTaskPage(
+      { ...scope, deletedAt: { $exists: false } }, lifecycle, limit, cursor, 'createdAt',
+    );
   }
 
   async create(
@@ -290,28 +297,14 @@ export class MongooseTaskRepository implements TaskRepository {
   async listDelegated(
     scope: TaskPrincipalScope,
     limit: number,
-    lifecycle: TaskLifecycleFilter
+    lifecycle: TaskLifecycleFilter,
+    cursor?: TaskPageCursor,
   ) {
-    const lifecycleScope: QueryFilter<Task> =
-      lifecycle === 'all'
-        ? {}
-        : lifecycle === 'active'
-          ? { $or: [{ lifecycleState: 'active' as const }, { lifecycleState: { $exists: false } }] }
-          : { lifecycleState: lifecycle };
-    const tasks = await TaskModel.find({
-      $and: [
-        {
-          tenantId: scope.tenantId,
-          'delegation.assigneeUserId': scope.userId,
-          deletedAt: { $exists: false },
-        },
-        lifecycleScope,
-      ],
-    })
-      .sort({ 'delegation.statusUpdatedAt': -1, _id: -1 })
-      .limit(limit)
-      .lean();
-    return tasks.map((task) => toStoredTask(task as PersistedTask));
+    return readTaskPage({
+      tenantId: scope.tenantId,
+      'delegation.assigneeUserId': scope.userId,
+      deletedAt: { $exists: false },
+    }, lifecycle, limit, cursor, 'delegation.statusUpdatedAt');
   }
 
   async updateDelegation(

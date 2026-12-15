@@ -5,7 +5,6 @@ from app.rag.models import AccessScope, RetrievalQuery
 from app.rag.task049_evaluation import (
   build_candidates,
   confidence_features,
-  IdentifierEvidenceGateRetriever,
   QueryThresholdRetriever,
   build_task050_candidates,
 )
@@ -63,24 +62,31 @@ def test_query_threshold_wrapper_overrides_only_score_threshold():
   assert delegate.queries == [query().model_copy(update={"score_threshold": 0.35})]
 
 
+def task050_retriever(delegate):
+  candidates, _ = build_task050_candidates(delegate, delegate)
+  candidate, = candidates.values()
+  return candidate
+
+
 def test_identifier_evidence_gate_rejects_semantic_substitutes_and_preserves_supported_hits():
-  unsupported = IdentifierEvidenceGateRetriever(FixedRetriever([
+  unsupported = task050_retriever(FixedRetriever([
     hit("other", title="Procedure PL-OTHER-7", text="Similar recovery workflow."),
   ]))
   supported_hits = [
     hit("expected", title="Procedure PL-AB12-X", text="Approved recovery workflow."),
     hit("context", title="General recovery", text="Supporting context."),
   ]
-  supported = IdentifierEvidenceGateRetriever(FixedRetriever(supported_hits))
-  unstructured = IdentifierEvidenceGateRetriever(FixedRetriever(supported_hits))
+  supported = task050_retriever(FixedRetriever(supported_hits))
 
   assert unsupported.retrieve(query().model_copy(update={"text": "Find PL-AB12-X."})) == []
-  assert supported.retrieve(query().model_copy(update={"text": "Find PL-AB12-X."})) == supported_hits
-  assert unstructured.retrieve(query().model_copy(update={"text": "How do I recover a backup?"})) == supported_hits
+  for text in ("Find PL-AB12-X.", "How do I recover a backup?"):
+    results = supported.retrieve(query().model_copy(update={"text": text}))
+    assert {item.document_id for item in results} == {"context", "expected"}
+
 
 
 def test_identifier_evidence_gate_requires_every_distinct_structured_identifier():
-  retriever = IdentifierEvidenceGateRetriever(FixedRetriever([
+  retriever = task050_retriever(FixedRetriever([
     hit("first", title="Procedure EN-AB12-X", text="Input requirements."),
     hit("wrong-second", title="Procedure EN-OTHER-Y", text="Output verification."),
   ]))
@@ -88,6 +94,13 @@ def test_identifier_evidence_gate_requires_every_distinct_structured_identifier(
   assert retriever.retrieve(query().model_copy(
     update={"text": "Compare EN-AB12-X with EN-CD34-Y."}
   )) == []
+
+
+def test_task050_rejects_embedded_codes_even_when_other_requested_code_is_present():
+  hits = [hit("doc", title="EN-123-X with EN-456", text="prefixEN-123 and EN-1234")]
+  candidate = task050_retriever(FixedRetriever(hits))
+  assert candidate.retrieve(query().model_copy(update={"text": "Compare EN-123 and EN-456"})) == []
+  assert candidate.retrieve(query().model_copy(update={"text": "Compare en-123-x and EN-456"}))
 
 
 def test_task049_builds_only_dense_rrf_and_score_aware_candidates_without_reranker():

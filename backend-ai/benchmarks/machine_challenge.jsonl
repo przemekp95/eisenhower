@@ -1,0 +1,80 @@
+{"id": "fresh-001", "language": "pl", "task": "Zatwierdź zamówienie papieru", "context": "Magazynier ma wolną rękę i może to zrobić przed dzisiejszą dostawą."}
+{"id": "fresh-002", "language": "pl", "task": "Złóż korektę w portalu", "context": "O 14 zamyka się nabór, a jedyny podpis jest na mojej karcie."}
+{"id": "fresh-003", "language": "pl", "task": "Obejrzyj powtórkę losowania", "context": "Nic nie wygrałem, wynik znam i nie muszę już nic zgłaszać."}
+{"id": "fresh-004", "language": "pl", "task": "Przemyśl system dyżurów", "context": "Chcę w przyszłym kwartale ograniczyć pracę po godzinach."}
+{"id": "fresh-005", "language": "pl", "task": "Wyjaśnij reklamację", "context": "Klient właśnie czeka na moją osobistą decyzję o dużym zwrocie."}
+{"id": "fresh-006", "language": "pl", "task": "Przekaż kurierowi kod do bramy", "context": "Kierownik zmiany jest na miejscu i obsługuje dzisiejsze doręczenia."}
+{"id": "fresh-007", "language": "pl", "task": "Porównaj programy stypendialne", "context": "Do rekrutacji pozostały cztery miesiące, to ważne dla mojej edukacji."}
+{"id": "fresh-008", "language": "pl", "task": "Odpowiedz na ankietę po webinarze", "context": "Nie byłem na nim, formularz stary, udział opcjonalny."}
+{"id": "fresh-009", "language": "pl", "task": "Zabezpiecz dostęp do poczty", "context": "Właśnie dostałem informację o obcym logowaniu i tylko ja mogę odwołać sesję."}
+{"id": "fresh-010", "language": "pl", "task": "Rozpisz serię ćwiczeń", "context": "To część mojego planu na jesienny półmaraton, mam czas."}
+{"id": "fresh-011", "language": "pl", "task": "Rozwieś identyfikatory", "context": "Konferencja zaczyna się za godzinę, dostępny jest zespół recepcji."}
+{"id": "fresh-012", "language": "pl", "task": "Przeglądaj propozycje tapet", "context": "To już kolejny wieczór stracony na zmianę wyglądu pulpitu."}
+{"id": "fresh-013", "language": "pl", "task": "Potwierdź termin zabiegu", "context": "Przychodnia zaraz zwolni moje miejsce. Potwierdzenie tylko od pacjenta."}
+{"id": "fresh-014", "language": "pl", "task": "Zestaw wydatki zespołu", "context": "Analityk jest upoważniony i zdąży na odprawę za godzinę."}
+{"id": "fresh-015", "language": "pl", "task": "Opracuj zasady archiwizacji", "context": "Potrzebujemy ich na przegląd w następnym półroczu."}
+{"id": "fresh-016", "language": "pl", "task": "Pobierz kupon na akcesoria", "context": "Reklama wygasła, niczego nie kupuję."}
+{"id": "fresh-017", "language": "pl", "task": "Poszukaj mentora", "context": "Przyda mi się w zmianie specjalizacji w przyszłym roku."}
+{"id": "fresh-018", "language": "pl", "task": "Dodaj logo do prezentacji", "context": "Spotkanie jest dziś. Grafik ma szablon i robi to co tydzień."}
+{"id": "fresh-019", "language": "pl", "task": "Zadzwoń do opiekuna praktyk", "context": "Dziś ostatnia szansa na uratowanie mojego zaliczenia, muszę osobiście wyjaśnić sytuację."}
+{"id": "fresh-020", "language": "pl", "task": "Odpisz wszystkim na podziękowanie", "context": "Wątek zamknięty, niczego ode mnie nie oczekują."}
+{"id": "fresh-021", "language": "pl", "task": "Sprawdź wiadomość o pilnej wyprzedaży", "context": "To zwykły spam, nie planuję zakupów."}
+{"id": "fresh-022", "language": "pl", "task": "Przygotuj drugą wersję kursu", "context": "To mój ważny cel na kolejny rok akademicki."}
+{"id": "fresh-023", "language": "pl", "task": "Odbierz syna ze szkoły", "context": "Źle się poczuł, szkoła prosi mnie natychmiast, nie ma innego opiekuna."}
+{"id": "fresh-024", "language": "pl", "task": "Wyślij potwierdzenia rezerwacji", "context": "Dziś mija termin. Recepcjonistka ma listę, gotowy wzór i uprawnienia."}
+{"id": "fresh-025", "language": "pl", "task": "Zmień kolejność ikon w menu", "context": "Czysta zachcianka, nie ma użytkowników tej wersji."}
+{"id": "fresh-026", "language": "pl", "task": "Podejmij decyzję o wycofaniu partii", "context": "Wykryto wadę, transport rusza za kwadrans, mam wyłączną kompetencję."}
+{"id": "fresh-027", "language": "pl", "task": "Zaprojektuj badanie opinii absolwentów", "context": "Cel strategiczny na następny semestr, bez bliskiego terminu."}
+{"id": "fresh-028", "language": "pl", "task": "Uzupełnij wodę w sali", "context": "Goście już w drodze. Obsługa piętra potwierdziła dostępność."}
+{"id": "fresh-029", "language": "pl", "task": "Przeczytaj stary katalog", "context": "Produkty wycofano, a temat dawno zamknęliśmy."}
+{"id": "fresh-030", "language": "pl", "task": "Zaplanuj regularne spotkania z córką", "context": "Chcę lepiej zadbać o relację w tym roku."}
+{"id": "fresh-031", "language": "pl", "task": "Wgraj pliki na dzisiejsze szkolenie", "context": "Asystent już ma materiały i dostęp do platformy."}
+{"id": "fresh-032", "language": "pl", "task": "Zgłoś utratę mojej karty", "context": "Przed chwilą zniknęła, bank potrzebuje mojego potwierdzenia."}
+{"id": "fresh-033", "language": "pl", "task": "Oblicz nowy cennik", "context": "Od tego zależy przyszłoroczny budżet, mogę popracować nad nim w przyszłym miesiącu."}
+{"id": "fresh-034", "language": "pl", "task": "Wybierz dzwonek na służbowym telefonie", "context": "Telefon oddałem tydzień temu, przypomnienie straciło sens."}
+{"id": "fresh-035", "language": "pl", "task": "Przełóż dzisiejszą odprawę", "context": "Sekretarz ma dostęp do kalendarzy i może od razu poinformować zespół."}
+{"id": "fresh-036", "language": "pl", "task": "Zatwierdź poprawkę do wyników egzaminu", "context": "Kończy się odwołanie, jako egzaminator muszę teraz potwierdzić błąd."}
+{"id": "fresh-037", "language": "pl", "task": "Przygotuj roczny plan darowizn", "context": "To ważny element naszej strategii, mamy kilka miesięcy."}
+{"id": "fresh-038", "language": "pl", "task": "Prześlij kierowcy adres magazynu", "context": "Kierowca czeka. Dyspozytor zna trasę i odbiera teraz telefon."}
+{"id": "fresh-039", "language": "pl", "task": "Kliknij w pilny newsletter", "context": "Dostałem ten sam materiał po raz trzeci, nie zawiera nic użytecznego."}
+{"id": "fresh-040", "language": "pl", "task": "Przywróć ogrzewanie w lokalu", "context": "Mieszkanie zalewa woda. Wyłącznie ja mam klucz i muszę natychmiast wpuścić serwis."}
+{"id": "fresh-041", "language": "en", "task": "Renew my research credentials", "context": "Access expires in ten minutes and the provider requires my face check."}
+{"id": "fresh-042", "language": "en", "task": "Sort old chat stickers", "context": "I have stopped using that app and this serves no purpose."}
+{"id": "fresh-043", "language": "en", "task": "Revisit the apprenticeship programme", "context": "An important goal for next year with months left for planning."}
+{"id": "fresh-044", "language": "en", "task": "Get badges to the lobby", "context": "Our receptionist can do this before the group arrives in twenty minutes."}
+{"id": "fresh-045", "language": "en", "task": "Respond to the emergency consent form", "context": "The hospital needs my signature immediately before it can proceed."}
+{"id": "fresh-046", "language": "en", "task": "Send meeting directions", "context": "The assistant has the guest list and time to send them before noon today."}
+{"id": "fresh-047", "language": "en", "task": "Explore postgraduate courses", "context": "This matters for my career but the next intake is a year away."}
+{"id": "fresh-048", "language": "en", "task": "Watch another unboxing video", "context": "I already returned the item and this is just procrastination."}
+{"id": "fresh-049", "language": "en", "task": "Print the seating chart", "context": "Doors open in 30 minutes. The event crew has the latest file and printer."}
+{"id": "fresh-050", "language": "en", "task": "Cancel the duplicate calendar hold", "context": "The event ended last year and the calendar has been retired."}
+{"id": "fresh-051", "language": "en", "task": "Approve the emergency grant", "context": "Only my authorization can keep the shelter running tonight. Payment cutoff is now."}
+{"id": "fresh-052", "language": "en", "task": "Design a backup staffing scheme", "context": "Key resilience objective for next spring with no immediate deadline."}
+{"id": "fresh-053", "language": "en", "task": "Browse a discontinued product listing", "context": "The reminder is obsolete and unrelated to any active project."}
+{"id": "fresh-054", "language": "en", "task": "Reconcile an incorrect transfer", "context": "Funds leave in fifteen minutes unless I personally reverse the order."}
+{"id": "fresh-055", "language": "en", "task": "Update the service rota", "context": "The shift starts shortly. The scheduler has access and is available."}
+{"id": "fresh-056", "language": "en", "task": "Map out a new teaching portfolio", "context": "Useful for my next promotion in two years."}
+{"id": "fresh-057", "language": "en", "task": "Notify today's participants of a room change", "context": "The coordinator owns the list and is ready to act."}
+{"id": "fresh-058", "language": "en", "task": "Choose a font for an obsolete mockup", "context": "It was shelved months ago and will never be presented."}
+{"id": "fresh-059", "language": "en", "task": "Make the final call on the offer", "context": "I am the sole decision maker. The offer lapses in the next hour."}
+{"id": "fresh-060", "language": "en", "task": "Review my long-term savings goals", "context": "I want this in next year's plan, no decision needed this month."}
+{"id": "fresh-061", "language": "en", "task": "Clear a duplicate survey alert", "context": "It was completed yesterday and no further action is requested."}
+{"id": "fresh-062", "language": "en", "task": "Collect the sample from reception", "context": "The lab closes shortly. Our authorized runner is waiting downstairs."}
+{"id": "fresh-063", "language": "en", "task": "Prepare a succession plan", "context": "Critical for the next board cycle in six months."}
+{"id": "fresh-064", "language": "en", "task": "Join the appeal hearing", "context": "It has just started and only I can testify."}
+{"id": "fresh-065", "language": "en", "task": "Compare accessibility practices", "context": "I need to improve my course before next year's launch."}
+{"id": "fresh-066", "language": "en", "task": "Answer a chain letter", "context": "Just a joke asking me to forward it urgently to ten friends."}
+{"id": "fresh-067", "language": "en", "task": "Resend the standard invoice", "context": "Customer is waiting on the line. The billing clerk has the file and permission."}
+{"id": "fresh-068", "language": "en", "task": "Correct my final submission", "context": "The deadline is in minutes and the portal only accepts my own login."}
+{"id": "fresh-069", "language": "en", "task": "Take down the old announcement", "context": "The building was demolished last month and the notice no longer exists."}
+{"id": "fresh-070", "language": "en", "task": "Create a professional reading plan", "context": "A personal development priority over the coming year."}
+{"id": "fresh-071", "language": "en", "task": "Decide whether to halt the broadcast", "context": "We go live in two minutes, the material is wrong, and only I can stop it."}
+{"id": "fresh-072", "language": "en", "task": "Upload today's recording", "context": "The technician can put it on the portal before the class begins."}
+{"id": "fresh-073", "language": "en", "task": "Open the urgent promotion email", "context": "It is an unsolicited ad for something I do not want."}
+{"id": "fresh-074", "language": "en", "task": "Record the attendance sheet", "context": "Our administrator handles this and can finish before today's cutoff."}
+{"id": "fresh-075", "language": "en", "task": "Discuss our family priorities", "context": "Important for next summer. We can set aside a weekend in May."}
+{"id": "fresh-076", "language": "en", "task": "Meet the inspector at the gate", "context": "The inspector is here and I am the only authorized keyholder."}
+{"id": "fresh-077", "language": "en", "task": "Research a new mentoring format", "context": "Strategic project for the following academic year."}
+{"id": "fresh-078", "language": "en", "task": "Reply to a bot's reminder", "context": "It concerns a closed ticket and was sent by mistake."}
+{"id": "fresh-079", "language": "en", "task": "Approve my travel change", "context": "The train leaves in ten minutes and the carrier requires passenger confirmation."}
+{"id": "fresh-080", "language": "en", "task": "Post the lunch menu", "context": "Lunch starts shortly and the canteen lead can update the board."}

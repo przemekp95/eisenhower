@@ -1,5 +1,196 @@
 # Done
 
+## TASK-092: Require exact code evidence on standalone dense searches
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Restrict standalone dense hits to exact structured identifiers and recheck complete evidence after canonical validation. Hybrid fusion still sees unfiltered candidates.
+- Reproduced near-code and partial-result failures. Both MongoDB integration cases passed for small and larger scopes. Model qualification remains separate.
+
+## TASK-091: Reconcile classifier panel counts before admission
+**Priority:** P0 | **Tags:** ai, reliability
+
+### Delivered
+
+- Reconcile panel decisions and six-decimal rates for each language and input mode. Check combined context results against overall selective decisions and language sizes against frozen examples on admission.
+- Reproduced acceptance of four inconsistent copies of the 296-example report. The original still passes, the four copies fail, and 59 focused tests passed.
+
+## TASK-090: Measure the project-scoped context actually used for RAG analysis
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Full evaluation now measures the same project-scoped hits used by generation. Empty searches stay scoped.
+- Annotated cases require a supporting phrase in an approved citation excerpt. Retrieval-only reports stay unchanged.
+- Confirmed the duplicate lookup and missing evidence failures before the fix. All 110 focused tests passed afterwards.
+
+## TASK-089: Separate retrieval errors and semantic verification budgets
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Added v4 decision, refusal and language coverage checks while preserving frozen evaluations.
+- Compared raw retrieval timings independently of the combined LLM budget. Rechecked development evidence. Coverage and stability still block promotion.
+
+## TASK-088: Reject unusable retrieval timing evidence
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Require positive finite p95 measurements for candidate selection and both sides of the latency comparison. Keep slow measured candidates in quality selection and enforce the budget at validation.
+- Rechecked six saved development series with unchanged outcomes.
+
+## TASK-087: Report fresh retrieval qualification failures to callers
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Propagate failed selection, quality, safety and absolute latency checks through the fresh CLI exit status. Preserve reports and historical replay.
+
+## TASK-086: Recognize compound and destination-based record navigation
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Recognize PL/EN navigation to a destination and combined find-and-open requests. Test that conditions, requested facts, multiple codes and extra actions cannot trigger promotion.
+
+## TASK-085: Handle direct record requests with ID markers and polite phrasing
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Recognize polite PL/EN navigation requests and explicit ID markers in confidence-gated retrieval. Test qualifiers, factual requests and repeated identifiers.
+
+## TASK-084: Verify paired retrieval latency evidence
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Verify five complete series entries per retriever against the same development cases. Check pooled latency, non-inferiority and bilingual refusals without opening validation.
+
+## TASK-083: Rebuild a hybrid candidate from an exact training snapshot
+**Priority:** P0 | **Tags:** ai, reliability
+
+### Delivered
+
+- Accept a digest-bound complete training array for offline builds. Preserve groups and reject duplicate or pending rows. Reproduced the candidate weights and compared predictions against a verified copy of the serving MLP on 296 machine-reviewed tasks.
+
+## TASK-082: Require identifier coverage in single-source answers
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Limit single-citation generation to rendered passages with all requested codes. Skip empty inference and preserve provider failure counts on local refusal. Search remains multi-document.
+
+## TASK-081: Preserve direct document lookups in hybrid retrieval
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Preserve direct code lookups with a unique matching title before reranking. Test bounded ranking, ambiguity, factual qualifiers and final evidence checks.
+
+## TASK-080: Skip reranking when hybrid evidence cannot pass
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Check source confidence after scope and consistency validation. Reject pools missing required identifiers before calling the reranker and still verify final evidence after truncation.
+- Checked all 592 title and contextual requests with the production classifier settings and a local OIDC key fixture. Release approval and target identity infrastructure remain separate.
+
+## TASK-079: Require complete identifiers in final hybrid evidence
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Require exact identifier coverage in final confidence-gated hybrid results. Exercise prefix collisions, multi-code questions and reranker truncation in regression tests.
+
+## TASK-078: Separate retrieval replay from fresh qualification
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Separated v2 historical replay from digest-bound replacement of 24 invariant questions. Added regression checks for input reuse and changed thresholds.
+- Compared indexed questions on a synthetic development packet. Quality still fails. Kept validation sealed and runtime unchanged.
+
+## TASK-077: Benchmark bounded local reranking for retrieval
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Compared CPU ranking and refusal tradeoffs on isolated stores. Bound development checks to ranked results and case metadata. Left the sealed evaluation and runtime unchanged.
+
+## TASK-076: Confirm title decisions and require evidence for document lookups
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Require 0.98 title confidence for machine-panel generations. Recheck title policy on load. Separate offline document lookup from fact requests and reject unsupported topic matches. Keep release qualification separate.
+
+## TASK-075: Stabilize reviewer votes and isolate document lookup
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Replay two additional full GPT-OSS permutations as one reviewer vote. Record first-pass agreement and instability. Keep all data and reviewer thresholds.
+- Test explicit document intent and scoped BM25 in synthetic replay. Retain the original path for comparison.
+- Keep production approval and deployment separate from this evaluation tooling.
+
+## TASK-074: Validate confidence on fresh tasks and retrieve unseen facts
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Bind the title confidence floor to the evaluated generation, reject stale panel thresholds and report weak reviewer pairs. Exclude earlier titles before voting.
+- Compare bilingual calibration groups, release thresholds and reference weights in isolation. Keep independent promotion in TASK-002.
+- Replay retrieval on 176 synthetic questions including missing details and paraphrases. Keep runtime retrieval unchanged.
+
+## TASK-073: Clarify ambiguous suggestions and measure evidence sufficiency
+**Priority:** P0 | **Tags:** ai, mobile, web
+
+### Delivered
+
+- Added optional description context, two ranked choices and manual fallback across clients.
+- Compared grouped conformal sets to ranked choices and tested local document sufficiency with one retry. Neither experiment changes runtime models or admission.
+- Retired mandatory manual annotation under ADR 0001. Production evaluation remains open in TASK-002.
+
+## TASK-072: Automate classifier evidence and check hard retrieval negatives
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Evaluate calibration and discard thresholds on grouped training predictions. Run local reviewers on a new bilingual pool.
+- Bind machine evidence to its source, reject weak slices and separate low-information titles from contextual use.
+- Measure fresh retrieval negatives, preserve isolation and verify policy regressions in CI.
+
+## TASK-071: Check machine suggestions on separate bilingual pools
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Compare regularization and training variants offline. Recheck retrieval on adjacent topics.
+- Replay bound local reviews on two disjoint pools. Require both languages and the same model for a machine-only recommendation.
+- Verify the title-only path and allow a one-time mobile suggestion with description.
+- Verify decisions before rounding, preserve production admission, and rerun repository checks.
+
+## TASK-070: Screen machine candidates and preserve uncertain priorities
+**Priority:** P0 | **Tags:** ai, mobile, reliability
+
+### Delivered
+
+- Check selective decisions in training, local inference and mobile quick suggestions.
+- Screen the saved independent model votes with separate machine-only metrics and fail closed on dangerous accepted suggestions.
+- Measure retrieval and exercise isolated recovery without changing live services.
+
+## TASK-069: Improve task list performance and completeness
+**Priority:** P1 | **Tags:** api, web, performance
+
+### Delivered
+
+- Page delegated tasks in both stores and cover MongoDB command counts at the HTTP boundary.
+- Fetch 200 rows per request, render early, cancel stale reads and share active tasks with the calendar.
+- Compress JSON at the gateway and remeasure on isolated fixtures before updating PR 399 without deployment.
+
 ## TASK-067: Promote and deploy the NestJS/Fastify migration
 **Priority:** P1 | **Tags:** release, deployment, nestjs, fastify, fastapi
 

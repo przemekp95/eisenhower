@@ -85,6 +85,7 @@ jest.mock('./components/Matrix', () => ({
 const mockedApi = jest.mocked(api);
 const mockedOidcSession = jest.mocked(oidcSession);
 const initialTask = {
+  lifecycleState: 'active' as const,
   _id: '1',
   title: 'Existing task',
   description: 'desc',
@@ -113,6 +114,7 @@ describe('App', () => {
     });
     mockedApi.getCalendarConflicts.mockResolvedValue([]);
     mockedApi.createTask.mockResolvedValue({
+      lifecycleState: 'active',
       _id: '2',
       title: 'New task',
       description: '',
@@ -353,6 +355,126 @@ describe('App', () => {
     expect(mockedOidcSession.beginOidcLogin).not.toHaveBeenCalled();
   });
 
+  it('shows the first page immediately and preserves edits when the rest arrives', async () => {
+    let finish!: (tasks: (typeof initialTask)[]) => void;
+    mockedApi.getTasks.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    render(<App />);
+    const { onPage } = mockedApi.getTasks.mock.calls[0][1]!;
+    act(() => onPage!([initialTask], true));
+    expect(screen.getByText('Existing task')).toBeVisible();
+    expect(screen.getByText('board-loading')).toBeVisible();
+    fireEvent.click(screen.getByText('test-update'));
+    await screen.findByText('Updated title');
+    fireEvent.click(screen.getByText('test-add'));
+    await screen.findByText('New task');
+    const last = [
+      { ...initialTask, _id: '2', title: 'Stale' },
+      { ...initialTask, _id: '3', title: 'Last task' },
+    ];
+    await act(async () => {
+      onPage!(last, false);
+      finish([initialTask, ...last]);
+    });
+    expect(screen.getByText('Updated title')).toBeVisible();
+    expect(screen.getByText('Last task')).toBeVisible();
+    expect(screen.queryByText('Stale')).toBeNull();
+    expect(screen.getByText('board-ready')).toBeVisible();
+  });
+
+  it('cancels old scopes and shows delegated pages even if a later page fails', async () => {
+    let finish!: (tasks: (typeof initialTask)[]) => void;
+    let fail!: (e: Error) => void;
+    mockedApi.getTasks.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    mockedApi.getDelegatedTasks.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      })
+    );
+    const view = render(<App />);
+    const old = mockedApi.getTasks.mock.calls[0][1]!;
+    act(() => old.onPage!([initialTask], true));
+    fireEvent.click(screen.getByRole('button', { name: 'Delegowane do mnie' }));
+    expect(old.signal!.aborted).toBe(true);
+    const delegated = mockedApi.getDelegatedTasks.mock.calls[0][1]!;
+    await act(async () => {
+      old.onPage!([initialTask], true);
+      finish([initialTask]);
+      delegated.onPage!([{ ...initialTask, title: 'Delegated' }], true);
+    });
+    expect(screen.queryByText('Existing task')).toBeNull();
+    expect(screen.getByText('Delegated')).toBeVisible();
+    await act(async () => fail(new Error('page failed')));
+    expect(screen.getByRole('alert')).toHaveTextContent(/nie udało się pobrać/i);
+    expect(screen.getByText('Delegated')).toBeVisible();
+    let cancel!: (e: Error) => void;
+    mockedApi.getDelegatedTasks.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        cancel = reject;
+      })
+    );
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    const retry = mockedApi.getDelegatedTasks.mock.calls[1][1]!;
+    view.unmount();
+    expect(retry.signal!.aborted).toBe(true);
+    await act(async () => cancel(new Error('abort')));
+  });
+
+  it('does not insert a late owned creation into delegated tasks', async () => {
+    let save!: (task: typeof initialTask) => void;
+    mockedApi.createTask.mockReturnValueOnce(
+      new Promise((resolve) => {
+        save = resolve;
+      })
+    );
+    render(<App />);
+    await screen.findByText('Existing task');
+    fireEvent.click(screen.getByText('test-add'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delegowane do mnie' }));
+    await screen.findByText('board-ready');
+    await act(async () => save({ ...initialTask, _id: '2', title: 'Late creation' }));
+    expect(screen.queryByText('Late creation')).toBeNull();
+  });
+
+  it('reuses active tasks in the connected calendar', async () => {
+    mockedApi.getCalendarStatus.mockResolvedValue({
+      status: 'connected',
+      canConnect: true,
+      connection: { id: 'connection-1', provider: 'google', calendarId: 'primary' },
+    });
+    mockedApi.getCalendarDeletedBindings.mockResolvedValue([]);
+    mockedApi.getCalendarEvents.mockResolvedValue({ events: [] });
+    render(<App />);
+    await screen.findByText('Existing task');
+    fireEvent.click(screen.getByRole('button', { name: 'Integracje' }));
+    expect(await screen.findByRole('option', { name: 'Existing task' })).toBeInTheDocument();
+    expect(mockedApi.getTasks).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zadania' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delegowane do mnie' }));
+    let reject!: (e: Error) => void;
+    mockedApi.getTasks.mockReturnValueOnce(
+      new Promise((_, fail) => {
+        reject = fail;
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Integracje' }));
+    await waitFor(() => expect(mockedApi.getTasks).toHaveBeenCalledTimes(2));
+    const signal = mockedApi.getTasks.mock.calls[1][1]!.signal!;
+    fireEvent.click(screen.getByRole('button', { name: 'Zadania' }));
+    expect(signal.aborted).toBe(true);
+    await act(async () => reject(new Error('cancelled')));
+  });
+
   it('loads tasks, reports a confirmed fresh state and keeps technical administration hidden', async () => {
     render(<App />);
     expect(screen.getByText('board-loading')).toBeInTheDocument();
@@ -462,7 +584,12 @@ describe('App', () => {
     fireEvent.click(screen.getByText('test-lifecycle'));
     await waitFor(() => expect(screen.queryByText('Existing task')).not.toBeInTheDocument());
     fireEvent.click(screen.getByText('test-filter-all'));
-    await waitFor(() => expect(mockedApi.getTasks).toHaveBeenLastCalledWith('all'));
+    await waitFor(() =>
+      expect(mockedApi.getTasks).toHaveBeenLastCalledWith(
+        'all',
+        expect.objectContaining({ signal: expect.any(AbortSignal) })
+      )
+    );
     fireEvent.click(screen.getByText('test-lifecycle'));
     await waitFor(() =>
       expect(mockedApi.transitionTaskLifecycle).toHaveBeenCalledWith('1', 'complete', 7)

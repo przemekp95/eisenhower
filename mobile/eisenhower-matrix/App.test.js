@@ -831,6 +831,69 @@ afterEach(async () => {
     });
   });
 
+  it('offers two priorities for the same draft without making another request', async () => {
+    const review = {question:'owner', options:[{value:0,urgent:true,important:true},{value:1,urgent:true,important:false}]};
+    ai.suggestTaskQuadrant.mockResolvedValue({urgent:true,important:true,review});
+    const {getByPlaceholderText,getByTestId,queryByTestId,findByText} = await render(<App />);
+    await findByText('Seed task');
+    await fireEvent.changeText(getByPlaceholderText('Tytuł zadania'), 'Rozmowa');
+    await fireEvent.press(getByTestId('suggest-task-button'));
+    await findByText(/Kto powinien/);
+    expect(getByTestId('new-task-urgent-switch').props.value).toBe(false);
+    await fireEvent.press(getByTestId('choose-priority-1'));
+    expect(ai.suggestTaskQuadrant).toHaveBeenCalledTimes(1);
+    expect(getByTestId('new-task-urgent-switch').props.value).toBe(true);
+    expect(getByTestId('new-task-important-switch').props.value).toBe(false);
+    expect(queryByTestId('choose-priority-1')).toBeNull();
+    await fireEvent.press(getByTestId('suggest-task-button'));
+    await fireEvent.changeText(getByPlaceholderText('Opis'), 'Nowa informacja');
+    expect(queryByTestId('choose-priority-0')).toBeNull();
+  });
+
+  it('sends a bounded description only for the specific contextual suggestion', async () => {
+    const { getByPlaceholderText, getByTestId, queryByTestId, findByText } = await render(<App />);
+    await findByText('Seed task');
+    expect(queryByTestId('suggest-context-button')).toBeNull();
+    await fireEvent.changeText(getByPlaceholderText('Tytuł zadania'), '  Opinia ');
+    await fireEvent.changeText(getByPlaceholderText('Opis'), '   ');
+    expect(queryByTestId('suggest-context-button')).toBeNull();
+    await fireEvent.changeText(getByPlaceholderText('Opis'), '  Tylko ja  ');
+    await fireEvent.press(getByTestId('suggest-task-button'));
+    await fireEvent.press(getByTestId('suggest-context-button'));
+    await fireEvent.press(getByTestId('suggest-task-button'));
+    expect(ai.suggestTaskQuadrant.mock.calls).toEqual([
+      ['Opinia'], ['Opinia\nContext: Tylko ja', true], ['Opinia'],
+    ]);
+    const long = '🌍'.repeat(600);
+    await fireEvent.changeText(getByPlaceholderText('Opis'), long);
+    await fireEvent.press(getByTestId('suggest-context-button'));
+    expect(ai.suggestTaskQuadrant).toHaveBeenLastCalledWith('Opinia\nContext: ' + '🌍'.repeat(484), true);
+    expect(getByPlaceholderText('Opis').props.value).toBe(long);
+  });
+
+  it('keeps a priority edited while a quick suggestion is pending', async () => {
+    let finish;
+    ai.suggestTaskQuadrant.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const { getByPlaceholderText, getByTestId, findByText } = await render(<App />);
+    await findByText('Seed task');
+    await fireEvent.changeText(getByPlaceholderText('Tytuł zadania'), 'Pilny termin');
+    await act(async () => { void fireEvent.press(getByTestId('suggest-task-button')); });
+    await fireEvent(getByTestId('new-task-urgent-switch'), 'valueChange', true);
+    await act(async () => finish({ urgent: false, important: false }));
+    expect(getByTestId('new-task-urgent-switch').props.value).toBe(true);
+  });
+
+  it('leaves the draft unchanged when a suggestion requires confirmation', async () => {
+    ai.suggestTaskQuadrant.mockResolvedValueOnce({ urgent: true, important: true, requiresConfirmation: true });
+    const { getByPlaceholderText, getByTestId, findByText } = await render(<App />);
+    await findByText('Seed task');
+    await fireEvent.changeText(getByPlaceholderText('Tytuł zadania'), 'Pilny termin');
+    await fireEvent.press(getByTestId('suggest-task-button'));
+    await findByText('Sprawdź priorytet. Sugestia AI jest niepewna.');
+    expect(getByTestId('new-task-urgent-switch').props.value).toBe(false);
+    expect(getByTestId('new-task-important-switch').props.value).toBe(false);
+  });
+
   it('requests quick AI suggestions, toggles remote flags and changes language', async () => {
     const { getByPlaceholderText, getByTestId, getByText } = await render(<App />);
 

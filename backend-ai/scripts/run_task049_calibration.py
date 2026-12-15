@@ -43,10 +43,6 @@ from app.rag.task049_evaluation import (
 from app.rag.models import AccessScope, RetrievalQuery
 
 
-def _digest(path: Path) -> str:
-  return sha256(path.read_bytes()).hexdigest()
-
-
 def _delete_collection(client: QdrantClient, manager: QdrantCollectionManager, name: str) -> None:
   aliases = {item.alias_name for item in client.get_aliases().aliases}
   if manager.alias in aliases:
@@ -79,13 +75,18 @@ def run_calibration(
   model_name: str,
   model_revision: str,
   device: str,
+  expected_policy_sha256: str | None = None,
   dataset_factory=None,
   candidate_factory=None,
   seed_commitment_field: str = "calibration_seed_sha256",
   schema_version: str = "task049-calibration-v1",
   evidence_scope: str = "synthetic_local_physical_candidate_calibration",
 ) -> dict:
-  policy = json.loads(policy_path.read_text(encoding="utf-8"))
+  raw_policy = policy_path.read_bytes()
+  policy_digest = sha256(raw_policy).hexdigest()
+  if expected_policy_sha256 is not None and policy_digest != expected_policy_sha256:
+    raise ValueError("Unexpected calibration policy digest")
+  policy = json.loads(raw_policy)
   seed = _read_seed(seed_path)
   if seed_commitment(seed) != policy[seed_commitment_field]:
     raise ValueError("TASK-049 calibration seed commitment mismatch")
@@ -233,7 +234,7 @@ def run_calibration(
       "dataset_documents_sha256": sha256(
         serialize_documents(dataset.documents).encode("utf-8")
       ).hexdigest(),
-      "policy_sha256": _digest(policy_path),
+      "policy_sha256": policy_digest,
       "source_git_sha": git_sha,
       "source_git_dirty": False,
       "model": {

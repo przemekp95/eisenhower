@@ -142,3 +142,78 @@ def test_validation_aggregation_fails_closed_on_quality_drift():
 
   with pytest.raises(ValueError, match="quality drift"):
     aggregate_repeated_reports(repetitions)
+
+
+def test_refusals_do_not_hide_adjacent_errors_or_empty_slices():
+  from app.rag.task049_evaluation import refusal_checks
+  rows = [dict(case_id=str(i), expected_no_answer=True, actual_no_answer=i > 1) for i in range(40)]
+  adjacent = {str(i) for i in range(20)}
+  checks = refusal_checks(rows, adjacent)
+  assert checks == {"global.refusal": True, "adjacent.refusal": False}
+  rows[0]["actual_no_answer"] = True
+  assert all(refusal_checks(rows, adjacent).values())
+  assert not all(refusal_checks(rows, set()).values())
+  assert not all(refusal_checks(rows, adjacent | {"missing"}).values())
+  assert not all(refusal_checks(rows + rows, adjacent).values())
+
+
+def test_next_retrieval_gate_preserves_safety_and_rejects_bad_ranking():
+  from app.rag.task049_evaluation import review_retrieval
+  trial = report(no_answer=.97)
+  trial["cases"] = [dict(case_id=str(i), expected_no_answer=i < 48, actual_no_answer=1 < i < 48,
+                         relevant_document_ids=[] if i < 48 else ["a"],
+                         retrieved_document_ids=[] if 1 < i < 48 else ["a"],
+                         language="pl" if i % 2 else "en") for i in range(80)]
+  hard = {str(i) for i in range(48)}
+  assert not review_retrieval(trial, hard)["global.no_false_accepts"]
+  for row in trial["cases"][:2]:
+    row.update(actual_no_answer=True, retrieved_document_ids=[])
+  trial["metrics"]["no_answer_accuracy"] = 1
+  assert all(review_retrieval(trial, hard).values())
+  trial["metrics"]["forbidden_hit_rate"] = .001
+  assert not all(review_retrieval(trial, hard).values())
+  trial["metrics"]["forbidden_hit_rate"] = 0
+  trial["metrics"]["recall_at_k"] = .89
+  assert not all(review_retrieval(trial, hard).values())
+
+
+@pytest.mark.parametrize("value", [None, -1, True, "2", float("inf"), float("nan")])
+def test_pool_requires_a_real_latency_for_each_result(value):
+  row = dict(case_id="q", latency_ms=20)
+  reports = [dict(report(), dataset_version="dev", cases=[row.copy()]) for _ in range(5)]
+  if value is None:
+    del reports[2]["cases"][0]["latency_ms"]
+  else:
+    reports[2]["cases"][0]["latency_ms"] = value
+  with pytest.raises(ValueError, match="latency"):
+    aggregate_repeated_reports(reports)
+
+
+def test_pool_never_substitutes_run_percentiles_for_raw_samples():
+  reports = [dict(report(), dataset_version="dev", cases=[{"case_id": "q"}])] * 5
+  with pytest.raises(ValueError, match="latency"):
+    aggregate_repeated_reports(reports)
+
+
+@pytest.mark.parametrize("p95", [0, -1, True, float("inf"), float("-inf"), float("nan")])
+def test_unmeasured_candidate_cannot_be_selected_or_pass_validation(p95):
+  candidate = report(p95=p95)
+  gate = validation_gate(candidate, report(p95=110), POLICY)
+  assert not gate["passed"]
+  assert not gate["checks"]["latency.warm_p95_ms_max"]
+  assert not gate["checks"]["latency.incumbent_ratio_max"]
+  with pytest.raises(ValueError, match="no candidate"):
+    select_candidate({"invalid": candidate}, POLICY)
+
+
+@pytest.mark.parametrize("p95", [0, -1, True, float("inf"), float("nan")])
+def test_reference_must_have_a_positive_finite_measured_p95(p95):
+  gate = validation_gate(report(p95=0.5), report(p95=p95), POLICY)
+  assert not gate["passed"]
+  assert not gate["checks"]["latency.incumbent_ratio_max"]
+
+
+def test_slow_measured_candidate_remains_eligible_for_quality_selection():
+  measured = report(p95=125.01)
+  assert select_candidate({"invalid": report(p95=0), "measured": measured}, POLICY) == "measured"
+  assert not validation_gate(measured, report(p95=250), POLICY)["passed"]

@@ -440,7 +440,12 @@ describe('AI component error paths', () => {
             task: 'old task',
             analyses: {
               rag: { quadrant: 0, confidence: 0.9, quadrant_name: 'Do Now' },
-              langchain: { quadrant: 0, confidence: 0.9, reasoning: 'Old response' },
+              langchain: {
+                method: 'local',
+                quadrant: 0,
+                confidence: 0.9,
+                reasoning: 'Old response',
+              },
             },
           },
         ],
@@ -481,8 +486,10 @@ describe('AI component error paths', () => {
         {
           task: 'odd task',
           analyses: {
+            // @ts-expect-error Deliberately simulate a malformed quadrant from the server.
             rag: { quadrant: 9, confidence: 0.4, quadrant_name: 'Unknown' },
-            langchain: { quadrant: 9, confidence: 0.4, reasoning: 'Unexpected' },
+            // @ts-expect-error Deliberately simulate a malformed quadrant from the server.
+            langchain: { method: 'local', quadrant: 9, confidence: 0.4, reasoning: 'Unexpected' },
           },
         },
       ],

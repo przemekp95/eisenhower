@@ -8,6 +8,7 @@ from .models import (
   GenerationRequest,
   KnowledgeAnswerRequest,
   KnowledgeAnswerResponse,
+  RetrievalHit,
   RetrievalQuery,
   RetrievalSummary,
 )
@@ -60,6 +61,29 @@ class RagAnalysisService:
       hits, retrieval = self._retrieve(task, scope, limit=self.retrieval_limit)
     except RerankerUnavailable:
       return self._fallback(task, RetrievalSummary(), "reranker_unavailable")
+    return self._analyze_hits(
+      task, hits, retrieval, language=language, known_state=known_state,
+      previous_output_statements=previous_output_statements, freshness_requirement=freshness_requirement,
+    )
+
+  def analyze_for_evaluation(
+    self, task: str, scope: AccessScope, *, language: str, project_id: str | None, limit: int,
+  ) -> tuple[list[RetrievalHit], AnalyzeResult]:
+    """Score the same scoped hits sent to generation. Propagate retrieval failures."""
+    hits, summary = self._retrieve(task, scope, limit=limit, project_id=project_id)
+    return hits, self._analyze_hits(task, hits, summary, language=language)
+
+  def _analyze_hits(
+    self,
+    task: str,
+    hits: list[RetrievalHit],
+    retrieval: RetrievalSummary,
+    *,
+    language: str,
+    known_state: list[KnownStatement] | None = None,
+    previous_output_statements: list[KnownStatement] | None = None,
+    freshness_requirement: str = "snapshot_sufficient",
+  ) -> AnalyzeResult:
     if freshness_requirement == "current_world_required":
       delta = InformationDelta(
         status="freshness_unverified",

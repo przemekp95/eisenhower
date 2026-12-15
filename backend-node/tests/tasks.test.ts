@@ -1036,15 +1036,7 @@ describe('task routes', () => {
   });
 
   it('returns 500 when listing tasks fails', async () => {
-    jest.spyOn(TaskModel, 'find').mockReturnValue({
-      sort: () => ({
-        limit: () => ({
-          lean: async () => {
-            throw 'list failure';
-          },
-        }),
-      }),
-    } as never);
+    jest.spyOn(MongooseTaskRepository.prototype, 'listPage').mockRejectedValueOnce('list failure');
 
     const response = await api.get('/tasks');
 

@@ -10,7 +10,7 @@ Production is fail-closed to `APP_ENV=production` plus `AUTH_MODE=oidc`.
 Only `gateway` publishes a host port. MongoDB, Qdrant, Node, every FastAPI role,
 MCP and n8n remain private. The gateway exposes the web application, explicit
 API/AI/MCP/identity paths, the Calendar OAuth callback, and the single Calendar
-webhook. n8n is enabled only by the `n8n` profile.
+webhook. n8n starts with the application.
 
 MongoDB is canonical. Qdrant is a rebuildable projection. Calendar state
 changes and the outbox remain transactional in Node; n8n performs private

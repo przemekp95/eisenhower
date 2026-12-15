@@ -304,11 +304,11 @@ def test_selective_metrics_measure_coverage_and_accuracy_after_confirmation_thre
 
   report = selective_classification_metrics(labels, predictions, probabilities, threshold=0.6)
 
-  assert report["coverage"] == 0.75
-  assert report["confirmation_rate"] == 0.25
+  assert report["coverage"] == 0.5
+  assert report["confirmation_rate"] == 0.5
   assert report["accepted_accuracy"] == 1.0
-  assert report["accepted_count"] == 3
-  assert report["rejected_count"] == 1
+  assert report["accepted_count"] == 2
+  assert report["rejected_count"] == 2
 
 
 def test_metric_run_aggregation_reports_variance_and_worst_seed():

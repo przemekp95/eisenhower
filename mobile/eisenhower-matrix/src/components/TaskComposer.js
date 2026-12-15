@@ -1,3 +1,4 @@
+import { suggestionContext } from '@eisenhower/api-client';
 import React from 'react';
 import { Pressable, Switch, Text, TextInput, View } from 'react-native';
 import styles from '../styles/appStyles';
@@ -7,6 +8,8 @@ export default function TaskComposer({
   onChangeTask,
   onAddTask,
   onSuggest,
+  review,
+  onChoose,
   onScan,
   onOpenAITools,
   suggestDisabled,
@@ -14,6 +17,9 @@ export default function TaskComposer({
   toolsDisabled,
   t,
 }) {
+  const context = suggestionContext(newTask.title, newTask.description);
+  const label = context?.excerpt ? t.suggestWithExcerpt : t.suggestWithDescription;
+  const labels = [t.quadrantDoNow, t.quadrantDelegate, t.quadrantSchedule, t.quadrantEliminate];
   return (
     <View style={styles.form}>
       <TextInput
@@ -50,6 +56,20 @@ export default function TaskComposer({
           onValueChange={(value) => onChangeTask('important', value)}
         />
       </View>
+      {review ? (
+        <View>
+          <Text accessibilityLiveRegion="polite" style={styles.switchLabel}>{t.priorityQuestions[review.question]}</Text>
+          <View style={styles.actions}>
+            {review.options.map(option => (
+              <Pressable key={option.value} testID={`choose-priority-${option.value}`}
+                accessibilityRole="button" accessibilityLabel={labels[option.value]}
+                onPress={() => onChoose(option)} style={styles.secondaryButton}>
+                <Text style={styles.secondaryButtonText}>{labels[option.value]}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : null}
       <View style={styles.actions}>
         <Pressable testID="add-task-button" accessibilityRole="button" accessibilityLabel={t.addTask} onPress={onAddTask} style={styles.primaryButton}>
           <Text style={styles.primaryButtonText}>{t.addTask}</Text>
@@ -59,12 +79,25 @@ export default function TaskComposer({
           accessibilityRole="button"
           accessibilityLabel={t.suggest}
           accessibilityState={{ disabled: suggestDisabled }}
-          onPress={onSuggest}
+          onPress={() => onSuggest()}
           disabled={suggestDisabled}
           style={[styles.secondaryButton, suggestDisabled && styles.disabledButton]}
         >
           <Text style={styles.secondaryButtonText}>{t.suggest}</Text>
         </Pressable>
+        {context ? (
+          <Pressable
+            testID="suggest-context-button"
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            accessibilityState={{ disabled: suggestDisabled }}
+            onPress={() => onSuggest(context)}
+            disabled={suggestDisabled}
+            style={[styles.secondaryButton, suggestDisabled && styles.disabledButton]}
+          >
+            <Text style={styles.secondaryButtonText}>{label}</Text>
+          </Pressable>
+        ) : null}
         <Pressable
           testID="scan-task-button"
           accessibilityRole="button"

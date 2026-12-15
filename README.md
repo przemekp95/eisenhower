@@ -115,13 +115,12 @@ Before starting the root Docker Compose stack, copy `.env.example` to `.env` and
 
 The standard backend AI development environment installs `requirements-dev.txt`, which includes core runtime and test/audit tools but excludes research frameworks. Install `requirements-experimental.txt` separately only to run the opt-in LangChain/MinIO experiments.
 
-The canonical application graph is `compose.yaml` for both development and production. Set
+Development and production use one application stack in `compose.yaml`. No startup profile is required. Set
 `APP_ENV` and `AUTH_MODE` explicitly; production accepts only OIDC. The default graph exposes
 one host port from `gateway`; MongoDB, Qdrant, Node, FastAPI, n8n, Prometheus,
 Grafana and OAuth2 Proxy have no host ports.
 
 ```bash
-docker compose --env-file .env config
 docker compose --env-file .env up -d --wait
 ```
 
@@ -141,7 +140,9 @@ operators and supply unique `ADMIN_OIDC_CLIENT_SECRET` and
 refreshed every minute and expires after 15 minutes; the gateway forwards refreshed
 cookies so role revocation is re-evaluated within that bounded session window.
 
-AMD and NVIDIA are standalone provider projects, not overlays of the application topology:
+### Optional GPU provider administration
+
+Only operators provisioning a separate inference provider need the commands below.
 
 ```bash
 docker compose --env-file .env -f deploy/inference/compose.amd.yaml --profile inference-amd up -d
@@ -160,9 +161,9 @@ Per-service fallback:
 3. `web`: `cd web && npm ci && npm run dev`
 4. `mobile`: `cd mobile/eisenhower-matrix && npm ci && npm run start`
 
-The AI service is fully local. It uses a frozen multilingual MiniLM encoder plus a small PyTorch MLP head for quadrant classification, stores trained artifacts under `MODEL_CACHE_DIR`, and uses Tesseract for OCR. There is no OpenAI or native C++ classifier path in the default stack. The default MiniLM encoder is preloaded into the Docker image cache outside `/app`, so the compose bind mount does not hide it at runtime. Provider and training maintenance is private operator functionality and is not exposed in web or mobile product interfaces.
+The AI service is fully local. It loads one classifier from its approved generation (legacy MiniLM MLP or [MiniLM INT8 with TF-IDF and logistic regression](docs/adr/0001-classifier-admission.md)), stores trained artifacts under `MODEL_CACHE_DIR`, and uses Tesseract for OCR. There is no OpenAI or native C++ classifier path in the default stack. The default MiniLM encoder is preloaded into the Docker image cache outside `/app`, so the compose bind mount does not hide it at runtime. Provider and training maintenance is private operator functionality and is not exposed in web or mobile product interfaces.
 
-The classifier has one direct four-class contract: `0 Do Now`, `1 Delegate`, `2 Schedule`, `3 Delete`. It is not decomposed into two independently trained axes. Its versioned PL/EN evaluation set is separate from training data and from any RAG golden set. Retraining calibrates the MLP, compares it with a cosine-centroid embedding baseline and the incumbent artifact, and only promotes a candidate that passes macro/per-class and calibration gates. The API always returns one of the four quadrants; low calibrated confidence is exposed additively through `requires_confirmation` and `confidence_status`.
+The classifier has one direct four-class contract: `0 Do Now`, `1 Delegate`, `2 Schedule`, `3 Delete`. It is not decomposed into two independently trained axes. Its versioned PL/EN evaluation set is separate from training data and from any RAG golden set. Retraining calibrates the classifier, compares it with a cosine-centroid embedding baseline and any loaded incumbent, and only promotes a candidate that passes macro/per-class and calibration gates. The API always returns one of the four quadrants; low calibrated confidence is exposed additively through `requires_confirmation` and `confidence_status`.
 
 Run the reproducible local benchmark (semantic-grouped stratified five-fold validation, five training seeds, a disjoint calibration slice, and the standalone PL/EN evaluation) with:
 
@@ -173,7 +174,7 @@ PYTHONPATH=. python scripts/benchmark_classifier.py --output /tmp/eisenhower-cla
 
 This report is local classifier evidence only. The bundled 32-example synthetic set is a development smoke set, not canonical production evidence. It does not exercise RAG and does not prove that any artifact is deployed in production.
 
-Production promotion is fail-closed. `compose.yaml` requires an externally supplied, read-only evaluation file (`AI_EVALUATION_FILE`) and its approved SHA-256 (`LOCAL_MODEL_APPROVED_EVALUATION_SHA256`). A production evaluation must be frozen, independent from training, dual-annotated by two humans, have both raw agreement and Cohen's kappa of at least `0.80`, contain at least 240 examples, and contain at least 30 examples for every language/class slice. The default MiniLM encoder is pinned to the immutable Hugging Face revision `e8f8c211226b894fcb81acc59f3b34ba3efd5f42`, and saved MLP artifacts from another encoder revision are rejected. Training-management endpoints are disabled in that production compose profile; approved retraining is an explicit offline operation. The liveness and readiness endpoints are `/health/live` and `/health/ready`.
+Production promotion is fail-closed. `compose.yaml` requires an externally supplied, read-only evaluation file (`AI_EVALUATION_FILE`) and its approved SHA-256 (`LOCAL_MODEL_APPROVED_EVALUATION_SHA256`). A production evaluation must be frozen, independent from training, reviewed by two people or a [separate local model panel](docs/adr/0001-classifier-admission.md#frozen-panel-evidence), have both raw agreement and Cohen's kappa of at least `0.80`, contain at least 240 examples, and contain at least 30 examples for every language/class slice. The default MiniLM encoder is pinned to the immutable Hugging Face revision `e8f8c211226b894fcb81acc59f3b34ba3efd5f42`, and saved classifier artifacts from another encoder revision are rejected. Training-management endpoints are disabled in the production stack; approved retraining is an explicit offline operation. The liveness and readiness endpoints are `/health/live` and `/health/ready`.
 
 The human packet is under `backend-ai/evaluation/production-v1/`. Give each annotator only `pool.jsonl`, one separate blank response file, and `annotation-guide.md`; keep `internal-strata.jsonl`, model output, and the other annotator's file hidden until both blind files are complete and hashed. After human adjudication, `scripts/finalize_annotations.py` produces a still-unapproved candidate and `scripts/freeze_evaluation.py` requires a named human approval before it emits the canonical dataset and SHA-256 manifest. Neither script can turn blank annotations into production evidence.
 
@@ -230,11 +231,17 @@ can send the received ETag in `If-Match` on `PUT /tasks/:id` or `DELETE /tasks/:
 returns `412` with `code=task_revision_conflict` and does not mutate the task. For compatibility,
 legacy requests without `If-Match` remain accepted while clients migrate to conditional writes.
 
-`GET /tasks` still returns the historical JSON array. Optional `limit` (1-200) and opaque `cursor`
-query parameters add cursor pagination without changing that body shape. When another page exists,
-the response exposes `X-Next-Cursor` and an RFC 8288-style `Link` header. In OIDC mode list, update
-and delete operations always scope records by both `tenantId` and `ownerId`; production rejects a
-host-selected static authentication mode.
+Both `GET /tasks` (owned, default 100) and `GET /tasks/delegated` (assigned to the caller,
+default 200) return JSON arrays scoped to the tenant. Both accept `limit` (1–200) and an opaque
+`cursor`. Follow the `Link` header or pass `X-Next-Cursor` back with the same route and lifecycle
+filter until the header disappears. Owned tasks sort by creation time, delegated tasks by status
+update time in MongoDB or task update time in PostgreSQL. All orders use descending timestamps
+and descending IDs to break ties. Concurrent updates can move tasks between pages.
+
+The shared client requests 200 tasks per page and stops with an error after 100 pages if more
+remain. The web calendar reuses the active owned list when available. The local gateway enables
+gzip for task list JSON from 1 KiB. No shared response cache is used. Updates and deletes retain
+tenant and owner checks. Production rejects a host-selected static authentication mode.
 
 `POST /tasks` accepts a scoped `Idempotency-Key`. An exact replay returns the original task, while
 reusing the key with another payload returns `409`. Deleting an idempotently created task retains

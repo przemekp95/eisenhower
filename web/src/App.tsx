@@ -182,19 +182,41 @@ function AppContent() {
   const [taskView, setTaskView] = useState<TaskView>('owned');
   const [activeSection, setActiveSection] = useState<AppSection>('tasks');
 
+  const currentLoad = useRef<AbortController | null>(null);
   const loadTasks = async (
     filter: TaskLifecycleFilter = lifecycleFilter,
     view: TaskView = taskView
   ) => {
+    currentLoad.current?.abort();
+    currentLoad.current = new AbortController();
+    const { signal } = currentLoad.current;
+    setTasks([]);
     setLoadState('loading');
     setLoadError('');
     try {
-      const nextTasks =
-        view === 'delegated' ? await getDelegatedTasks(filter) : await getTasks(filter);
-      setTasks(nextTasks);
+      const list = view === 'delegated' ? getDelegatedTasks : getTasks;
+      let received = 0;
+      // Append only unread rows so late responses cannot undo local edits or deletes.
+      const append = (page: Task[]) => {
+        setTasks((current) => {
+          const ids = new Set(current.map((task) => task._id));
+          return [...current, ...page.filter((task) => !ids.has(task._id))];
+        });
+      };
+      const nextTasks = await list(filter, {
+        signal,
+        onPage(page, hasMore) {
+          if (signal.aborted || !hasMore) return;
+          append(page);
+          received += page.length;
+        },
+      });
+      if (signal.aborted) return;
+      append(nextTasks.slice(received));
       setLastSyncedAt(new Date());
       setLoadState('ready');
     } catch (issue) {
+      if (signal.aborted) return;
       const message = safeMessage(issue, 'load', t);
       setLoadError(message);
       setLoadState(message === t('status.offline') ? 'offline' : 'error');
@@ -203,10 +225,12 @@ function AppContent() {
 
   useEffect(() => {
     void loadTasks(lifecycleFilter, taskView);
+    return () => currentLoad.current?.abort();
   }, [lifecycleFilter, taskView]);
 
   useEffect(() => {
     const offline = () => {
+      currentLoad.current?.abort();
       setLoadState('offline');
       setLoadError(t('status.offline'));
     };
@@ -217,12 +241,14 @@ function AppContent() {
       window.removeEventListener('offline', offline);
       window.removeEventListener('online', online);
     };
-  }, [t]);
+  }, [t, lifecycleFilter, taskView]);
 
   const handleAddTask = async (task: TaskInput, idempotencyKey?: string) => {
     try {
+      const scope = currentLoad.current;
       const created = await createTask(task, idempotencyKey);
-      setTasks((current) => [created, ...current]);
+      if (scope !== currentLoad.current) return;
+      setTasks((current) => [created, ...current.filter((row) => row._id !== created._id)]);
       setLastSyncedAt(new Date());
     } catch (issue) {
       throw new Error(safeMessage(issue, 'save', t));
@@ -422,7 +448,9 @@ function AppContent() {
         ) : null}
         {activeSection === 'integrations' ? (
           <div className="mt-4">
-            <CalendarSyncPanel />
+            <CalendarSyncPanel
+              activeTasks={taskView === 'owned' && lifecycleFilter === 'active' ? tasks : undefined}
+            />
           </div>
         ) : null}
         {activeSection === 'account' ? (

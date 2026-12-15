@@ -169,8 +169,22 @@ function renderMatrix(overrides: Partial<React.ComponentProps<typeof Matrix>> = 
     <LanguageProvider>
       <Matrix
         tasks={[
-          { _id: '1', title: 'Urgent task', description: 'desc', urgent: true, important: true },
-          { _id: '2', title: 'Later task', description: 'desc', urgent: false, important: true },
+          {
+            lifecycleState: 'active',
+            _id: '1',
+            title: 'Urgent task',
+            description: 'desc',
+            urgent: true,
+            important: true,
+          },
+          {
+            lifecycleState: 'active',
+            _id: '2',
+            title: 'Later task',
+            description: 'desc',
+            urgent: false,
+            important: true,
+          },
         ]}
         loading={false}
         onAddTask={jest.fn().mockResolvedValue(undefined)}
@@ -214,8 +228,52 @@ describe('Matrix', () => {
     });
   });
 
+  it('shows a local precedent only for matching owned tasks with consistent priorities', () => {
+    const task = {
+      _id: 'p',
+      title: 'Review',
+      description: 'Report',
+      urgent: true,
+      important: true,
+      lifecycleState: 'active' as const,
+    };
+    const draft = () => {
+      fireEvent.change(screen.getByPlaceholderText(/Tytuł zadania/i), {
+        target: { value: ' Review ' },
+      });
+      expect(screen.queryByText(/Takie samo zadanie/)).not.toBeInTheDocument();
+      fireEvent.change(screen.getByPlaceholderText(/Opis/i), { target: { value: 'Report' } });
+    };
+    const conflict = renderMatrix({ tasks: [task, { ...task, _id: 'q', urgent: false }] });
+    draft();
+    expect(screen.queryByText(/Takie samo zadanie/)).not.toBeInTheDocument();
+    conflict.unmount();
+    const delegated = renderMatrix({ tasks: [task], taskView: 'delegated' });
+    draft();
+    expect(screen.queryByText(/Takie samo zadanie/)).not.toBeInTheDocument();
+    delegated.unmount();
+    renderMatrix({ tasks: [task] });
+    draft();
+    expect(screen.getByText(/Takie samo zadanie.*Zrób teraz/)).toBeInTheDocument();
+    expect(classifyTask).not.toHaveBeenCalled();
+  });
+
+  it('treats a legacy task without lifecycle metadata as active', () => {
+    const legacy = {
+      _id: 'legacy',
+      title: 'Legacy',
+      description: '',
+      urgent: true,
+      important: false,
+    };
+    // @ts-expect-error Older responses predate the required lifecycle field.
+    renderMatrix({ tasks: [legacy] });
+    expect(screen.getByRole('button', { name: 'Przeciągnij zadanie Legacy' })).toBeEnabled();
+  });
+
   it('renders quadrants and tasks', () => {
     renderMatrix();
+    expect(screen.getByRole('navigation', { name: 'Cykl życia zadań' })).toBeInTheDocument();
 
     expect(screen.getByText(/Zrób teraz/i)).toBeInTheDocument();
     expect(screen.getByText('Urgent task')).toBeInTheDocument();
@@ -346,8 +404,22 @@ describe('Matrix', () => {
       <LanguageProvider>
         <Matrix
           tasks={[
-            { _id: '1', title: 'Hand off alert', description: '', urgent: true, important: false },
-            { _id: '2', title: 'Plan roadmap', description: '', urgent: false, important: true },
+            {
+              lifecycleState: 'active',
+              _id: '1',
+              title: 'Hand off alert',
+              description: '',
+              urgent: true,
+              important: false,
+            },
+            {
+              lifecycleState: 'active',
+              _id: '2',
+              title: 'Plan roadmap',
+              description: '',
+              urgent: false,
+              important: true,
+            },
           ]}
           loading={false}
           onAddTask={jest.fn()}
@@ -578,6 +650,7 @@ describe('Matrix', () => {
       tasks: [
         {
           _id: '1',
+          lifecycleState: 'active',
           title: 'Old title',
           description: 'Old description',
           urgent: true,
@@ -610,7 +683,14 @@ describe('Matrix', () => {
       .mockRejectedValueOnce('offline');
     const view = renderMatrix({
       tasks: [
-        { _id: '1', title: 'Task', description: 'Description', urgent: true, important: true },
+        {
+          lifecycleState: 'active',
+          _id: '1',
+          title: 'Task',
+          description: 'Description',
+          urgent: true,
+          important: true,
+        },
       ],
       onUpdateTask,
       onDeleteTask,
@@ -657,7 +737,16 @@ describe('Matrix', () => {
 
   it('keeps the drag handle separate from task action buttons', () => {
     renderMatrix({
-      tasks: [{ _id: 'drag', title: 'Move me', description: '', urgent: false, important: false }],
+      tasks: [
+        {
+          lifecycleState: 'active',
+          _id: 'drag',
+          title: 'Move me',
+          description: '',
+          urgent: false,
+          important: false,
+        },
+      ],
     });
 
     const card = screen.getByRole('article');
@@ -670,7 +759,16 @@ describe('Matrix', () => {
   it('localizes Polish toggle labels and visible pressed states', () => {
     localStorage.setItem('eisenhower-language', 'pl');
     renderMatrix({
-      tasks: [{ _id: 'pl', title: 'Raport', description: '', urgent: true, important: false }],
+      tasks: [
+        {
+          lifecycleState: 'active',
+          _id: 'pl',
+          title: 'Raport',
+          description: '',
+          urgent: true,
+          important: false,
+        },
+      ],
     });
 
     expect(
@@ -684,7 +782,16 @@ describe('Matrix', () => {
   it('localizes English toggle labels and visible pressed states', () => {
     localStorage.setItem('eisenhower-language', 'en');
     renderMatrix({
-      tasks: [{ _id: 'en', title: 'Report', description: '', urgent: false, important: true }],
+      tasks: [
+        {
+          lifecycleState: 'active',
+          _id: 'en',
+          title: 'Report',
+          description: '',
+          urgent: false,
+          important: true,
+        },
+      ],
     });
 
     expect(screen.getByRole('button', { name: 'Toggle urgent for Report' })).toHaveTextContent(
@@ -695,7 +802,7 @@ describe('Matrix', () => {
     );
   });
 
-  it('applies AI suggestion to the task form', async () => {
+  it('clarifies a title before changing draft flags and shares the description only on request', async () => {
     classifyTask.mockResolvedValue({
       task: 'urgent client deadline',
       urgent: true,
@@ -704,6 +811,10 @@ describe('Matrix', () => {
       quadrant_name: 'Do Now',
       timestamp: new Date().toISOString(),
       method: 'local-minilm',
+      confidence_status: 'accepted',
+      local_scores: { 0: 0.74, 1: 0.2, 2: 0.05, 3: 0.01 },
+      similar_examples_used: 0,
+      top_similar_examples: [],
     });
 
     render(
@@ -723,11 +834,33 @@ describe('Matrix', () => {
     });
     fireEvent.click(screen.getByText(/Zasugeruj kwadrant/i));
 
+    const alternative = await screen.findByRole('button', { name: 'Wybierz: Deleguj' });
+    expect(screen.getAllByRole('checkbox')[0]).not.toBeChecked();
+    expect(screen.getByText(/Kto powinien/)).toBeInTheDocument();
+    fireEvent.click(alternative);
+    expect(screen.getAllByRole('checkbox')[0]).toBeChecked();
+    expect(screen.getAllByRole('checkbox')[1]).not.toBeChecked();
+    expect(classifyTask).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByPlaceholderText('Opis'), { target: { value: '📝'.repeat(530) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Zasugeruj z fragmentem opisu' }));
+    expect(classifyTask).toHaveBeenLastCalledWith(
+      'urgent client deadline\nContext: ' + '📝'.repeat(468)
+    );
     await waitFor(() => {
       const checkboxes = screen.getAllByRole('checkbox');
       expect(checkboxes[0]).toBeChecked();
       expect(checkboxes[1]).toBeChecked();
     });
+    fireEvent.change(screen.getByPlaceholderText('Opis'), { target: { value: 'Tylko ja' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Zasugeruj z opisem' }));
+    await waitFor(() =>
+      expect(classifyTask).toHaveBeenLastCalledWith('urgent client deadline\nContext: Tylko ja')
+    );
+    fireEvent.click(screen.getByText(/Zasugeruj kwadrant/i));
+    await screen.findByRole('button', { name: 'Wybierz: Deleguj' });
+    expect(classifyTask).toHaveBeenLastCalledWith('urgent client deadline');
+    fireEvent.change(screen.getByPlaceholderText('Opis'), { target: { value: 'zmiana' } });
+    expect(screen.queryByText(/Kto powinien/)).not.toBeInTheDocument();
   });
 
   it('opens the assistant from an owned task and persists only the confirmed patch', async () => {
@@ -942,7 +1075,16 @@ describe('Matrix', () => {
     render(
       <LanguageProvider>
         <Matrix
-          tasks={[{ _id: '1', title: 'Task', description: '', urgent: true, important: true }]}
+          tasks={[
+            {
+              lifecycleState: 'active',
+              _id: '1',
+              title: 'Task',
+              description: '',
+              urgent: true,
+              important: true,
+            },
+          ]}
           loading={false}
           onAddTask={jest.fn()}
           onUpdateTask={onUpdateTask}

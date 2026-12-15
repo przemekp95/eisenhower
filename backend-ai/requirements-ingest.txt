@@ -1,16 +1,16 @@
 # Offline/bounded ingestion, OCR and Docling worker.
 -r requirements-knowledge.txt
-pillow==12.3.0
+pillow==13.0.0
 pytesseract==0.3.13
 torchvision==0.28.0+cpu
-docling==2.119.0
+docling==2.145.0
 onnxruntime==1.28.0
-unstructured[docx,pptx]==0.25.2
+unstructured[docx,pptx]==0.27.39
 unstructured-inference==1.6.13
 https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl#sha256=1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85
 pdf2image==1.17.0
 pi-heif==1.4.0
 pikepdf==10.11.0
 pdfminer.six==20260107
-pypdf==6.16.1
+pypdf==6.21.4
 python-magic==0.4.27

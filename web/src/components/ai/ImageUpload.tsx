@@ -94,7 +94,6 @@ export default function ImageUpload({ onTasksExtracted }: Props) {
         classified_tasks: selected.map(({ selected: _selected, ...task }) => ({
           ...task,
           text: task.text.trim(),
-          quadrant: Number(task.quadrant),
         })),
       };
       const response = await onTasksExtracted(reviewedResult);
@@ -184,7 +183,9 @@ export default function ImageUpload({ onTasksExtracted }: Props) {
                 id={`ocr-quadrant-${index}`}
                 value={task.quadrant}
                 onChange={(event) =>
-                  updateReviewTask(index, { quadrant: Number(event.target.value) })
+                  updateReviewTask(index, {
+                    quadrant: Number(event.target.value) as ReviewTask['quadrant'],
+                  })
                 }
                 className="rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-white"
               >

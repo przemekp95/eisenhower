@@ -186,6 +186,8 @@ function main() {
   const venv = resolve(root, process.env.BACKEND_AI_VENV || 'backend-ai/venv');
   const pip = resolveExecutable(root, process.env.BACKEND_AI_PIP || join(venv, 'bin', 'pip'));
   prepareNodeDependencies({ force, npm, root });
+  // NLTK rejects group-writable LlamaIndex corpora. Preserve stricter caller masks.
+  process.umask(process.umask() | 0o022);
   preparePythonDependencies({ force, pip, python, root, venv });
 }
 

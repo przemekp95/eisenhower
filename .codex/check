@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+case "${1:-}" in
+  quick) exec .codex/verify --scope pipeline ;;
+  full) exec .codex/verify ;;
+  plan|changed) exec node .github/scripts/local-check.mjs "$1" "${2:-origin/dev}" ;;
+  *) echo "usage: .codex/check quick|plan|changed|full [base]" >&2; exit 2 ;;
+esac

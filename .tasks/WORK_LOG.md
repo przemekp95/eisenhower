@@ -1,5 +1,64 @@
 # Completion log
 
+2026-12-15 — TASK-092 applied whole-code evidence checks to standalone dense knowledge searches.
+
+2026-12-15 — TASK-091 reconciled classifier panel counts with frozen language groups and aggregate contextual results.
+
+2026-12-15 — TASK-090 aligned full evaluation with scoped generation and checked annotated excerpts.
+
+2026-12-15 — TASK-089 introduced prospective v4 retrieval requirements and paired stage measurements.
+
+2026-12-15 — TASK-088 rejected invalid retrieval p95 measurements during selection and validation.
+
+2026-12-15 — TASK-087 made fresh qualification failures visible to command-line callers after evidence capture.
+
+2026-12-15 — TASK-086 extended direct navigation while preserving the full-command check and final identifier checks.
+
+2026-12-15 — TASK-085 expanded bounded direct lookups without changing the configured retrieval strategy.
+
+2026-12-15 — TASK-084 added paired retrieval checks and rejected incomplete latency evidence. No promotion or serving change.
+
+2026-12-15 — TASK-083 reproduced the private hybrid training snapshot through the offline builder. No serving changes or release approval.
+
+2026-12-15 — TASK-082 aligned knowledge-answer evidence with the single-citation prompt. Replayed 512 synthetic queries with a deterministic provider stub.
+
+2026-12-15 — TASK-081 preserved exact titles for direct document lookups without changing confidence thresholds.
+
+2026-12-15 — TASK-080 skipped unnecessary reranking on unsupported evidence and checked classifier admission with isolated signed requests.
+
+2026-12-15 — TASK-079 shared final identifier checks across application and evaluation retrieval. No change to release authorization.
+
+2026-12-15 — TASK-078 separated replay from fresh retrieval inputs. Indexed questions improved recall but failed the development screen.
+
+2026-12-14 — TASK-077 measured local reranking and strengthened development report verification. CPU latency alone did not qualify either reranker.
+
+2026-12-14 — TASK-076 tightened title confirmation and offline evidence checks. No change to release authorization.
+
+2026-12-14 — TASK-075 added full-pool stability checks and scoped identifier replay. No production activation or threshold relaxation.
+
+2026-12-14 — TASK-074 checked evaluator agreement, title confidence and retrieval negatives. The selected offline head requested clarification on 221/270 titles. Retrieval completeness remains insufficient. No release.
+
+2026-12-14 — TASK-073 added bilingual priority clarification. On reused synthetic data the expanded model covered 237/271 titles in two choices. The local retrieval grader with retry refused 79/80 unsupported queries but retained only 51/80 complete answers. No model promotion.
+
+2026-12-14 — TASK-072 added replayable local panel evidence with separate title and context checks, 0.98 for Delete and 60% context coverage. On 48 adjacent negatives the offline retrieval experiment refused 38, below 95%. Keep historical validation sealed and artifacts unchanged.
+
+2026-12-14 — TASK-071 added separate local machine review pools, title-only comparison and one-shot mobile context. None of the three candidates passed every slice. Offline RAG tests found four false returns on adjacent topics. No production artifact, retrieval policy or live environment changed.
+
+2026-12-14 — TASK-070 added grouped out-of-fold calibration, a machine-only screen, stricter discard decisions, mobile draft protection and batched RAG reads. Synthetic restore and API rollback passed. The candidate missed automatic coverage and RAG missed answerability and latency. Production qualification, physical release APK and live rollout remain open.
+
+2026-12-14 — TASK-069 paginated both lists, added query budgets and a PostgreSQL delegation index, enabled gateway gzip and shared progressive web results. Three isolated runs fetched 1,000 owned tasks in five requests and all 250 delegated tasks in two. No live migration or deployment.
+
+2026-12-14 — TASK-068 added resumable offline comparison using three local model reviewers. Reports remain machine-only and separate from the human admission process. No change to deployment or to the running classifier.
+
+2026-12-14 — TASK-068 calibrated the example classifier limit at 1536 MiB for concurrent classification and 40 MP OCR after reproducing OOM at 768 MiB. Verified Compose rendering. No running service was changed.
+
+2026-12-14 — TASK-068 added the offline hybrid builder, bundle checks, startup inference and isolated HTTP tests under 768 MiB. The candidate remains development-only pending two independent human annotations per task and production admission.
+
+2026-12-14 — TASK-068 follow-up. Added strict web type checking to the build and corrected the lifecycle filter label. Rechecked quality thresholds on load, compared hybrid classifiers with a separate bilingual supplement, aligned optional description context and added local priority review. Independent labels and candidate acceptance remain open.
+
+2026-12-14 — TASK-068 retained one application startup through compose.yaml and removed the separate local overlay.
+
+2026-12-14 — TASK-068 implementation candidate. Added production evaluation checks, SQLite closure, offline comparison, opt-in context, local core and pipeline checks. Independent labels, approved replacement artifacts and deployed acceptance remain open.
 2026-09-08 — TASK-062 staging endpoint milestone: Issued the correct first-level ACM certificate, removed the unused nested-name certificate, exposed the existing Poland-hosted OIDC and AI services through Cloudflare Tunnel, preserved local and staging Keycloak callbacks, configured disabled GitHub staging inputs, added the missing web runtime contract under RED-GREEN, and kept deployment blocked on DNS convergence, a fresh exact SHA and commit/push authorization.
 
 2026-09-08 — TASK-062 identity milestone: Replaced CDK's helper-Lambda OIDC provider with a tested native provider, deployed and read back the shared identity stack and bounded staging/production roles, created the disabled GitHub staging environment, and recorded the owner's decision that pending tax read-back no longer blocks staging while the technical-input, EU-only, USD 38, production and card boundaries remain intact.

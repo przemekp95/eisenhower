@@ -1,3 +1,9 @@
+import {
+  priorityReview,
+  suggestionContext,
+  type PriorityReview,
+  type Quadrant,
+} from '@eisenhower/api-client';
 import { FormEvent, useMemo, useRef, useState } from 'react';
 import { DropResult } from '@hello-pangea/dnd';
 import { classifyTask, OCRResult } from '../services/api';
@@ -26,10 +32,13 @@ export function useMatrixController({
   translate,
 }: UseMatrixControllerOptions) {
   const [newTask, setNewTask] = useState<TaskInput>(EMPTY_TASK);
+  const [review, setReview] = useState<PriorityReview | null>(null);
+  const context = suggestionContext(newTask.title, newTask.description);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [createPending, setCreatePending] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const suggestionId = useRef(0);
   const createPendingRef = useRef(false);
   const createOperationKeyRef = useRef<string | null>(null);
   const ocrOperationKeysRef = useRef(new Map<string, string>());
@@ -63,11 +72,20 @@ export function useMatrixController({
     [translate]
   );
 
+  const invalidateSuggestion = () => {
+    suggestionId.current += 1;
+    setReview(null);
+    setAiLoading(false);
+    setAiError(null);
+  };
+
   const resetNewTask = () => {
+    invalidateSuggestion();
     setNewTask(EMPTY_TASK);
   };
 
   const updateNewTaskField = <Key extends keyof TaskInput>(key: Key, value: TaskInput[Key]) => {
+    invalidateSuggestion();
     createOperationKeyRef.current = null;
     setNewTask((current) => ({ ...current, [key]: value }));
   };
@@ -104,24 +122,39 @@ export function useMatrixController({
     }
   };
 
-  const handleSuggest = async () => {
+  const choosePriority = (choice: Quadrant) => {
+    invalidateSuggestion();
+    createOperationKeyRef.current = null;
+    setNewTask((current) => ({ ...current, ...quadrantToTaskState(choice) }));
+  };
+
+  const handleSuggest = async (text?: string) => {
     if (!newTask.title.trim()) {
       return;
     }
 
+    const requestId = ++suggestionId.current;
+    setReview(null);
     setAiLoading(true);
     setAiError(null);
     try {
-      const prediction = await classifyTask(newTask.title);
+      const prediction = await classifyTask(text ?? newTask.title.trim());
+      if (requestId !== suggestionId.current) return;
+      const next = priorityReview(prediction, { withDescription: Boolean(text) });
+      if (next) {
+        setReview(next);
+        return;
+      }
+      createOperationKeyRef.current = null;
       setNewTask((current) => ({
         ...current,
         urgent: prediction.urgent,
         important: prediction.important,
       }));
     } catch {
-      setAiError(translate('ai.analysis.failed'));
+      if (requestId === suggestionId.current) setAiError(translate('ai.analysis.failed'));
     } finally {
-      setAiLoading(false);
+      if (requestId === suggestionId.current) setAiLoading(false);
     }
   };
 
@@ -190,6 +223,9 @@ export function useMatrixController({
   };
 
   return {
+    review,
+    context,
+    choosePriority,
     aiError,
     aiLoading,
     createError,
