@@ -161,8 +161,14 @@ def test_next_retrieval_gate_preserves_safety_and_rejects_bad_ranking():
   from app.rag.task049_evaluation import review_retrieval
   trial = report(no_answer=.97)
   trial["cases"] = [dict(case_id=str(i), expected_no_answer=i < 48, actual_no_answer=1 < i < 48,
+                         relevant_document_ids=[] if i < 48 else ["a"],
+                         retrieved_document_ids=[] if 1 < i < 48 else ["a"],
                          language="pl" if i % 2 else "en") for i in range(80)]
   hard = {str(i) for i in range(48)}
+  assert not review_retrieval(trial, hard)["global.no_false_accepts"]
+  for row in trial["cases"][:2]:
+    row.update(actual_no_answer=True, retrieved_document_ids=[])
+  trial["metrics"]["no_answer_accuracy"] = 1
   assert all(review_retrieval(trial, hard).values())
   trial["metrics"]["forbidden_hit_rate"] = .001
   assert not all(review_retrieval(trial, hard).values())

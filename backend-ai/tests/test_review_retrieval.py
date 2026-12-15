@@ -133,3 +133,59 @@ def test_paired_screen_keeps_required_adjacent_examples(tmp_path, monkeypatch, c
   path.write_text(json.dumps(data))
   assert cli.main() == 1
   assert not json.loads(capsys.readouterr().out)["checks"]["development.pl.sample"]
+
+
+def semantic_trial(tmp_path, monkeypatch, retrieval, total):
+  path = paired_trial(tmp_path, monkeypatch, total)
+  data = json.loads(path.read_text())
+  for i in range(5):
+    key = f"fast-{i}"
+    data["configurations"][key]["semantic_verifier"] = {"kind": "llm", "model": "local"}
+    run = data["reports"][key]
+    run["retrieval_latencies_ms"] = {row["case_id"]: retrieval for row in run["cases"]}
+    reference = data["reports"][f"reference-{i}"]
+    for row in reference["cases"]:
+      row["latency_ms"] = 500
+    fill_hits(reference)
+  path.write_text(json.dumps(data))
+  return path
+
+
+@pytest.mark.parametrize(("retrieval", "total", "code"), [
+  (125, 250, 0), (125.01, 200, 1), (100, 250.01, 1),
+])
+def test_llm_requires_both_stage_budgets(tmp_path, monkeypatch, capsys, retrieval, total, code):
+  semantic_trial(tmp_path, monkeypatch, retrieval, total)
+  assert cli.main() == code
+  result = json.loads(capsys.readouterr().out)
+  assert result["checks"]["latency.retrieval_p95_ms_max"] == (retrieval <= 125)
+  assert result["checks"]["latency.warm_p95_ms_max"] == (total <= 250)
+
+
+@pytest.mark.parametrize("value", [None, False, 0, 201, float("nan")])
+def test_llm_requires_valid_per_case_stage_evidence(tmp_path, monkeypatch, value):
+  path = semantic_trial(tmp_path, monkeypatch, 100, 200)
+  data = json.loads(path.read_text())
+  timings = data["reports"]["fast-3"]["retrieval_latencies_ms"]
+  if value is None:
+    timings.pop("pl-0")
+  else:
+    timings["pl-0"] = value
+  path.write_text(json.dumps(data))
+  with pytest.raises(SystemExit) as exc:
+    cli.main()
+  assert exc.value.code == 2
+
+
+@pytest.mark.parametrize(("stage", "expected"), [(35, 0), (66, 1)])
+def test_ratio_compares_retrieval_on_both_sides(tmp_path, monkeypatch, capsys, stage, expected):
+  path = semantic_trial(tmp_path, monkeypatch, stage, 188.26)
+  data = json.loads(path.read_text())
+  for i in range(5):
+    reference = data["reports"][f"reference-{i}"]
+    for row in reference["cases"]:
+      row["latency_ms"] = 109.61
+    fill_hits(reference)
+  path.write_text(json.dumps(data))
+  assert cli.main() == expected
+  assert json.loads(capsys.readouterr().out)["p95_ratio"] == stage / 109.61

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from app.rag.evaluation import EvaluationCaseResult, evaluate_results
 from app.rag.golden import parse_golden_dataset
+from app.rag.retrieval_policy import current_policy, retrieval_stage_p95
 from app.rag.task049_evaluation import aggregate_repeated_reports, review_retrieval, validation_gate
 
 
@@ -39,10 +40,15 @@ def verify_report(questions, report):
     raise ValueError("Incomplete cases or inconsistent metrics")
 
 
-def _development_checks(questions, report):
+def _policy():
+  path = Path(__file__).resolve().parents[1] / "evaluation/retrieval-task049-v1/policy.json"
+  return current_policy(json.loads(path.read_bytes()))
+
+
+def _development_checks(questions, report, stage):
   adjacent = {q.case_id for q in questions
               if {"category:adjacent", "category:fresh-adjacent"}.intersection(q.tags)}
-  return review_retrieval(report, adjacent)
+  return review_retrieval(report, adjacent, stage=stage)
 
 
 def _series(data, questions, name):
@@ -57,30 +63,33 @@ def _series(data, questions, name):
   runs = [data["reports"][key] for key in keys]
   for run in runs:
     verify_report(questions, run)
-  return aggregate_repeated_reports(runs)
+  stage = retrieval_stage_p95(configs[0], runs)
+  cleaned = [{k: v for k, v in run.items() if k != "retrieval_latencies_ms"} for run in runs]
+  return aggregate_repeated_reports(cleaned), stage
 
 
 def compare_series(data, questions, candidate, incumbent):
   """Apply validation thresholds to development data without opening validation."""
   if candidate == incumbent:
     raise ValueError("Expected distinct retrieval series")
-  trial = _series(data, questions, candidate)
-  reference = _series(data, questions, incumbent)
+  trial, stage = _series(data, questions, candidate)
+  reference, reference_stage = _series(data, questions, incumbent)
   p95 = trial["metrics"]["latency_ms"]["p95"]
   baseline = reference["metrics"]["latency_ms"]["p95"]
   if min(p95, baseline) <= 0:
     raise ValueError("Expected positive measured p95 values")
-  policy = Path(__file__).resolve().parents[1] / "evaluation/retrieval-task049-v1/policy.json"
-  gate = validation_gate(trial, reference, json.loads(policy.read_bytes()))
-  pooled = {"cases": trial["repetitions"][0]["cases"], "metrics": trial["metrics"]}
-  screen = _development_checks(questions, pooled)
+  gate = validation_gate(trial, reference, _policy(), stage=stage, reference_stage=reference_stage)
+  pooled = dict(trial, cases=trial["repetitions"][0]["cases"])
+  screen = _development_checks(questions, pooled, stage)
   gate["checks"].update({f"development.{key}": passed for key, passed in screen.items()})
   return {
     "scope": "development_only",
     "checks": gate["checks"],
     "candidate_p95_ms": p95,
+    "retrieval_p95_ms": stage or p95,
     "incumbent_p95_ms": baseline,
-    "p95_ratio": p95 / baseline,
+    "incumbent_retrieval_p95_ms": reference_stage or baseline,
+    "p95_ratio": (stage or p95) / (reference_stage or baseline),
   }
 
 
@@ -102,9 +111,11 @@ def main():
       return 0 if all(comparison["checks"].values()) else 1
     report = data["reports"][args.candidate]
     verify_report(questions, report)
+    config = data.get("configurations", {}).get(args.candidate, {})
+    stage = retrieval_stage_p95(config, [report])
+    checks = _development_checks(questions, report, stage)
   except (KeyError, TypeError, ValueError) as error:
     parser.error(f"Invalid development report: {error}")
-  checks = _development_checks(questions, report)
   print(json.dumps(checks, indent=2))
   return 0 if all(checks.values()) else 1
 

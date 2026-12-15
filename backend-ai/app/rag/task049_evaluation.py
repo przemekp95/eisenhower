@@ -12,6 +12,7 @@ import unicodedata
 from .golden import GoldenCase
 from .hybrid import HybridRetriever, RetrievalConfidencePolicy
 from .models import SourceDocument
+from .retrieval_policy import current_policy, decision_checks
 
 
 _CATEGORY_COUNTS = {
@@ -459,7 +460,7 @@ def _measured_p95(value: object) -> bool:
   return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value < float("inf")
 
 
-def _absolute_checks(report: dict, policy: dict) -> dict[str, bool]:
+def _absolute_checks(report: dict, policy: dict, *, stage: float | None = None) -> dict[str, bool]:
   try:
     metrics = report["metrics"]
     global_policy = policy["global"]
@@ -485,6 +486,15 @@ def _absolute_checks(report: dict, policy: dict) -> dict[str, bool]:
       checks[f"language_{language}.mrr_at_k_min"] = (
         language_metrics["mrr"] >= language_policy["mrr_at_k_min"]
       )
+    if policy.get("schema_version") == "task050-policy-v4":
+      checks.update(decision_checks(report, policy))
+      if stage is not None:
+        checks["latency.retrieval_p95_ms_max"] = (
+          _measured_p95(stage) and stage <= latency_policy["warm_p95_ms_max"]
+        )
+        checks["latency.warm_p95_ms_max"] = (
+          _measured_p95(p95) and p95 <= latency_policy["with_llm_p95_ms_max"]
+        )
     for metric_name, maximum in safety_policy.items():
       report_name = metric_name.removesuffix("_max")
       checks[f"safety.{metric_name}"] = metrics[report_name] <= maximum
@@ -519,8 +529,9 @@ def select_candidate(reports: dict[str, dict], policy: dict) -> str:
   return max(ranked, key=lambda item: (item[0], item[1]))[1]
 
 
-def validation_gate(challenger: dict, incumbent: dict, policy: dict) -> dict:
-  checks = _absolute_checks(challenger, policy)
+def validation_gate(challenger: dict, incumbent: dict, policy: dict, *,
+                    stage: float | None = None, reference_stage: float | None = None) -> dict:
+  checks = _absolute_checks(challenger, policy, stage=stage)
   try:
     candidate_metrics = challenger["metrics"]
     incumbent_metrics = incumbent["metrics"]
@@ -542,6 +553,9 @@ def validation_gate(challenger: dict, incumbent: dict, policy: dict) -> dict:
         )
     candidate_p95 = candidate_metrics["latency_ms"]["p95"]
     incumbent_p95 = incumbent_metrics["latency_ms"]["p95"]
+    if policy.get("schema_version") == "task050-policy-v4":
+      candidate_p95 = candidate_p95 if stage is None else stage
+      incumbent_p95 = incumbent_p95 if reference_stage is None else reference_stage
     checks["latency.incumbent_ratio_max"] = (
       _measured_p95(candidate_p95) and _measured_p95(incumbent_p95)
       and candidate_p95 / incumbent_p95 <= policy["latency"]["incumbent_ratio_max"]
@@ -602,17 +616,17 @@ def refusal_checks(rows: list[dict], adjacent: set[str]) -> dict[str, bool]:
   }
 
 
-def review_retrieval(report: dict, adjacent: set[str]) -> dict[str, bool]:
+def review_retrieval(report: dict, adjacent: set[str], *, stage: float | None = None) -> dict[str, bool]:
   """Prospective development screen. Leave the committed validation policies sealed."""
-  policy = {
-    "global": {"recall_at_k_min": .90, "mrr_at_k_min": .80, "no_answer_accuracy_min": .95},
+  policy = current_policy({
+    "global": {"recall_at_k_min": .90, "mrr_at_k_min": .80},
     "languages": {"recall_at_k_min": .85, "mrr_at_k_min": .75},
     "latency": {"warm_p95_ms_max": 125},
     "safety": {"forbidden_hit_rate_max": 0, "stale_hit_rate_max": 0,
                "isolation_violation_rate_max": 0, "document_duplicate_rate_max": 0},
-  }
+  })
   rows = report["cases"]
-  checks = _absolute_checks(report, policy)
+  checks = _absolute_checks(report, policy, stage=stage)
   checks.update(refusal_checks(rows, adjacent))
   for lang in ("pl", "en"):
     subset = [row for row in rows if row["language"] == lang]

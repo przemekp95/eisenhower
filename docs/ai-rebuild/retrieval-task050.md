@@ -14,6 +14,27 @@ failure is quality: eight Polish semantic paraphrases and one English paraphrase
 unstructured English no-answer questions still received unrelated evidence. Tuning further on the observed
 qualification packet would invalidate it, so the attempt stops here.
 
+## TASK-089 — prospective retrieval policy v4
+
+Require at least 98% correct return or abstain decisions on unique cases.
+Reject any result on an unanswerable question. For each of Polish and English,
+at least 95% of answerable questions must retrieve every relevant document.
+Use counts before rounding. For example, 15/16 fails even if the global
+decision score is 95/96. Keep Recall@5 ≥ 0.90, MRR@5 ≥ 0.80, language floors,
+non-inferiority and zero safety violations. Development screening also requires
+at least 20 adjacent negatives per language. Keep the existing sealed policies.
+
+Warm retrieval p95 must be at most 125 ms and, in paired comparisons,
+at most 0.60 times reference retrieval p95. For an additional LLM check,
+record `semantic_verifier` as `{"kind":"llm","model":"actual-model-id"}`
+in each development configuration. Each run must include a
+`retrieval_latencies_ms` object mapping every case ID to its measured
+retrieval time. Case `latency_ms` includes the verifier and has a separate
+pooled p95 limit of 250 ms. Keep both timings from the same request.
+Report the ratio of retrieval stages as `p95_ratio`. Require stable decisions
+across five runs and verify user-visible latency before release. The fixed
+TASK-050 candidate has no LLM stage and uses the 125 ms limit.
+
 ## TASK-084 — paired development measurements
 
 From backend-ai run
@@ -26,7 +47,7 @@ Record the actual provider, revision, precision and hardware with the experiment
 The command verifies all ten rankings and their metrics against the same case
 digest. It requires stable results per series and pools every raw case latency
 before computing each p95. It checks the bilingual development screen together
-with the absolute, non-inferiority and relative limits in the TASK-049 policy.
+with the v4 limits above and the inherited TASK-049 non-inferiority limits.
 Exit 1 reports failed checks. Exit 2 reports invalid evidence. A successful
 comparison is development evidence only. The command cannot establish that
 a named reference is the serving model, verify hardware or certify warm-up.
@@ -106,9 +127,10 @@ diagnostics. For a historical run, pass `--replay` to
 `scripts/run_task050_qualification.py` with the original v2 policy and seed.
 The resulting scope is `historical_replay_only`.
 
-For a new attempt, freeze the candidate commit and a private copy of
-`evaluation/retrieval-task050-v1/policy-v2.json` before scoring. Change only
-`schema_version` to `task050-policy-v3`, replace `qualification_seed_sha256`
+For a new attempt, freeze the candidate commit and a private policy before scoring.
+Apply `app.rag.retrieval_policy.current_policy` to the parsed JSON from
+`evaluation/retrieval-task050-v1/policy-v2.json` to create v4. Keep v3 for
+previously frozen packets. In the new copy replace `qualification_seed_sha256`
 with the SHA-256 of a new private seed, and add `questions_sha256` for the
 exact bytes of a private UTF-8 JSON array. Supply that file via
 `--questions FILE` alongside `--policy POLICY --seed-file SEED --output RESULT`.
@@ -211,7 +233,7 @@ data and a newly sealed qualification packet—not relaxed thresholds or reuse o
 
 Run `venv/bin/python -m scripts.review_retrieval DIRECTORY CANDIDATE` from backend-ai on a development directory with report.json and matching cases.jsonl. It exits nonzero on any failed check. Retain the original committed policies and sealed validation data for historical reproducibility. No development result authorizes promotion.
 
-Require at least 95% correct return or abstain decisions overall and at least 95% correct refusals both on all unanswerable cases and on the category:adjacent negatives alone. Include at least 20 adjacent negatives per language and answerable queries in both languages. Recall, MRR, latency, authorization, freshness and duplicate checks still apply. The test measures retrieval, excluding generated answers.
+Use the TASK-089 requirements above for new reviews. This screen excludes generated answers.
 
 ### TASK-073 development replay
 

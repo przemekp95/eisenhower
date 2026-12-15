@@ -1,5 +1,13 @@
 # Done
 
+## TASK-089: Separate retrieval errors and semantic verification budgets
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Added v4 decision, refusal and language coverage checks while preserving frozen evaluations.
+- Compared raw retrieval timings independently of the combined LLM budget. Rechecked development evidence. Coverage and stability still block promotion.
+
 ## TASK-088: Reject unusable retrieval timing evidence
 **Priority:** P0 | **Tags:** ai, retrieval
 

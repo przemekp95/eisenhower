@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-15 — TASK-089 introduced prospective v4 retrieval requirements and paired stage measurements.
+
 2026-12-15 — TASK-088 rejected invalid retrieval p95 measurements during selection and validation.
 
 2026-12-15 — TASK-087 made fresh qualification failures visible to command-line callers after evidence capture.

@@ -14,6 +14,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from scripts.run_task049_calibration import REPOSITORY_ROOT, run_calibration
 from app.rag.hybrid import identifiers
+from app.rag.retrieval_policy import current_policy
 from app.rag.task049_evaluation import (
   Task049Dataset,
   _absolute_checks,
@@ -49,8 +50,14 @@ def check_policy(policy, *, replay):
   commitment = policy.get("qualification_seed_sha256")
   expected = dict(historical, schema_version="task050-policy-v3",
                   qualification_seed_sha256=commitment, questions_sha256=policy.get("questions_sha256"))
+  if policy.get("schema_version") == "task050-policy-v4":
+    expected = current_policy(expected)
   if not _same_policy(policy, expected) or not isinstance(commitment, str) or commitment in reserved:
     raise ValueError("Fresh qualification requires unchanged gates and a distinct seed")
+
+
+def _dataset_version(policy: dict) -> str:
+  return policy["schema_version"].replace("-policy-", "-qualification-")
 
 
 def qualification_dataset(seed: bytes, policy: dict, path: Path) -> Task049Dataset:
@@ -82,7 +89,7 @@ def qualification_dataset(seed: bytes, policy: dict, path: Path) -> Task049Datas
     seen.add(normalized)
     replacements[key] = text
   cases = tuple(c.model_copy(update={
-    "task": replacements.get(c.case_id, c.task), "dataset_version": "task050-qualification-v3",
+    "task": replacements.get(c.case_id, c.task), "dataset_version": _dataset_version(policy),
   }) for c in base.cases)
   return Task049Dataset(cases, base.documents)
 
@@ -102,7 +109,7 @@ def main() -> int:
   parser.add_argument("--device", default="cuda")
   mode = parser.add_mutually_exclusive_group(required=True)
   mode.add_argument("--replay", action="store_true", help="Historical v2 evidence only")
-  mode.add_argument("--questions", type=Path, help="Frozen v3 replacement questions")
+  mode.add_argument("--questions", type=Path, help="Frozen v4 or legacy v3 replacement questions")
   args = parser.parse_args()
   raw = args.policy.read_bytes()
   policy = json.loads(raw)
@@ -123,7 +130,7 @@ def main() -> int:
     dataset_factory=factory,
     candidate_factory=build_task050_candidates,
     seed_commitment_field="qualification_seed_sha256",
-    schema_version="task050-replay-v1" if args.replay else "task050-qualification-v3",
+    schema_version="task050-replay-v1" if args.replay else _dataset_version(policy),
     evidence_scope="historical_replay_only" if args.replay else "synthetic_local_physical_qualification",
   )
   if args.replay:
