@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-15 — TASK-100 corrected chat token counting for mapping outputs. A separate Qwen4 single-passage screen still missed the semantic gate (46/48, one false acceptance).
+
 2026-12-15 — TASK-099 preserved mobile drafts and OCR retry identity, reconciled changes during calendar creation and closed the literal-answer shortcut in the v5 development review. No deployment.
 
 2026-12-15 — TASK-098 removed hash-order rounding drift in BM25. A separate offline AMD dense retrieval run met the paired latency limits but failed refusal checks.

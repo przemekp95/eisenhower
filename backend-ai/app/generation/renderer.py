@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -61,7 +62,7 @@ class HuggingFaceTokenCounter:
       tokenize=True,
       add_generation_prompt=True,
     )
-    return len(tokens)
+    return len(tokens["input_ids"] if isinstance(tokens, Mapping) else tokens)
 
 
 class PromptRenderer:

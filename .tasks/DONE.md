@@ -1,5 +1,14 @@
 # Done
 
+## TASK-100: Count chat input tokens across tokenizer formats
+**Priority:** P0 | **Tags:** ai, rag
+
+### Delivered
+
+- Count chat token IDs for both mapping and sequence tokenizer outputs. Protect whole-chunk removal at the context limit.
+- Replayed both prompt stages for 47 development queries with hits. All kept both passages. All 46 available historical execution IDs matched. One historical server error had no ID.
+- No change to model settings, release status or qualifying thresholds.
+
 ## TASK-099: Preserve user intent across delayed and repeated operations
 **Priority:** P1 | **Tags:** reliability, mobile, web, calendar, ai
 
