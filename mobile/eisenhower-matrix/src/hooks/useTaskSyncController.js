@@ -77,6 +77,7 @@ export default function useTaskSyncController() {
   const [newTask, setNewTask] = useState(EMPTY_TASK);
   const tasksRef = useRef([]);
   const delegatedTasksRef = useRef([]);
+  const submittedDrafts = useRef(new WeakSet());
   const syncInFlightRef = useRef(null);
   const suggestionInFlightRef = useRef(false);
 
@@ -435,36 +436,48 @@ export default function useTaskSyncController() {
   };
 
   const handleAddTask = async () => {
-    if (!newTask.title.trim()) {
+    // Each edit produces a new object. Two presses on one draft share one intent.
+    if (!newTask.title.trim() || submittedDrafts.current.has(newTask)) {
       return;
     }
-
+    submittedDrafts.current.add(newTask);
     const clientOperationId = createClientOperationId();
     const localTask = createTaskRecord(
       language,
       { ...newTask, clientOperationId },
       `local-${clientOperationId}`,
     );
-    await persistTasks([localTask, ...tasksRef.current], t.pendingSyncNotice);
+    try {
+      await persistTasks([localTask, ...tasksRef.current], t.pendingSyncNotice);
+    } catch {
+      submittedDrafts.current.delete(newTask);
+      tasksRef.current = removeTask(tasksRef.current, localTask);
+      setTasks(tasksRef.current);
+      setNotice(t.draftSaveFailed);
+      return;
+    }
 
+    setNewTask(current => current === newTask ? EMPTY_TASK : current);
+    let nextTasks;
+    let nextNotice;
     try {
       const remoteTask = await createRemoteTask(
         taskToRemotePayload(localTask),
         language,
         clientOperationId,
       );
-      await persistTasks(
-        upsertTask(removeTask(tasksRef.current, localTask), remoteTask),
-        t.syncedRemote,
-      );
+      nextTasks = upsertTask(removeTask(tasksRef.current, localTask), remoteTask);
+      nextNotice = t.syncedRemote;
     } catch (error) {
-      await persistTasks(
-        upsertTask(tasksRef.current, markTaskSyncFailed(localTask, error)),
-        t.cachedLocal,
-      );
+      nextTasks = upsertTask(tasksRef.current, markTaskSyncFailed(localTask, error));
+      nextNotice = t.cachedLocal;
     }
-
-    setNewTask(EMPTY_TASK);
+    // A failed cache refresh must not enqueue another create after remote success.
+    try {
+      await persistTasks(nextTasks, nextNotice);
+    } catch {
+      setNotice(t.pendingSyncNotice);
+    }
   };
 
   const choosePriority = ({ urgent, important }) => {

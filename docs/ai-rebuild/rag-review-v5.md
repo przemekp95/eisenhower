@@ -41,8 +41,10 @@ nearest-rank pooled p95. No reference speedup is required in this development sc
   provider error, an invalid citation or a refusal carrying content blocks a pass.
   A genuine refusal after retrieval counts as correct on an unanswerable question.
 - Automatic checks bind the one claim to the visible citation, expected terms, numbers
-  and structured identifiers. They cannot establish semantic entailment. Paraphrases
-  remain pending until reviewed. The optional panel must use all three local reviewers,
+  and structured identifiers. They cannot establish semantic entailment. Every mechanically valid
+  answer, including a verbatim excerpt or a single expected term, remains pending
+  until reviewed. Only automatic_answer_pass can pass without ballots.
+  The panel must use all three local reviewers,
   each grading every emitted answer against its question and cited excerpt, blinded to
   the reference labels. Require two affirmative votes per answer. A panel cannot override
   failed checks. Model votes do not constitute a human attestation.

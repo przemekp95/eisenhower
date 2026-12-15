@@ -13,7 +13,7 @@ module.exports = {
     '!src/taskMigrationCli.ts',
     // Nest decorators and Fastify glue are exercised by the exact HTTP contract
     // harness and BDD suite. Istanbul reports synthetic decorator branches, so
-    // the 100% unit-coverage gate remains focused on executable application,
+    // the unit-coverage gate remains focused on executable application,
     // domain, persistence, and provider logic.
     '!src/app.ts',
     '!src/app.module.ts',

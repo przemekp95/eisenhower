@@ -1,3 +1,4 @@
+import { enqueueCalendarTaskEvent, reviseUnboundCreation } from '../application/calendarTaskOutbox';
 import mongoose, { type QueryFilter } from 'mongoose';
 import {
   CreateOperation,
@@ -25,7 +26,6 @@ import {
   CalendarBindingModel,
   CalendarConnectionModel,
   CalendarDomainAuditModel,
-  CalendarOutboxModel,
 } from '../models/calendar';
 
 type PersistedTask = Omit<Task, 'lifecycleState'> & {
@@ -43,28 +43,6 @@ function revisionFilter(expectedRevision: number) {
     return { $or: [{ revision: 0 }, { revision: { $exists: false } }] };
   }
   return { revision: expectedRevision };
-}
-
-async function enqueueCalendarTaskEvent(
-  session: mongoose.ClientSession,
-  scope: TaskScope,
-  task: StoredTask,
-  type: 'event_create' | 'event_update' | 'event_delete',
-) {
-  await CalendarOutboxModel.create([{
-    eventId: `task:${task._id}:${type}:${task.revision}`,
-    ...scope,
-    aggregateId: task._id,
-    aggregateRevision: task.revision,
-    type,
-    payload: {
-      taskId: task._id,
-      title: task.title,
-      lifecycleState: task.lifecycleState,
-      schedule: task.schedule ?? null,
-    },
-    status: 'pending',
-  }], { session });
 }
 
 function toStoredTask(task: PersistedTask): StoredTask {
@@ -192,6 +170,7 @@ export class MongooseTaskRepository implements TaskRepository {
         stored = toStoredTask(task.toObject() as PersistedTask);
         const binding = await CalendarBindingModel.exists({ ...scope, taskId: id }).session(session);
         if (binding) await enqueueCalendarTaskEvent(session, scope, stored, 'event_update');
+        else await reviseUnboundCreation(session, scope, stored);
       });
       return stored;
     } finally { await session.endSession(); }
@@ -238,6 +217,10 @@ export class MongooseTaskRepository implements TaskRepository {
         if (binding) {
           const type = ['archived', 'trashed'].includes(stored.lifecycleState) ? 'event_delete' : 'event_update';
           await enqueueCalendarTaskEvent(session, scope, stored, type);
+        } else {
+          const restoreScheduled = action === 'restore' && !!stored.schedule
+            && !!await CalendarConnectionModel.exists({ ...scope, status: 'active' }).session(session);
+          await reviseUnboundCreation(session, scope, stored, restoreScheduled);
         }
       });
       return stored ? { status: 'updated', task: stored } : { status: 'revision_conflict' };
@@ -264,19 +247,12 @@ export class MongooseTaskRepository implements TaskRepository {
         if (!task) return;
         stored = toStoredTask(task.toObject() as PersistedTask);
         const binding = await CalendarBindingModel.exists({ ...scope, taskId: id }).session(session);
-        const connection = binding
-          ? null
-          : await CalendarConnectionModel.exists({ ...scope, status: 'active' }).session(session);
-        const eventType = schedule
-          ? binding
-            ? 'event_update'
-            : connection
-              ? 'event_create'
-              : null
-          : binding
-            ? 'event_delete'
-            : null;
-        if (eventType) await enqueueCalendarTaskEvent(session, scope, stored, eventType);
+        if (binding) {
+          await enqueueCalendarTaskEvent(session, scope, stored, schedule ? 'event_update' : 'event_delete');
+        } else {
+          const connected = !!schedule && !!await CalendarConnectionModel.exists({ ...scope, status: 'active' }).session(session);
+          await reviseUnboundCreation(session, scope, stored, connected);
+        }
         await CalendarDomainAuditModel.create([{
           eventId: `task:${id}:schedule:${stored.revision}`,
           ...scope,

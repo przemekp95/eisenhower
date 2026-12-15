@@ -43,7 +43,7 @@ it('deduplicates OCR rows and retries failures with the same per-item idempotenc
   await act(async () => {
     first = await hook.current.handleOCRImport(result);
   });
-  expect(first).toEqual({ imported: 1, failed: 1 });
+  expect(first).toMatchObject({ imported: 1, failed: 1 });
   expect(onAddTask).toHaveBeenCalledTimes(2);
   expect(onAddTask.mock.calls[0][0]).toEqual({
     title: 'Escalate',
@@ -63,8 +63,39 @@ it('deduplicates OCR rows and retries failures with the same per-item idempotenc
   await act(async () => {
     retried = await hook.current.handleOCRImport(result);
   });
-  expect(retried).toEqual({ imported: 2, failed: 0 });
+  expect(onAddTask).toHaveBeenCalledTimes(3);
+  expect(retried).toMatchObject({ imported: 1, failed: 0 });
   expect(onAddTask.mock.calls[2][1]).toBe(failedKey);
+});
+
+it('replays a lost acknowledgement once per scan without duplicating persisted rows', async () => {
+  const saved = new Map<string, string>();
+  let loseReply = true;
+  const onAddTask = jest.fn(async ({ title }: { title: string }, key?: string) => {
+    saved.set(key!, title);
+    if (loseReply) {
+      loseReply = false;
+      throw new Error('reply lost after commit');
+    }
+  });
+  const { result: hook } = renderHook(() =>
+    useMatrixController({
+      tasks: [],
+      onAddTask,
+      onUpdateTask: jest.fn(),
+      translate: (key) => key,
+    })
+  );
+
+  await hook.current.handleOCRImport(result);
+  expect([...saved.values()]).toEqual(['Escalate', 'Plan']);
+  await hook.current.handleOCRImport(result);
+  expect([...saved.values()]).toEqual(['Escalate', 'Plan']);
+  expect(onAddTask).toHaveBeenCalledTimes(3);
+  loseReply = true;
+  await hook.current.handleOCRImport({ ...result });
+  await hook.current.handleOCRImport({ ...result });
+  expect([...saved.values()]).toEqual(['Escalate', 'Plan', 'Escalate', 'Plan', 'Escalate', 'Plan']);
 });
 
 it.each([true, false])(

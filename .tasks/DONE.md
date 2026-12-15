@@ -1,5 +1,16 @@
 # Done
 
+## TASK-099: Preserve user intent across delayed and repeated operations
+**Priority:** P1 | **Tags:** reliability, mobile, web, calendar, ai
+
+### Delivered
+
+- Test delayed mobile saves, failed storage, partial OCR retries and withdrawn calendar schedules.
+- Protect newer drafts and reconcile stale operations. Verify final state and independent retries.
+- Require semantic review of every mechanically valid v5 answer. Runtime generation and promotion stay disabled.
+
+---
+
 ## TASK-098: Preserve equivalent BM25 scores across hash seeds
 **Priority:** P0 | **Tags:** ai, rag, reliability
 

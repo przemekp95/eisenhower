@@ -41,7 +41,8 @@ export function useMatrixController({
   const suggestionId = useRef(0);
   const createPendingRef = useRef(false);
   const createOperationKeyRef = useRef<string | null>(null);
-  const ocrOperationKeysRef = useRef(new Map<string, string>());
+  // Group retries by the original scan, even when review edits create new payloads.
+  const ocrBatches = useRef(new WeakMap<OCRResult, Map<string, string | null>>());
 
   const newOperationKey = (source: string) =>
     `${source}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -158,57 +159,38 @@ export function useMatrixController({
     }
   };
 
-  const handleOCRImport = async (result: OCRResult) => {
-    const importedTasks = result.classified_tasks.reduce<Array<{ text: string; quadrant: number }>>(
-      (collection, detectedTask) => {
-        const title = detectedTask.text.trim();
-
-        if (!title) {
-          return collection;
-        }
-
-        const duplicate = collection.some(
-          (task) => task.text === title && task.quadrant === detectedTask.quadrant
-        );
-
-        if (duplicate) {
-          return collection;
-        }
-
-        collection.push({
-          text: title,
-          quadrant: detectedTask.quadrant,
-        });
-        return collection;
-      },
-      []
-    );
-
-    const persistedTasks: Array<{ text: string; quadrant: number }> = [];
+  const handleOCRImport = async (result: OCRResult, scan = result) => {
+    const operations = ocrBatches.current.get(scan) ?? new Map<string, string | null>();
+    ocrBatches.current.set(scan, operations);
+    const attempted = new Set<string>();
+    const completed: number[] = [];
+    let imported = 0;
     let failed = 0;
 
-    for (const detectedTask of importedTasks) {
-      const operation = `${detectedTask.text}\u0000${detectedTask.quadrant}`;
-      const idempotencyKey =
-        ocrOperationKeysRef.current.get(operation) ?? newOperationKey('web-ocr-import');
-      ocrOperationKeysRef.current.set(operation, idempotencyKey);
+    for (const [index, row] of result.classified_tasks.entries()) {
+      const title = row.text.trim();
+      if (!title) continue;
+      const operation = JSON.stringify([title, row.quadrant]);
+      const previous = operations.get(operation);
+      if (previous === null) {
+        completed.push(index);
+        continue;
+      }
+      if (attempted.has(operation)) continue;
+      attempted.add(operation);
+      const key = previous ?? newOperationKey('web-ocr-import');
+      operations.set(operation, key);
       try {
-        await onAddTask(
-          {
-            title: detectedTask.text,
-            description: '',
-            ...quadrantToTaskState(detectedTask.quadrant),
-          },
-          idempotencyKey
-        );
-        ocrOperationKeysRef.current.delete(operation);
-        persistedTasks.push(detectedTask);
+        await onAddTask({ title, description: '', ...quadrantToTaskState(row.quadrant) }, key);
+        operations.set(operation, null);
+        completed.push(index);
+        imported += 1;
       } catch {
         failed += 1;
       }
     }
 
-    return { imported: persistedTasks.length, failed };
+    return { imported, failed, completed };
   };
 
   const handleDragEnd = async (result: DropResult) => {

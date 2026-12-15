@@ -5,11 +5,14 @@ import { useLanguage } from '../../i18n/LanguageContext';
 export interface OCRImportSummary {
   imported: number;
   failed: number;
+  /** Indices in the submitted selection, including duplicates of successful rows. */
+  completed?: number[];
 }
 
 interface Props {
   onTasksExtracted: (
-    result: OCRResult
+    result: OCRResult,
+    scan: OCRResult
   ) => Promise<OCRImportSummary | number | void> | OCRImportSummary | number | void;
 }
 
@@ -96,11 +99,15 @@ export default function ImageUpload({ onTasksExtracted }: Props) {
           text: task.text.trim(),
         })),
       };
-      const response = await onTasksExtracted(reviewedResult);
+      const response = await onTasksExtracted(reviewedResult, reviewedSource);
       const summary: OCRImportSummary =
         typeof response === 'number'
           ? { imported: response, failed: selected.length - response }
           : (response ?? { imported: 0, failed: selected.length });
+      if (summary.completed) {
+        const saved = new Set(summary.completed.map((index) => selected[index]));
+        setReviewTasks((current) => current.filter((task) => !saved.has(task)));
+      }
       setStatus(copy.summary(summary.imported, summary.failed));
     } catch {
       setError(t('ai.ocr.failed'));
@@ -152,7 +159,7 @@ export default function ImageUpload({ onTasksExtracted }: Props) {
       <p className="max-w-2xl text-xs leading-5 text-white/55">{t('ai.ocr.privacy')}</p>
 
       {result ? (
-        <fieldset className="space-y-3" disabled={importing}>
+        <fieldset className="space-y-3" disabled={importing || loading}>
           <legend id="ocr-review-title" className="font-semibold text-white">
             {copy.review}
           </legend>
@@ -198,6 +205,7 @@ export default function ImageUpload({ onTasksExtracted }: Props) {
           ))}
           <button
             type="button"
+            disabled={reviewTasks.length === 0}
             onClick={() => void handleImport(result)}
             className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50"
           >

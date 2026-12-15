@@ -516,6 +516,84 @@ afterEach(async () => {
     expect(queryByTestId('sync-pending-local-1')).toBeNull();
   });
 
+  it.each(['success', 'offline'])('submits one operation and preserves later edits on %s', async outcome => {
+    storage.loadTasks.mockResolvedValue([]);
+    tasksApi.fetchRemoteTasks.mockResolvedValue([]);
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    tasksApi.createRemoteTask.mockImplementation(async task => {
+      await pending;
+      if (outcome === 'offline') throw new Error('offline');
+      return remoteTask(task);
+    });
+    const ui = await render(<App />);
+    await waitFor(() => expect(ui.getAllByText('Brak zadań w tym kwadrancie.')).toHaveLength(4));
+    const title = () => ui.getByPlaceholderText('Tytuł zadania');
+    const press = () => fireEvent.press(ui.getByTestId('add-task-button'));
+    await fireEvent.changeText(title(), 'Draft A');
+    await act(async () => { void press(); void press(); });
+    await waitFor(() => expect(tasksApi.createRemoteTask).toHaveBeenCalled());
+    await fireEvent.changeText(title(), 'Draft B');
+    await act(async () => release());
+    expect(title().props.value).toBe('Draft B');
+    expect(tasksApi.createRemoteTask).toHaveBeenCalledTimes(1);
+    const key = tasksApi.createRemoteTask.mock.calls[0][2];
+    if (outcome === 'offline') {
+      const queued = storage.saveTasks.mock.calls.at(-1)[0];
+      expect(queued).toMatchObject([{ title: 'Draft A', clientOperationId: key }]);
+    }
+    await fireEvent.changeText(title(), 'Draft A');
+    await press();
+    expect(tasksApi.createRemoteTask).toHaveBeenCalledTimes(2);
+    expect(tasksApi.createRemoteTask.mock.calls[1][2]).not.toBe(key);
+  });
+
+  it('protects edits made before the device finishes persisting the previous draft', async () => {
+    storage.loadTasks.mockResolvedValue([]);
+    tasksApi.fetchRemoteTasks.mockResolvedValue([]);
+    const ui = await render(<App />);
+    await waitFor(() => expect(ui.getAllByText('Brak zadań w tym kwadrancie.')).toHaveLength(4));
+    let release;
+    storage.saveTasks.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+    const title = () => ui.getByPlaceholderText('Tytuł zadania');
+    await fireEvent.changeText(title(), 'First');
+    await act(async () => { void fireEvent.press(ui.getByTestId('add-task-button')); });
+    expect(tasksApi.createRemoteTask).not.toHaveBeenCalled();
+    await fireEvent.changeText(title(), 'Next');
+    await act(async () => release());
+    expect(tasksApi.createRemoteTask).toHaveBeenCalledTimes(1);
+    expect(title().props.value).toBe('Next');
+  });
+
+  it('keeps a draft retryable when the initial local write fails', async () => {
+    storage.loadTasks.mockResolvedValue([]);
+    tasksApi.fetchRemoteTasks.mockResolvedValue([]);
+    const ui = await render(<App />);
+    await waitFor(() => expect(ui.getAllByText('Brak zadań w tym kwadrancie.')).toHaveLength(4));
+    storage.saveTasks.mockRejectedValueOnce(new Error('disk full'));
+    await fireEvent.changeText(ui.getByPlaceholderText('Tytuł zadania'), 'Retry draft');
+    await fireEvent.press(ui.getByTestId('add-task-button'));
+    expect(ui.getByPlaceholderText('Tytuł zadania').props.value).toBe('Retry draft');
+    expect(tasksApi.createRemoteTask).not.toHaveBeenCalled();
+    await fireEvent.press(ui.getByTestId('add-task-button'));
+    expect(tasksApi.createRemoteTask).toHaveBeenCalledTimes(1);
+    expect(storage.saveTasks.mock.calls.at(-1)[0]).toHaveLength(1);
+  });
+
+  it('does not requeue an acknowledged create if refreshing storage fails', async () => {
+    storage.loadTasks.mockResolvedValue([]);
+    tasksApi.fetchRemoteTasks.mockResolvedValue([]);
+    const ui = await render(<App />);
+    await waitFor(() => expect(ui.getAllByText('Brak zadań w tym kwadrancie.')).toHaveLength(4));
+    storage.saveTasks.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('disk full'));
+    await fireEvent.changeText(ui.getByPlaceholderText('Tytuł zadania'), 'Sent once');
+    await fireEvent.press(ui.getByTestId('add-task-button'));
+    expect(ui.getAllByText('Sent once')).toHaveLength(1);
+    tasksApi.fetchRemoteTasks.mockResolvedValue([remoteTask({ title: 'Sent once' })]);
+    await fireEvent.press(ui.getByTestId('retry-sync-button'));
+    expect(tasksApi.createRemoteTask).toHaveBeenCalledTimes(1);
+  });
+
   it('adds and deletes remote tasks', async () => {
     storage.loadTasks.mockResolvedValue([]);
     tasksApi.fetchRemoteTasks.mockResolvedValue([]);

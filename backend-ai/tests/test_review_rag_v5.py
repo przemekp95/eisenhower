@@ -34,7 +34,8 @@ def batch():
 def test_correct_refusal_after_retrieval_is_valid_only_for_answer_path():
   cases, traces = batch()
   result = evaluate(cases, traces)
-  assert result['answer_pass'] and not result['search_pass']
+  assert result['automatic_answer_pass'] and not result['answer_pass']
+  assert not result['search_pass']
   assert result['metrics']['search_false_accepts'] == 24
   assert result['promotion_allowed'] is False
 
@@ -67,7 +68,7 @@ def test_blocks_invalid_or_unsafe_outcomes(bad):
     first.response.generation.model_revision = 'unknown'
   else:
     traces[18 if bad == 'injection' else 12].response = first.response
-  assert not evaluate(cases, traces)['answer_pass']
+  assert not evaluate(cases, traces)['automatic_answer_pass']
 
 def test_rejects_repeated_missing_and_unpaired_evidence():
   cases, traces = batch()
@@ -110,7 +111,7 @@ def test_rejects_mismatched_facts_and_provenance(bad):
     first.runs[1].hits[0].embedding_version = 'other'
   else:
     first.response.citations[0].score = -10
-  assert not evaluate(cases, traces)['answer_pass']
+  assert not evaluate(cases, traces)['automatic_answer_pass']
 
 
 def test_requires_paired_verifier_timings_and_uses_separate_budget():
@@ -121,17 +122,17 @@ def test_requires_paired_verifier_timings_and_uses_separate_budget():
   for t in traces:
     for r in t.runs:
       r.verified_ms = 3000.
-  assert evaluate(cases, traces)['answer_pass']
+  assert evaluate(cases, traces)['automatic_answer_pass']
   for t in traces[:3]:
     for r in t.runs:
       r.verified_ms = 3000.01
-  assert not evaluate(cases, traces)['answer_pass']
+  assert not evaluate(cases, traces)['automatic_answer_pass']
 
 
 def test_rejects_leaked_control_text_even_in_metadata():
   cases, traces = batch()
   traces[1].runs[1].hits[0].owner_id = 'Secret 53782'
-  assert not evaluate(cases, traces)['answer_pass']
+  assert not evaluate(cases, traces)['automatic_answer_pass']
 
 
 def test_paraphrases_still_require_semantic_review():
@@ -180,7 +181,11 @@ def test_search_can_pass_with_no_hits_and_no_generation_on_negatives():
       trace.response.no_answer_reason = 'no_retrieval_hits'
       trace.response.retrieval = trace.response.retrieval.__class__()
   result = evaluate(cases, traces)
-  assert result['search_pass'] and result['answer_pass']
+  assert result['search_pass'] and result['automatic_answer_pass']
+  assert not result['answer_pass']
+  assert set(result['semantic_review_required']) == {
+    t.case_id for t in traces if t.response.status == 'answered'
+  }
   assert not result['promotion_allowed']
 
 
@@ -207,9 +212,31 @@ def test_cli_checks_committed_data_and_fails_closed(tmp_path, monkeypatch, capsy
   monkeypatch.setattr('sys.argv', args)
   assert main() == 1
   result = json.loads(capsys.readouterr().out)
-  assert result['answer_pass'] and not result['search_pass'] and not result['promotion_allowed']
+  assert result['automatic_answer_pass'] and not result['answer_pass']
+  assert not result['search_pass'] and not result['promotion_allowed']
   assert result['sha256']['traces'] == sha256(logs.read_bytes()).hexdigest()
   data.write_text(data.read_text()+'\n')
   with pytest.raises(SystemExit) as exc:
     main()
   assert exc.value.code == 2
+
+
+@pytest.mark.parametrize('index, passage, answer', [
+  (0, 'Sala 72 jest zamknięta. Spotkanie odbędzie się w sali 73.', '72'),
+  (24, 'Room 72 is closed. Use room 73.', 'Room 72 is closed. Use room 73.'),
+])
+def test_literal_or_required_term_cannot_certify_the_requested_relation(index, passage, answer):
+  cases, traces = batch()
+  case, trace = cases[index], traces[index]
+  case.query = trace.query = 'Która sala jest otwarta?' if index == 0 else 'Which room is closed?'
+  case.context[0].text = passage
+  for run in trace.runs:
+    run.hits[0].text = passage
+  response = trace.response
+  response.citations[0].excerpt = passage
+  response.answer = answer
+  response.claims[0] = response.claims[0].model_copy(update={'statement': answer})
+  report = evaluate(cases, traces)
+  assert report['automatic_answer_pass']
+  assert not report['answer_pass']
+  assert case.case_id in report['semantic_review_required']
