@@ -16,6 +16,7 @@ from scripts.run_task049_calibration import REPOSITORY_ROOT, run_calibration
 from app.rag.hybrid import identifiers
 from app.rag.task049_evaluation import (
   Task049Dataset,
+  _absolute_checks,
   _normalized_query,
   seed_commitment,
   build_task050_candidates,
@@ -108,7 +109,7 @@ def main() -> int:
   check_policy(policy, replay=args.replay)
   factory = (generate_task050_development_dataset if args.replay else
              partial(qualification_dataset, policy=policy, path=args.questions))
-  run_calibration(
+  result = run_calibration(
     expected_policy_sha256=sha256(raw).hexdigest(),
     repository_root=args.repository_root.resolve(),
     seed_path=args.seed_file.resolve(),
@@ -125,6 +126,17 @@ def main() -> int:
     schema_version="task050-replay-v1" if args.replay else "task050-qualification-v3",
     evidence_scope="historical_replay_only" if args.replay else "synthetic_local_physical_qualification",
   )
+  if args.replay:
+    return 0
+
+  # Calibration selects on quality alone. Fresh qualification also requires the absolute p95 gate.
+  candidate, = policy["candidates"]
+  checks = _absolute_checks(result["reports"][candidate], policy)
+  checks["selected_candidate"] = result["selected_candidate"] == candidate
+  failed = [name for name, passed in checks.items() if not passed]
+  if failed:
+    print("TASK-050 qualification failed: " + ", ".join(failed), file=sys.stderr)
+    return 1
   return 0
 
 

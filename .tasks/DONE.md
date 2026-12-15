@@ -1,5 +1,12 @@
 # Done
 
+## TASK-087: Report fresh retrieval qualification failures to callers
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Propagate failed selection, quality, safety and absolute latency checks through the fresh CLI exit status. Preserve reports and historical replay.
+
 ## TASK-086: Recognize compound and destination-based record navigation
 **Priority:** P0 | **Tags:** ai, retrieval
 

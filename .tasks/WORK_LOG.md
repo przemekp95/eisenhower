@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-15 — TASK-087 made fresh qualification failures visible to command-line callers after evidence capture.
+
 2026-12-15 — TASK-086 extended direct navigation while preserving the full-command check and final identifier checks.
 
 2026-12-15 — TASK-085 expanded bounded direct lookups without changing the configured retrieval strategy.

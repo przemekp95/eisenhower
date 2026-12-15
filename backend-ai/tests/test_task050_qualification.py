@@ -7,6 +7,7 @@ import pytest
 
 from app.rag.task049_evaluation import generate_task050_development_dataset
 from scripts import run_task050_qualification as cli
+from test_retrieval_task049_gate import report
 
 
 def test_reseeding_alone_cannot_claim_independent_qualification(monkeypatch, tmp_path):
@@ -110,7 +111,13 @@ def test_cli_binds_the_fresh_questions_and_policy_before_calibration(monkeypatch
   monkeypatch.setattr(sys, "argv", ["qualify", "--policy", str(path), "--questions", str(questions),
                                     "--seed-file", "seed", "--output", str(tmp_path / "result")])
   runs = []
-  monkeypatch.setattr(cli, "run_calibration", lambda **kwargs: runs.append(kwargs))
+  candidate, = policy["candidates"]
+
+  def calibrate(**kwargs):
+    runs.append(kwargs)
+    return {"selected_candidate": candidate, "reports": {candidate: report(p95=125.0)}}
+
+  monkeypatch.setattr(cli, "run_calibration", calibrate)
   assert cli.main() == 0
   args, = runs
   assert args["expected_policy_sha256"] == sha256(path.read_bytes()).hexdigest()
@@ -127,3 +134,36 @@ def test_policy_does_not_accept_boolean_as_numeric_threshold(tmp_path):
   policy["global"]["no_answer_accuracy_min"] = True
   with pytest.raises(ValueError):
     cli.qualification_dataset(seed, policy, questions)
+
+
+@pytest.mark.parametrize(("failure", "selected"), [
+  ("global.no_answer_accuracy_min", False),
+  ("safety.forbidden_hit_rate_max", False),
+  ("latency.warm_p95_ms_max", True),
+  ("selected_candidate", False),
+])
+def test_fresh_cli_fails_after_recording_rejected_evidence(monkeypatch, tmp_path, capsys, failure, selected):
+  _, _, questions, policy = packet(tmp_path)
+  path = tmp_path / "policy.json"
+  path.write_text(json.dumps(policy))
+  output = tmp_path / "result"
+  monkeypatch.setattr(sys, "argv", ["qualify", "--policy", str(path), "--questions", str(questions),
+                                    "--seed-file", "seed", "--output", str(output)])
+  candidate, = policy["candidates"]
+  measured = report()
+  if failure.startswith("global."):
+    measured["metrics"]["no_answer_accuracy"] = 0.99
+  elif failure.startswith("safety."):
+    measured["metrics"]["forbidden_hit_rate"] = 0.01
+  elif failure.startswith("latency."):
+    measured["metrics"]["latency_ms"]["p95"] = 125.01
+  evidence = {"selected_candidate": candidate if selected else None, "reports": {candidate: measured}}
+
+  def calibrate(**kwargs):
+    kwargs["output_path"].write_text(json.dumps(evidence))
+    return evidence
+
+  monkeypatch.setattr(cli, "run_calibration", calibrate)
+  assert cli.main() == 1
+  assert failure in capsys.readouterr().err
+  assert json.loads(output.read_text()) == evidence

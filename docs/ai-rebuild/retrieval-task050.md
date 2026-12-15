@@ -121,6 +121,17 @@ establish semantic novelty, attest the freeze date or detect reuse across
 unavailable private runs. Keep TASK-049 validation sealed. A synthetic
 qualification does not authorize promotion.
 
+## TASK-087 — qualification exit status
+
+After saving the report, a fresh run with `--questions` exits 1 and prints
+the failed check names to stderr if the fixed candidate was not selected
+or any absolute quality, safety or warm p95 check failed. A selected
+candidate alone cannot establish that the latency budget was met.
+A completed historical `--replay` still exits 0 even for a rejected result.
+The separate comparison with the incumbent and sealed validation remain
+required before promotion. Preserve the evidence from a failed run and keep
+its questions and seed out of subsequent qualification attempts.
+
 ## Test-first slices and measured outcome
 
 The first red test required an explicit structured identifier in returned canonical title/text rather than
