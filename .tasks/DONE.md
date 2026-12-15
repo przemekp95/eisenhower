@@ -1,5 +1,12 @@
 # Done
 
+## TASK-086: Recognize compound and destination-based record navigation
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Recognize PL/EN navigation to a destination and combined find-and-open requests. Test that conditions, requested facts, multiple codes and extra actions cannot trigger promotion.
+
 ## TASK-085: Handle direct record requests with ID markers and polite phrasing
 **Priority:** P0 | **Tags:** ai, retrieval
 

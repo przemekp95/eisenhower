@@ -44,20 +44,25 @@ _SENSITIVE_VALUE_REQUEST = re.compile(
 _EN_RECORD = r"(?:document|record|file|entry|item|ticket|case|request|report|invoice|order|contract|policy)"
 _EN_LOOKUP = (
   r"(?:please,? )?(?:(?:can|could|would) you (?:please )?)?"
-  r"(?:find|open|show|locate|display|retrieve|fetch|get|look up|pull up|bring up|"
+  r"(?:(?:find|locate|look up)(?: and (?:open|show|display))?|open|show|display|"
+  r"retrieve|fetch|get|pull up|bring up|go to|navigate to|"
   r"take me to|let me see|can i see|i need|i'd like a copy of)"
   r"(?: me)?(?: the)? "
   rf"(?:# {_EN_RECORD}|(?:{_EN_RECORD} )?(?:(?:marked|numbered|under|for|with id) )?#)"
-  r"(?: for me)?(?:,? please)?"
+  r"(?: and (?:open it|display it|show it to me))?(?: for me)?(?:,? please)?"
 )
+_PL_GENITIVE = r"(?:dokumentu|karty|wpisu|zapisu|pozycji|rekordu|zgłoszenia|raportu|instrukcji)"
+_PL_FIND_IMPERATIVE = r"(?:znajdź|odszukaj|wyszukaj)(?: i (?:otwórz|pokaż|wyświetl))?"
+_PL_FIND_INFINITIVE = r"(?:znaleźć|odszukać|wyszukać)(?: i (?:otworzyć|pokazać|wyświetlić))?"
 _PL_LOOKUP = (
   r"(?:proszę,? )?(?:"
-  r"(?:(?:znajdź|odszukaj|otwórz|pokaż|wyświetl|przywołaj|znajdziesz|poproszę o|chcę zobaczyć)"
-  r"|(?:czy )?możesz (?:znaleźć|odszukać|otworzyć|pokazać|wyświetlić))"
+  rf"(?:(?:{_PL_FIND_IMPERATIVE}|otwórz|pokaż|wyświetl|przywołaj|znajdziesz|poproszę o|chcę zobaczyć)"
+  rf"|(?:czy )?możesz (?:{_PL_FIND_INFINITIVE}|otworzyć|pokazać|wyświetlić))"
   r"(?: proszę)?(?: mi| dla mnie)?(?: zawartość)?"
   r"(?: (?:dokument|kartę|wpis|wpisu|zapis|pozycję|rekord|zgłoszenie|sprawę|raport|fakturę|zamówienie|umowę))?"
-  r"|(?:szukam|potrzebuję) (?:dokumentu|karty|wpisu|zapisu|pozycji|rekordu|zgłoszenia|raportu|instrukcji)"
-  r")(?: o (?:numerze|kodzie))? #(?:,? proszę)?"
+  rf"|(?:szukam|potrzebuję) {_PL_GENITIVE}"
+  rf"|(?:przejdź(?: proszę)?|(?:(?:czy )?możesz )?przejść) do(?: {_PL_GENITIVE})?"
+  r")(?: o (?:numerze|kodzie))? #(?: i (?:otwórz go|pokaż mi go|wyświetl go))?(?:,? proszę)?"
 )
 _DIRECT_LOOKUP = re.compile(rf"(?:#(?: for me)?|{_EN_LOOKUP}|{_PL_LOOKUP})[.!?]?")
 

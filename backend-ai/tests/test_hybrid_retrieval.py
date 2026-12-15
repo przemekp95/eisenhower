@@ -453,6 +453,13 @@ def lookup_retriever(*, titles=("Record EN-123",), reranker=None, confidence=Tru
   "Please fetch ticket EN-123.", "Get me the file numbered EN-123.",
   "Otwórz proszę rekord EN-123.", "Czy możesz znaleźć zgłoszenie EN-123?",
   "Chcę zobaczyć raport EN-123.", "Odszukaj dla mnie sprawę EN-123.",
+  "Odszukaj i otwórz EN-123.", "Przejdź do rekordu EN-123.",
+  "Znajdź i wyświetl kartę EN-123.", "Proszę przejść do dokumentu o kodzie EN-123.",
+  "Przejdź proszę do wpisu EN-123.", "Czy możesz przejść do karty EN-123?",
+  "Czy możesz znaleźć i otworzyć dokument EN-123?", "Wyszukaj i pokaż mi EN-123.",
+  "Znajdź wpis EN-123 i pokaż mi go.", "Please find EN-123 and open it.",
+  "Find and open EN-123.", "Please go to the record with ID EN-123.",
+  "Could you locate and show me the file EN-123?", "Navigate to EN-123.",
 ])
 def test_direct_lookup_preserves_unique_lexical_title_outside_dense_results(text):
   results = lookup_retriever().retrieve(query(text, limit=2))
@@ -476,6 +483,12 @@ def test_direct_lookup_reaches_bounded_reranker_before_final_limit():
   "Can I see the balance on EN-123?", "Could you open the EN-123 document if signed?",
   "Czy możesz znaleźć termin zgłoszenia EN-123?", "Chcę zobaczyć raport EN-123 z marca.",
   "Get me the access key for EN-123.", "Otwórz proszę rekord EN-123 tylko jeśli aktywny.",
+  "Odszukaj i otwórz EN-123, jeśli jest gotowy.", "Przejdź do terminu w EN-123.",
+  "Znajdź i wyświetl kwotę z EN-123.", "Przejdź do rekordu EN-123 i usuń go.",
+  "Czy możesz przejść do historii EN-123?", "Znajdź wpis EN-123 i pokaż mi jego cenę.",
+  "Please find EN-123 and open it if paid.", "Locate EN-123 and open EN-456.",
+  "Go to the deadline in EN-123.", "Find and open EN-123 and EN-456.",
+  "Locate and show me the price of EN-123.", "Navigate to EN-123 and sign it.",
 ])
 def test_direct_lookup_does_not_promote_a_title_for_fact_or_comparison(text):
   assert lookup_retriever().retrieve(query(text, limit=1)) == []

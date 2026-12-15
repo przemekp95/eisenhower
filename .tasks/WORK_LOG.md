@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-15 — TASK-086 extended direct navigation while preserving the full-command check and final identifier checks.
+
 2026-12-15 — TASK-085 expanded bounded direct lookups without changing the configured retrieval strategy.
 
 2026-12-15 — TASK-084 added paired retrieval checks and rejected incomplete latency evidence. No promotion or serving change.
