@@ -1,5 +1,14 @@
 # Done
 
+## TASK-095: Validate atomic knowledge answers at the provider boundary
+**Priority:** P0 | **Tags:** ai, rag, reliability
+
+### Delivered
+
+- Replayed a single-completion experiment on AMD. Rejected it after unsupported answers on negative controls. Retained the existing two-stage flow.
+- Reject blank and oversized answers during parsing, before constructing the single claim. Check the exact boundary and circuit breaker behavior.
+- Keep production generation disabled and existing qualification criteria unchanged.
+
 ## TASK-094: Separate prospective RAG answer and search evaluation
 **Priority:** P0 | **Tags:** ai, rag, evaluation
 

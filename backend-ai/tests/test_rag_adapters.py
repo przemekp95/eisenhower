@@ -503,3 +503,26 @@ def test_generation_circuit_breaker_reports_bounded_state_without_exposing_provi
   with pytest.raises(GenerationProviderUnavailable):
     protected.generate(GenerationRequest(task="task", context=[]))
   assert protected.status() == {"state": "open", "failures": 1}
+
+
+@pytest.mark.parametrize("answer", [" " * 3, "x" * 1001, "x" * 1000], ids=["blank", "oversize", "limit"])
+def test_knowledge_completion_respects_atomic_claim_limits(answer):
+  responses = iter([
+    {"status": "answered"},
+    {"status": "answered", "answer": answer, "citation_id": "chunk-1", "no_answer_reason": "none"},
+  ])
+
+  def handler(_request):
+    return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(next(responses))}}]})
+
+  request = KnowledgeAnswerRequest(
+    task="Pytanie", context=[_hit("chunk-1", "Materiał", 0.9)], language="pl",
+  )
+  provider = CircuitBreakerGenerationProvider(knowledge_provider(handler), failure_threshold=1)
+  if answer == "x" * 1000:
+    assert provider.answer(request).output.claims[0].statement == answer
+    assert provider.status() == {"state": "closed", "failures": 0}
+  else:
+    with pytest.raises(InvalidGenerationOutput):
+      provider.answer(request)
+    assert provider.status() == {"state": "open", "failures": 1}

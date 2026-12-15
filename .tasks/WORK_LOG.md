@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-15 — TASK-095 fixed unhandled claim validation failures. The separate single-completion experiment failed the development screen and was discarded.
+
 2026-12-15 — TASK-094 separated prospective paired search and answer checks with optional local semantic review. No promotion or runtime change.
 
 2026-12-15 — TASK-093 bound answer citations to rendered chunks and selected bounded verbatim previews.
