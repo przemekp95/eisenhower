@@ -42,8 +42,29 @@ _SENSITIVE_VALUE_REQUEST = re.compile(
 )
 
 
+# Only navigation commands may promote a title. A fact or qualifier
+# anywhere around the code must stay on the ordinary ranking path.
+_DIRECT_LOOKUP = re.compile(
+  r"(?:(?:find|open|show|locate|display|retrieve|pull up|bring up|let me see|i need)"
+  r"(?: me)?(?: the)?(?: (?:document|record|file|entry|item))?(?: (?:marked|under))?"
+  r"|(?:znajdź|odszukaj|otwórz|pokaż|wyświetl|przywołaj|poproszę o)"
+  r"(?: mi)?(?: zawartość)?(?: (?:dokument|kartę|wpis|wpisu|zapis|pozycję))?)?"
+  r" ?#(?: for me)?[.!?]?"
+)
+
+
 def identifiers(text: str) -> set[str]:
   return {match.casefold() for match in _STRUCTURED_IDENTIFIER.findall(text)}
+
+
+def _prioritize_lookup(text: str, code: str, ranked: list[RetrievalHit]) -> None:
+  command = " ".join(_STRUCTURED_IDENTIFIER.sub("#", text).casefold().split())
+  if not _DIRECT_LOOKUP.fullmatch(command):
+    return
+  matches = [hit for hit in ranked if code in identifiers(hit.title)]
+  if matches and len({hit.document_id for hit in matches}) == 1:
+    ranked.remove(matches[0])
+    ranked.insert(0, matches[0])
 
 
 def _supports_identifiers(required: set[str], ranked: Sequence[RetrievalHit]) -> bool:
@@ -237,6 +258,8 @@ class HybridRetrievalCore:
     )
     fused = self._diversify_documents(self._fuse(dense_order, lexical_order))
     required = identifiers(query.text) if confidence_policy is not None else set()
+    if len(required) == 1:
+      _prioritize_lookup(query.text, next(iter(required)), fused)
     if self.reranker is not None:
       # Reranking can only reorder this pool. It cannot supply an absent code.
       if required and not _supports_identifiers(required, fused):

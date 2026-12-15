@@ -14,6 +14,20 @@ failure is quality: eight Polish semantic paraphrases and one English paraphrase
 unstructured English no-answer questions still received unrelated evidence. Tuning further on the observed
 qualification packet would invalidate it, so the attempt stops here.
 
+## TASK-081 — direct document lookups
+
+A lexical hit can rank below the returned window even when its title contains
+the exact requested code. After source validation and confidence checks, move
+the highest ranked chunk with that title to the front of the fused pool for a
+bare code or a recognized Polish or English navigation command. Require one
+matching document among the bounded candidates. This does not imply global
+uniqueness. Keep supporting hits, the configured reranker and final identifier
+checks. If reranking drops the code, abstain as before.
+
+Other requests, including questions about a fact in the record and comparisons,
+keep normal fusion. A title alone does not establish that the answer is present.
+This change does not qualify or promote a model.
+
 ## TASK-080 — avoid unnecessary reranker calls
 
 In the confidence-gated path, validate both candidate sets and shared

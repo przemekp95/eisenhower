@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-15 — TASK-081 preserved exact titles for direct document lookups without changing confidence thresholds.
+
 2026-12-15 — TASK-080 skipped unnecessary reranking on unsupported evidence and checked classifier admission with isolated signed requests.
 
 2026-12-15 — TASK-079 shared final identifier checks across application and evaluation retrieval. No change to release authorization.

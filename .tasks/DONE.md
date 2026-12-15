@@ -1,5 +1,12 @@
 # Done
 
+## TASK-081: Preserve direct document lookups in hybrid retrieval
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Preserve direct code lookups with a unique matching title before reranking. Test bounded ranking, ambiguity, factual qualifiers and final evidence checks.
+
 ## TASK-080: Skip reranking when hybrid evidence cannot pass
 **Priority:** P0 | **Tags:** ai, retrieval
 

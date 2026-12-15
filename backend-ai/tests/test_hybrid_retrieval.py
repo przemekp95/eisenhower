@@ -429,6 +429,53 @@ def test_rejection_cannot_hide_scope_violations_in_weak_candidates():
   assert reranker.received is None
 
 
+def lookup_retriever(*, titles=("Record EN-123",), reranker=None, confidence=True, pool_size=1):
+  dense = [hit(f"near-{i}", "Related topic EN-123-X", score=0.8) for i in range(5)]
+  lexical = [
+    hit(f"record-{i}", "Record contents", score=8.0).model_copy(update={"title": title})
+    for i, title in enumerate(titles)
+  ]
+  return HybridRetriever(
+    DenseRetriever(dense), DenseRetriever(lexical),
+    dense_rrf_weight=2, lexical_rrf_weight=1, fusion_mode="dbsf",
+    confidence_policy=RetrievalConfidencePolicy() if confidence else None,
+    reranker=reranker, reranker_candidate_limit=pool_size,
+  )
+
+
+@pytest.mark.parametrize("text", ["en-123", "Find document EN-123.", "Pokaż mi kartę EN-123"])
+def test_direct_lookup_preserves_unique_lexical_title_outside_dense_results(text):
+  results = lookup_retriever().retrieve(query(text, limit=2))
+  assert [h.chunk_id for h in results] == ["record-0", "near-0"]
+
+
+def test_direct_lookup_reaches_bounded_reranker_before_final_limit():
+  reranker = RecordingReranker(scores=[0.8])
+  results = lookup_retriever(reranker=reranker).retrieve(query("EN-123", limit=1))
+  assert [h.chunk_id for h in results] == ["record-0"]
+  assert [h.chunk_id for h in reranker.received[1]] == ["record-0"]
+
+
+@pytest.mark.parametrize("text", [
+  "Find the deadline for EN-123", "Pokaż kartę EN-123 i jej koszt",
+  "EN-123 EN-456", "EN-123 EN-123", "How do I open EN-123?",
+])
+def test_direct_lookup_does_not_promote_a_title_for_fact_or_comparison(text):
+  assert lookup_retriever().retrieve(query(text, limit=1)) == []
+
+
+def test_direct_lookup_still_abstains_when_reranker_removes_the_code():
+  retriever = lookup_retriever(reranker=RecordingReranker(scores=[0.1, 0.9]), pool_size=2)
+  assert retriever.retrieve(query("EN-123", limit=1)) == []
+
+
+def test_direct_lookup_requires_unique_title_and_confidence_policy():
+  ambiguous = lookup_retriever(titles=("EN-123", "Another EN-123"))
+  assert ambiguous.retrieve(query("EN-123", limit=1)) == []
+  legacy = lookup_retriever(confidence=False)
+  assert legacy.retrieve(query("EN-123", limit=1))[0].chunk_id == "near-0"
+
+
 def test_confident_hybrid_requires_all_requested_codes_after_reranking_and_limit():
   hits = [
     hit("first", "PL-1234 and PL-1234-Y", score=0.93),
