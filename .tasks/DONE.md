@@ -1,5 +1,14 @@
 # Done
 
+## TASK-093: Bind knowledge answers to rendered sources and visible evidence
+**Priority:** P1 | **Tags:** ai, rag
+
+### Delivered
+
+- Reject citations absent from the rendered generation context and require full query codes within the visible source excerpt.
+- Preserve original source text around a literal answer when present. Abstain when the required anchors cannot fit together. A paraphrase without a code retains the source preview and still requires semantic evaluation.
+- Covered late PL/EN evidence, qualifiers, number boundaries, multiple codes, context removal and oversized answers. Search, activation and qualification policies remain unchanged.
+
 ## TASK-092: Require exact code evidence on standalone dense searches
 **Priority:** P0 | **Tags:** ai, retrieval
 

@@ -499,3 +499,89 @@ def test_knowledge_answer_fails_closed_when_provider_is_unavailable():
   assert result.status == "insufficient_evidence"
   assert result.no_answer_reason == "generation_connection_error"
   assert result.citations == []
+
+
+def _answer_with_source(text, answer, *, query="Which room?", rendered=("chunk-1",)):
+  hit = RetrievalHit(
+    chunk_id="chunk-1", document_id="doc-1", text=text, score=0.9,
+    source_uri="knowledge://rooms", title="Rooms", tenant_id="tenant-a",
+    project_id="project-1", embedding_version="bge-m3-v1", content_version="v2",
+  )
+  output = KnowledgeAnswerOutput(
+    status="answered", answer=answer, citations=["chunk-1"], no_answer_reason="none",
+    claims=[KnowledgeAnswerClaim(statement=answer, citation_ids=["chunk-1"])],
+  )
+  generated = knowledge_result(output).model_copy(update={"context_chunk_ids": list(rendered)})
+  service = RagAnalysisService(StubRetriever([hit]), StubGenerator(generated), StubFallback())
+  return service.answer(query, AccessScope(
+    tenant_id="tenant-a", user_id="user-1", project_ids=["project-1"],
+  ))
+
+
+@pytest.mark.parametrize("rendered", [(), ("other-chunk",)])
+def test_answer_rejects_retrieved_citation_missing_from_rendered_prompt(rendered):
+  result = _answer_with_source("Room seven.", "Room seven.", rendered=rendered)
+  assert result.status == "insufficient_evidence"
+  assert result.no_answer_reason == "invalid_citations"
+  assert result.answer is None and not result.claims and not result.citations
+
+
+@pytest.mark.parametrize("answer", ["Sala Żółta", "North meeting room"])
+def test_answer_excerpt_contains_late_literal_evidence_in_original_spelling(answer):
+  text = "Introduction. " * 36 + answer + ". " + "Appendix. " * 40
+  result = _answer_with_source(text, answer.lower())
+  citation, = result.citations
+  assert answer in citation.excerpt
+  assert citation.excerpt in text and len(citation.excerpt) <= 280
+  assert citation.content_version == "v2"
+
+
+def test_coded_answer_cannot_cite_a_longer_code_or_a_hidden_distant_code():
+  for text in ["OPS-120 room seven.", "OPS-12 " + "Notes. " * 60 + "room seven."]:
+    result = _answer_with_source(text, "room seven", query="Which room for OPS-12?")
+    assert result.status == "insufficient_evidence"
+    assert result.no_answer_reason == "invalid_citations"
+    assert result.answer is None and not result.claims and not result.citations
+
+
+def test_coded_answer_anchors_to_the_matching_code_and_literal_together():
+  text = "OPS-120 room seven. " + "Notes. " * 60 + "OPS-12 room seven."
+  result = _answer_with_source(text, "room seven", query="Which room for OPS-12?")
+  citation, = result.citations
+  assert "OPS-12 room seven." in citation.excerpt
+  assert len(citation.excerpt) <= 280
+
+
+def test_literal_excerpt_keeps_qualifiers_before_the_answer():
+  text = "Background. " * 40 + "Only after approval, use room seven."
+  citation, = _answer_with_source(text, "room seven").citations
+  assert "Only after approval, use room seven." in citation.excerpt
+  assert citation.excerpt in text and len(citation.excerpt) <= 280
+
+
+def test_short_literal_excerpt_keeps_the_whole_source():
+  text = "After the break, meet in room seven."
+  citation, = _answer_with_source(text, "room seven").citations
+  assert citation.excerpt == text
+
+
+def test_coded_paraphrase_keeps_all_codes_without_synthesizing_a_prefix():
+  text = "Notes. " * 60 + "OPS-12 and OPS-13 use the east wing."
+  citation, = _answer_with_source(
+    text, "East side.", query="Where are OPS-12 and OPS-13?",
+  ).citations
+  assert "OPS-12 and OPS-13" in citation.excerpt
+  assert citation.excerpt in text and len(citation.excerpt) <= 280
+
+
+def test_literal_excerpt_uses_whole_number_not_prefix_of_another_value():
+  text = "Room 125. " + "Notes. " * 60 + "Your room is 12."
+  citation, = _answer_with_source(text, "12").citations
+  assert "Your room is 12." in citation.excerpt
+
+
+def test_reject_literal_answer_too_long_for_a_single_visible_excerpt():
+  text = "Long evidence " * 24
+  result = _answer_with_source(text, text.strip())
+  assert result.status == "insufficient_evidence"
+  assert result.no_answer_reason == "invalid_citations"

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .answer_evidence import answer_excerpt
+from .identifiers import identifiers
 from .models import (
   AccessScope,
   AnalyzeResult,
@@ -270,14 +272,22 @@ class RagAnalysisService:
       or not output.claims
       or not output.citations
       or claim_citations != set(output.citations)
-      or any(citation_id not in hit_by_id for citation_id in output.citations)
+      or not claim_citations.issubset(hit_by_id.keys() & set(generated.context_chunk_ids))
     ):
       return self._knowledge_no_answer(retrieval, "invalid_citations")
+    required = identifiers(query)
+    citations = []
+    for citation_id in output.citations:
+      hit = hit_by_id[citation_id]
+      excerpt = answer_excerpt(hit.text, output.answer, required)
+      if excerpt is None:
+        return self._knowledge_no_answer(retrieval, "invalid_citations")
+      citations.append(self._citation(hit, excerpt=excerpt))
     return KnowledgeAnswerResponse(
       status="answered",
       answer=output.answer,
       claims=output.claims,
-      citations=[self._citation(hit_by_id[citation_id]) for citation_id in output.citations],
+      citations=citations,
       retrieval=retrieval,
       generation=generation,
     )
@@ -309,13 +319,13 @@ class RagAnalysisService:
     )
 
   @staticmethod
-  def _citation(hit) -> Citation:
+  def _citation(hit, *, excerpt: str | None = None) -> Citation:
     return Citation(
       chunk_id=hit.chunk_id,
       document_id=hit.document_id,
       source_uri=hit.source_uri,
       title=hit.title,
-      excerpt=hit.text[:280],
+      excerpt=hit.text[:280] if excerpt is None else excerpt,
       score=hit.score,
       content_version=hit.content_version,
     )
