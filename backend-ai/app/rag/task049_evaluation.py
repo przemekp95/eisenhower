@@ -7,7 +7,6 @@ import json
 from math import ceil
 from pathlib import Path
 import random
-import re
 import unicodedata
 
 from .golden import GoldenCase
@@ -25,11 +24,6 @@ _CATEGORY_COUNTS = {
   "no-answer-tenant": 4,
   "no-answer-stale": 4,
 }
-
-_STRUCTURED_IDENTIFIER = re.compile(
-  r"(?<![\w-])(?=[A-Za-z0-9-]{4,}(?![\w-]))"
-  r"(?=[A-Za-z0-9-]*\d)[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+(?![\w-])"
-)
 
 _CONCEPTS = {
   "pl": (
@@ -72,27 +66,6 @@ class QueryThresholdRetriever:
     return self.delegate.retrieve(
       query.model_copy(update={"score_threshold": self.score_threshold})
     )
-
-
-class IdentifierEvidenceGateRetriever:
-  """Abstain when structured identifiers requested by a query are absent from evidence."""
-
-  def __init__(self, delegate):
-    self.delegate = delegate
-
-  def retrieve(self, query):
-    hits = self.delegate.retrieve(query)
-    identifiers = {
-      match.group(0).casefold()
-      for match in _STRUCTURED_IDENTIFIER.finditer(query.text)
-    }
-    if not identifiers:
-      return hits
-    evidence = "\n".join(
-      f"{hit.title}\n{hit.text}".casefold()
-      for hit in hits
-    )
-    return hits if all(identifier in evidence for identifier in identifiers) else []
 
 
 def confidence_features(
@@ -168,9 +141,7 @@ def build_task050_candidates(dense_retriever, lexical_retriever):
     confidence_policy=policy,
   )
   candidates = {
-    candidate_id: IdentifierEvidenceGateRetriever(
-      QueryThresholdRetriever(hybrid, policy.dense_top_min)
-    )
+    candidate_id: QueryThresholdRetriever(hybrid, policy.dense_top_min)
   }
   configurations = {
     candidate_id: {

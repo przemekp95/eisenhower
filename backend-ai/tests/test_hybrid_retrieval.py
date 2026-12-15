@@ -399,6 +399,22 @@ class RecordingReranker:
     return self.scores
 
 
+def test_confident_hybrid_requires_all_requested_codes_after_reranking_and_limit():
+  hits = [
+    hit("first", "PL-1234 and PL-1234-Y", score=0.93),
+    hit("second", "Another procedure", score=0.75).model_copy(update={"title": "PL-123"}),
+  ]
+  retriever = HybridRetriever(
+    DenseRetriever(hits), DenseRetriever(hits),
+    confidence_policy=RetrievalConfidencePolicy(),
+    reranker=RecordingReranker(scores=[0.99, 0.1]),
+  )
+  text = "Porównaj pl-123 z PL-1234-Y."
+  assert retriever.retrieve(query(text, limit=1)) == []
+  assert [h.chunk_id for h in retriever.retrieve(query(text, limit=2))] == ["first", "second"]
+  assert retriever.retrieve(query("PL-1234-X")) == []
+
+
 def test_bounded_reranker_weight_blends_cross_encoder_with_fused_order():
   reranker = RecordingReranker(scores=[0.0, 1.0, 0.5])
 

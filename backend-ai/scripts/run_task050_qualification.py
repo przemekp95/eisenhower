@@ -13,10 +13,10 @@ if str(PROJECT_ROOT) not in sys.path:
   sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.run_task049_calibration import REPOSITORY_ROOT, run_calibration
+from app.rag.hybrid import identifiers
 from app.rag.task049_evaluation import (
   Task049Dataset,
   _normalized_query,
-  _STRUCTURED_IDENTIFIER,
   seed_commitment,
   build_task050_candidates,
   generate_task050_development_dataset,
@@ -76,7 +76,7 @@ def qualification_dataset(seed: bytes, policy: dict, path: Path) -> Task049Datas
     if not isinstance(text, str) or not text.strip() or len(text) > 2000:
       raise ValueError("Invalid qualification question")
     normalized = _normalized_query(text)
-    if normalized in seen or _STRUCTURED_IDENTIFIER.search(normalized):
+    if normalized in seen or identifiers(normalized):
       raise ValueError("Repeated question or unexpected identifier")
     seen.add(normalized)
     replacements[key] = text

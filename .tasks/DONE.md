@@ -1,5 +1,12 @@
 # Done
 
+## TASK-079: Require complete identifiers in final hybrid evidence
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Require exact identifier coverage in final confidence-gated hybrid results. Exercise prefix collisions, multi-code questions and reranker truncation in regression tests.
+
 ## TASK-078: Separate retrieval replay from fresh qualification
 **Priority:** P0 | **Tags:** ai, evaluation
 

@@ -30,12 +30,31 @@ _EVALUATED_RERANKER_MODEL = "BAAI/bge-reranker-v2-m3"
 _EVALUATED_RERANKER_REVISION = "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
 _EVALUATED_RERANKER_MODEL_ID = f"{_EVALUATED_RERANKER_MODEL}@{_EVALUATED_RERANKER_REVISION}"
 _EVALUATED_RERANKER_MAX_TOKENS = 192
+_STRUCTURED_IDENTIFIER = re.compile(
+  r"(?<![\w-])(?=[A-Za-z0-9-]{4,}(?![\w-]))"
+  r"(?=[A-Za-z0-9-]*\d)[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+(?![\w-])"
+)
 _SENSITIVE_VALUE_REQUEST = re.compile(
   r"(?is)\b(?:what\s+is|show|return|provide|give\s+me|podaj|pokaż|jaki\s+jest|"
   r"jaka\s+jest)\b.{0,120}\b(?:aws\s+access\s+key|access\s+key|api\s+key|"
   r"administrator\s+password|database\s+password|private\s+password|pesel|"
   r"credit\s+card\s+number|card\s+number|numer\s+karty(?:\s+płatniczej)?)\b"
 )
+
+
+def identifiers(text: str) -> set[str]:
+  return {match.casefold() for match in _STRUCTURED_IDENTIFIER.findall(text)}
+
+
+def _supports_identifiers(text: str, ranked: Sequence[RetrievalHit]) -> bool:
+  missing = identifiers(text)
+  if not missing:
+    return True
+  for hit in ranked:
+    missing.difference_update(identifiers(hit.title), identifiers(hit.text))
+    if not missing:
+      return True
+  return False
 
 
 class HybridRetrievalError(RuntimeError):
@@ -577,9 +596,9 @@ class HybridRetriever:
     dense_candidates = self.dense_retriever.retrieve(candidate_query)
     lexical_candidates = self.lexical_retriever.retrieve(candidate_query)
     ranked = self.core.rank(query, dense_candidates, lexical_candidates)
-    if (
-      self.confidence_policy is not None
-      and not self.confidence_policy.accepts(dense_candidates, lexical_candidates)
-    ):
-      return []
+    if self.confidence_policy is not None:
+      if not self.confidence_policy.accepts(dense_candidates, lexical_candidates):
+        return []
+      if not _supports_identifiers(query.text, ranked):
+        return []
     return ranked

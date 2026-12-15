@@ -9,7 +9,7 @@ from urllib.request import build_opener, ProxyHandler, Request
 from app.rag.canonical import canonical_document_is_visible
 from app.rag.golden import parse_golden_dataset
 from app.rag.models import AccessScope, RetrievalQuery, SourceDocument
-from app.rag.task049_evaluation import _STRUCTURED_IDENTIFIER
+from app.rag.hybrid import identifiers
 from scripts.machine_review import LocalOnly
 
 MODEL = "Gemma4-26B"
@@ -84,10 +84,6 @@ def decide(question, primary, fallback, grader):
   if fallback and fallback != primary and grader(question, fallback):
     return "fallback"
   return "abstain"
-
-
-def identifiers(text):
-  return set(_STRUCTURED_IDENTIFIER.findall(text.casefold()))
 
 
 def route(question, batches, lookup, grader, *, document_ids=None):

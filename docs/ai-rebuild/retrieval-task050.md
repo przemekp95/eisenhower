@@ -14,6 +14,24 @@ failure is quality: eight Polish semantic paraphrases and one English paraphrase
 unstructured English no-answer questions still received unrelated evidence. Tuning further on the observed
 qualification packet would invalidate it, so the attempt stops here.
 
+## TASK-079 — complete identifiers in returned evidence
+
+The confidence-gated hybrid application path and the TASK-050 candidate now
+require each distinct structured code in the query to occur as a whole token
+in a returned canonical title or passage, ignoring case. The check runs after
+scope validation, ranking, document diversification and truncation. For
+example, `PL-123-X` cannot satisfy a request for `PL-123`. If a required code
+drops below the requested limit, abstain. A supporting document without a
+code may still accompany the requested records.
+
+This necessary condition does not establish that the passages answer every
+question about the records. It also treats alphanumeric hyphenated product
+names containing digits as codes. Dense-only retrieval and historical
+candidates without a confidence policy are unchanged. Replaying a historical
+packet on this branch exercises the current code. Use the original recorded
+commit to reproduce the previous substring behavior. No candidate promotion
+or new runtime configuration follows from this correction.
+
 ## TASK-078 — replay and fresh evidence
 
 Changing the seed left 24 of 104 questions unchanged across development and

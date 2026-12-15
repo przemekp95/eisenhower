@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-15 — TASK-079 shared final identifier checks across application and evaluation retrieval. No change to release authorization.
+
 2026-12-15 — TASK-078 separated replay from fresh retrieval inputs. Indexed questions improved recall but failed the development screen.
 
 2026-12-14 — TASK-077 measured local reranking and strengthened development report verification. CPU latency alone did not qualify either reranker.
