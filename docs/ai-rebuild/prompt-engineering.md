@@ -62,22 +62,6 @@ explicit untrusted-data containers. They never enter the system message. The
 renderer deduplicates chunks, caps chunks per document and removes complete
 lowest-score chunks. It never character-slices task or context.
 
-## Knowledge answers with one citation
-
-The PL and EN knowledge-answer 1.0.0 prompts require one passage to support
-the whole answer. For a question containing structured codes, the provider
-keeps only passages whose text contains every requested code as a whole
-token, ignoring case. The title is not rendered. A code in a title alone,
-a longer token sharing the same prefix or codes split across passages cannot
-satisfy this contract. The rule also treats hyphenated product names with
-digits as codes. Ordinary retrieval and the classification prompt are unchanged.
-
-If no eligible passage survives the token budget, skip inference for that
-stage and return insufficient context. A local refusal before any model call
-records zero input tokens and cannot reset provider failures. Search can
-still retrieve several sources for a comparison that this answer contract
-cannot express. Matching codes does not prove that the requested facts exist.
-
 ## Token budgets
 
 The 8,192 profile reserves 700 system, 300 task, a shared 4,800 RAG-plus-memory
