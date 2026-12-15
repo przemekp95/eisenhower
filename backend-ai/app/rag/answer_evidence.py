@@ -5,20 +5,27 @@ import re
 from .identifiers import STRUCTURED_IDENTIFIER
 
 EXCERPT_LIMIT = 280
+# Consume a structured code before considering any of its digits as standalone values.
+_VALUE_TOKEN = re.compile(
+  rf"{STRUCTURED_IDENTIFIER.pattern}|[+−-]?\d+(?:[.,]\d+)*\w*|\w+"
+)
+
+
+def _values(text: str):
+  for match in _VALUE_TOKEN.finditer(text):
+    if any(char.isdecimal() for char in match.group()):
+      yield match.end(), match.start(), match.group().casefold()
 
 
 def answer_excerpt(text: str, answer: str, required: set[str]) -> str | None:
-  """Keep complete query codes and any literal answer together in the visible citation."""
-  # Match against the original text. Cropping OPS-120 must never create a match for OPS-12.
-  spans = [
-    (match.end(), match.start(), match.group().casefold())
-    for match in STRUCTURED_IDENTIFIER.finditer(text)
-    if match.group().casefold() in required
-  ]
+  """Bind query codes and generated values to one unmodified source window."""
+  required = required.union(value for _, _, value in _values(answer))
+  spans = [span for span in _values(text) if span[2] in required] if required else []
   literal = answer.strip()
   answers = [
     (match.end(), match.start(), "") for match in re.finditer(
-      r"(?<!\w)" + re.escape(literal) + r"(?!\w)", text, flags=re.IGNORECASE,
+      r"(?<!\w)(?<!\d[.,])" + re.escape(literal) + r"(?!\w|[.,]\d)",
+      text, flags=re.IGNORECASE,
     )
   ] if literal else []
   if not required and not answers:

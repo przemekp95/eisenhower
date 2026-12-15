@@ -1,5 +1,14 @@
 # Done
 
+## TASK-096: Bind answer values to visible evidence
+**Priority:** P0 | **Tags:** ai, rag, reliability
+
+### Delivered
+
+- Anchor written numeric tokens and generated codes to one verbatim preview before returning the answer.
+- Cover decimals, signs, embedded digits, mismatched and distant anchors, and replay archived synthetic citations.
+- Reject the separate sentence selector experiment after measuring false accepts and excessive latency. Keep activation and formal gates unchanged.
+
 ## TASK-095: Validate atomic knowledge answers at the provider boundary
 **Priority:** P0 | **Tags:** ai, rag, reliability
 

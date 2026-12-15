@@ -585,3 +585,34 @@ def test_reject_literal_answer_too_long_for_a_single_visible_excerpt():
   result = _answer_with_source(text, text.strip())
   assert result.status == "insufficient_evidence"
   assert result.no_answer_reason == "invalid_citations"
+
+
+@pytest.mark.parametrize(("source", "answer"), [
+  ("Pojemność wynosi 12,5 ml.", "12"),
+  ("The scale reads 12.5.", "5"),
+  ("The temperature is −12 degrees.", "12"),
+  ("The balance is 12.", "-12"),
+  ("Use OPS-120.", "OPS-12"),
+  ("Use OPS-12.", "12"),
+  ("The label shows 12.", "ABC-12"),
+  ("Use room 5 for 20 people.", "Room 5 can seat 25."),
+  ("OPS-12 " + "Notes. " * 60 + "20 seats.", "OPS-12 can seat 20."),
+])
+def test_answer_rejects_mismatched_or_scattered_values(source, answer):
+  result = _answer_with_source(source, answer)
+  assert result.status == "insufficient_evidence"
+  assert result.no_answer_reason == "invalid_citations"
+  assert result.answer is None and not result.claims and not result.citations
+
+
+@pytest.mark.parametrize(("source", "answer", "anchor"), [
+  ("Earlier 12.5. " + "More. " * 60 + "Now 12.", "12", "Now 12."),
+  ("Notes. " * 60 + "Do sali OPS-12 wejdzie 25 osób.", "Limit dla ops-12 to 25.", "OPS-12 wejdzie 25"),
+  ("Notes. " * 60 + "Value: -12,5.", "It reads -12,5.", "-12,5"),
+  ("Notes. " * 60 + "The room has 15 chairs and 3 tables.", "3 tables, 15 seats.", "15 chairs and 3"),
+])
+def test_answer_preview_keeps_all_generated_values(source, answer, anchor):
+  result = _answer_with_source(source, answer)
+  citation, = result.citations
+  assert anchor in citation.excerpt and citation.excerpt in source
+  assert len(citation.excerpt) <= 280
