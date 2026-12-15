@@ -33,7 +33,8 @@ class Commands(monitoring.CommandListener):
 
 
 @pytest.mark.skipif(not os.getenv("RAG_TEST_MONGO_URI"), reason="requires isolated MongoDB")
-def test_one_mongo_read_per_retriever_for_small_and_large_scopes(tmp_path):
+@pytest.mark.parametrize("standalone", [False, True])
+def test_one_mongo_read_per_retriever_for_small_and_large_scopes(tmp_path, standalone):
   commands = Commands()
   db_name = f"rag_budget_{uuid4().hex}"
   with MongoClient(os.environ["RAG_TEST_MONGO_URI"], event_listeners=[commands]) as client:
@@ -42,7 +43,7 @@ def test_one_mongo_read_per_retriever_for_small_and_large_scopes(tmp_path):
       engine = LlamaIndexChunkingEngine(chunk_size=64, chunk_overlap=4, pipeline_version="test")
       lexical = CanonicalBm25Retriever(store, embedding_version="test", chunking_engine=engine)
       query = RetrievalQuery(
-        text="review", scope=AccessScope(tenant_id="t", user_id="u", project_ids=["p"]),
+        text="review REF-123", scope=AccessScope(tenant_id="t", user_id="u", project_ids=["p"]),
         project_id="p", limit=20, score_threshold=-1,
       )
 
@@ -51,11 +52,11 @@ def test_one_mongo_read_per_retriever_for_small_and_large_scopes(tmp_path):
           return projected
 
       dense = CanonicalRetriever(
-        Projection(), store, embedding_version="test", chunking_engine=engine,
+        Projection(), store, embedding_version="test", chunking_engine=engine, require_identifiers=standalone,
       )
       source = SourceDocument(
         document_id="pending", tenant_id="t", project_id="p", source_type="note",
-        source_uri="note://test", title="Review", text="review", content_version="1",
+        source_uri="note://test", title="Review", text="review REF-123", content_version="1",
         acl_subjects=["user:u"],
       )
       store.stage(source)
@@ -69,10 +70,11 @@ def test_one_mongo_read_per_retriever_for_small_and_large_scopes(tmp_path):
           assert token == "reader"
           return AuthPrincipal("t", "u", project_ids=["p"], scopes=["knowledge:read"])
 
+      retriever = dense if standalone else HybridRetriever(dense, lexical)
       app = create_app(
         settings=Settings(training_data_path=tmp_path / "training.json", model_cache_dir=tmp_path / "models"),
         ai_service=object(), token_verifier=Reader(),
-        rag_service=RagAnalysisService(HybridRetriever(dense, lexical), None, None, score_threshold=-1),
+        rag_service=RagAnalysisService(retriever, None, None, score_threshold=-1),
       )
       count = 0
       for size in (3, 120):
@@ -99,6 +101,15 @@ def test_one_mongo_read_per_retriever_for_small_and_large_scopes(tmp_path):
         citations = response.json()["citations"]
         assert len(citations) == min(size, query.limit)
         assert {item["document_id"] for item in citations} == {hit.document_id for hit in projected}
-        assert commands.reads == ["find", "find"]
+        assert commands.reads == (["find"] if standalone else ["find", "find"])
+        if standalone:
+          commands.reads.clear()
+          with TestClient(app) as http:
+            absent = http.post(
+              "/v2/knowledge/search", headers={"Authorization": "Bearer reader"},
+              json={"query": "review REF-1234", "project_id": "p", "limit": query.limit},
+            )
+          assert absent.status_code == 200 and absent.json()["citations"] == []
+          assert commands.reads == []
     finally:
       client.drop_database(db_name)

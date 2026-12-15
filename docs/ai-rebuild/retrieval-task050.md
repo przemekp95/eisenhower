@@ -30,6 +30,21 @@ semantic entailment. Citation correctness still measures chunk IDs separately.
 Unannotated cases retain their historical citation-presence metric.
 Retrieval-only evaluation does not generate citations.
 
+## TASK-092 — standalone dense retrieval
+
+For dense-v1, a structured code in the request must appear as a whole token
+in the returned canonical title or text. Filter unrelated vectors before the
+MongoDB read. Recheck every requested code across the authorized result window
+after validation. A missing, stale or inaccessible match cannot satisfy the
+request. The existing top-k and candidate caps still apply. This check also
+covers hyphenated product names containing digits. It does not establish that
+a matching document answers the question.
+
+Hybrid retrieval still gathers raw dense candidates for fusion. Historical
+calibration uses the raw retriever. To reproduce standalone application
+behavior in development, construct CanonicalRetriever with require_identifiers=True.
+No threshold, model selection or production promotion changes.
+
 ## TASK-089 — prospective retrieval policy v4
 
 Require at least 98% correct return or abstain decisions on unique cases.

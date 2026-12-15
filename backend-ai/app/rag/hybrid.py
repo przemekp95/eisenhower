@@ -12,7 +12,7 @@ import httpx
 from .adapters import is_private_service_url
 from .canonical import CanonicalDocumentStore, canonical_document_is_visible
 from .errors import RerankerUnavailable
-from .identifiers import STRUCTURED_IDENTIFIER as _STRUCTURED_IDENTIFIER, identifiers
+from .identifiers import STRUCTURED_IDENTIFIER as _STRUCTURED_IDENTIFIER, identifiers, supports_identifiers
 from .ports import ChunkingEngine
 from .models import RetrievalHit, RetrievalQuery
 from .ports import Retriever
@@ -75,15 +75,6 @@ def _prioritize_lookup(text: str, code: str, ranked: list[RetrievalHit]) -> None
   if matches and len({hit.document_id for hit in matches}) == 1:
     ranked.remove(matches[0])
     ranked.insert(0, matches[0])
-
-
-def _supports_identifiers(required: set[str], ranked: Sequence[RetrievalHit]) -> bool:
-  missing = required.copy()
-  for hit in ranked:
-    missing.difference_update(identifiers(hit.title), identifiers(hit.text))
-    if not missing:
-      return True
-  return False
 
 
 class HybridRetrievalError(RuntimeError):
@@ -272,11 +263,11 @@ class HybridRetrievalCore:
       _prioritize_lookup(query.text, next(iter(required)), fused)
     if self.reranker is not None:
       # Reranking can only reorder this pool. It cannot supply an absent code.
-      if required and not _supports_identifiers(required, fused):
+      if required and not supports_identifiers(required, fused):
         return []
       fused = self._rerank(query.text, fused)
     ranked = self._diversify_documents(fused)[:query.limit]
-    if required and not _supports_identifiers(required, ranked):
+    if required and not supports_identifiers(required, ranked):
       return []
     return ranked
 

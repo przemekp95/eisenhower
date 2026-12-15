@@ -100,6 +100,7 @@ def build_rag_service(
     canonical_store,
     embedding_version=settings.embedding_version,
     chunking_engine=chunking_engine,
+    require_identifiers=settings.rag_retrieval_strategy == "dense-v1",
   )
   lexical_retriever = None
   reranker = None

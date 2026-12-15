@@ -158,3 +158,44 @@ def test_retrieval_propagates_canonical_store_failures_instead_of_using_projecti
     assert str(error) == "mongo unavailable"
   else:
     raise AssertionError("canonical unavailability must fail closed")
+
+
+def standalone_search(text, documents, limit=2):
+  projection = Projection([hit_for(item) for item in documents])
+  store = CanonicalStore({
+    (item.tenant_id, item.document_id): CanonicalDocumentState(item, projection_pending=False)
+    for item in documents
+  })
+  retriever = CanonicalRetriever(
+    projection, store, embedding_version="minilm-v1", chunking_engine=chunking(),
+    require_identifiers=True,
+  )
+  query = RetrievalQuery(
+    text=text, limit=limit,
+    scope=AccessScope(tenant_id="tenant-a", user_id="user-1", project_ids=["project-1"]),
+  )
+  found = retriever.retrieve(query)
+  assert len(projection.queries) == 1
+  assert projection.queries[0].limit == min(20, limit * 4)
+  return [item.document_id for item in found]
+
+
+def test_dense_search_requires_whole_codes_before_applying_the_result_limit():
+  sources = [
+    document("near", title="TKT-1234"),
+    document("other", text="TKT-123-X"),
+    document("exact", text="Approved TKT-123."),
+  ]
+  assert standalone_search("Otwórz tkt-123", sources, limit=1) == ["exact"]
+  assert standalone_search("Find TKT-123", sources[:2]) == []
+  assert standalone_search("Find the ticket", sources, limit=1) == ["near"]
+
+
+def test_dense_search_requires_all_requested_codes_in_visible_results():
+  first = document("first", title="INV-120")
+  other = document("other", text="INV-130")
+  query = "Compare INV-120 and INV-130"
+  assert standalone_search(query, [first, other]) == ["first", "other"]
+  assert standalone_search(query, [first, other], limit=1) == []
+  assert standalone_search(query, [first, other.model_copy(update={"project_id": "unrelated"})]) == []
+  assert standalone_search(query, [document("both", text="INV-120 vs INV-130")], limit=1) == ["both"]

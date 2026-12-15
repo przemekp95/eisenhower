@@ -1,5 +1,13 @@
 # Done
 
+## TASK-092: Require exact code evidence on standalone dense searches
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Restrict standalone dense hits to exact structured identifiers and recheck complete evidence after canonical validation. Hybrid fusion still sees unfiltered candidates.
+- Reproduced near-code and partial-result failures. Both MongoDB integration cases passed for small and larger scopes. Model qualification remains separate.
+
 ## TASK-091: Reconcile classifier panel counts before admission
 **Priority:** P0 | **Tags:** ai, reliability
 
