@@ -399,6 +399,36 @@ class RecordingReranker:
     return self.scores
 
 
+@pytest.mark.parametrize(("text", "score"), [
+  ("Find EN-123 and PL-456", 0.9),
+  ("Find EN-123", 0.3),
+  ("Generic guidance", 0.3),
+])
+def test_rejected_evidence_never_calls_the_reranker(text, score):
+  hits = [hit("doc", "EN-123 and PL-456-A", score=score)]
+  reranker = RecordingReranker(scores=[0.99])
+  retriever = HybridRetriever(
+    DenseRetriever(hits), DenseRetriever(hits),
+    confidence_policy=RetrievalConfidencePolicy(), reranker=reranker,
+  )
+
+  assert retriever.retrieve(query(text)) == []
+  assert reranker.received is None
+
+
+def test_rejection_cannot_hide_scope_violations_in_weak_candidates():
+  foreign = hit("foreign", "irrelevant", tenant_id="other", score=0.1)
+  reranker = RecordingReranker(scores=[0.99])
+  retriever = HybridRetriever(
+    DenseRetriever([]), DenseRetriever([foreign]),
+    confidence_policy=RetrievalConfidencePolicy(), reranker=reranker,
+  )
+
+  with pytest.raises(CandidateScopeViolation):
+    retriever.retrieve(query("PL-456"))
+  assert reranker.received is None
+
+
 def test_confident_hybrid_requires_all_requested_codes_after_reranking_and_limit():
   hits = [
     hit("first", "PL-1234 and PL-1234-Y", score=0.93),

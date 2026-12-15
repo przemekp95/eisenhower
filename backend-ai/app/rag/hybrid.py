@@ -46,10 +46,8 @@ def identifiers(text: str) -> set[str]:
   return {match.casefold() for match in _STRUCTURED_IDENTIFIER.findall(text)}
 
 
-def _supports_identifiers(text: str, ranked: Sequence[RetrievalHit]) -> bool:
-  missing = identifiers(text)
-  if not missing:
-    return True
+def _supports_identifiers(required: set[str], ranked: Sequence[RetrievalHit]) -> bool:
+  missing = required.copy()
   for hit in ranked:
     missing.difference_update(identifiers(hit.title), identifiers(hit.text))
     if not missing:
@@ -205,6 +203,8 @@ class HybridRetrievalCore:
     query: RetrievalQuery,
     dense_candidates: Sequence[RetrievalHit],
     lexical_candidates: Sequence[RetrievalHit] | None = None,
+    *,
+    confidence_policy: RetrievalConfidencePolicy | None = None,
   ) -> list[RetrievalHit]:
     self._validate_candidates(query, dense_candidates)
     if lexical_candidates is None:
@@ -222,6 +222,11 @@ class HybridRetrievalCore:
     if not dense_candidates and not lexical_candidates:
       return []
 
+    if confidence_policy is not None and not confidence_policy.accepts(
+      dense_candidates, lexical_candidates
+    ):
+      return []
+
     dense_order = sorted(
       dense_candidates,
       key=lambda item: (-item.score, item.chunk_id, item.document_id),
@@ -231,8 +236,16 @@ class HybridRetrievalCore:
       key=lambda item: (-lexical_scores[item.chunk_id], item.chunk_id, item.document_id),
     )
     fused = self._diversify_documents(self._fuse(dense_order, lexical_order))
-    ranked = self._rerank(query.text, fused) if self.reranker is not None else fused
-    return self._diversify_documents(ranked)[:query.limit]
+    required = identifiers(query.text) if confidence_policy is not None else set()
+    if self.reranker is not None:
+      # Reranking can only reorder this pool. It cannot supply an absent code.
+      if required and not _supports_identifiers(required, fused):
+        return []
+      fused = self._rerank(query.text, fused)
+    ranked = self._diversify_documents(fused)[:query.limit]
+    if required and not _supports_identifiers(required, ranked):
+      return []
+    return ranked
 
   def _fuse(
     self,
@@ -595,10 +608,6 @@ class HybridRetriever:
     candidate_query = query.model_copy(update=candidate_update)
     dense_candidates = self.dense_retriever.retrieve(candidate_query)
     lexical_candidates = self.lexical_retriever.retrieve(candidate_query)
-    ranked = self.core.rank(query, dense_candidates, lexical_candidates)
-    if self.confidence_policy is not None:
-      if not self.confidence_policy.accepts(dense_candidates, lexical_candidates):
-        return []
-      if not _supports_identifiers(query.text, ranked):
-        return []
-    return ranked
+    return self.core.rank(
+      query, dense_candidates, lexical_candidates, confidence_policy=self.confidence_policy,
+    )

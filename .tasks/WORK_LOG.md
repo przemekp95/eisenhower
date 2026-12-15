@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-15 — TASK-080 skipped unnecessary reranking on unsupported evidence and checked classifier admission with isolated signed requests.
+
 2026-12-15 — TASK-079 shared final identifier checks across application and evaluation retrieval. No change to release authorization.
 
 2026-12-15 — TASK-078 separated replay from fresh retrieval inputs. Indexed questions improved recall but failed the development screen.

@@ -14,6 +14,17 @@ failure is quality: eight Polish semantic paraphrases and one English paraphrase
 unstructured English no-answer questions still received unrelated evidence. Tuning further on the observed
 qualification packet would invalidate it, so the attempt stops here.
 
+## TASK-080 — avoid unnecessary reranker calls
+
+In the confidence-gated path, validate both candidate sets and shared
+chunk consistency first. Check source confidence before fusion. If a
+reranker is configured, check the full fused pool for missing codes before
+sending anything to the reranker. It can only reorder existing evidence.
+Keep the final check because a requested code can drop below the limit.
+For an already unsupported query this means a normal abstention even if
+the reranker is down. Errors on eligible calls still follow the existing
+unavailable-provider path. No new configuration is needed.
+
 ## TASK-079 — complete identifiers in returned evidence
 
 The confidence-gated hybrid application path and the TASK-050 candidate now

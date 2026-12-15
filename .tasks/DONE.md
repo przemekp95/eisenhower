@@ -1,5 +1,13 @@
 # Done
 
+## TASK-080: Skip reranking when hybrid evidence cannot pass
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Check source confidence after scope and consistency validation. Reject pools missing required identifiers before calling the reranker and still verify final evidence after truncation.
+- Checked all 592 title and contextual requests with the production classifier settings and a local OIDC key fixture. Release approval and target identity infrastructure remain separate.
+
 ## TASK-079: Require complete identifiers in final hybrid evidence
 **Priority:** P0 | **Tags:** ai, retrieval
 
