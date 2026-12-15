@@ -173,3 +173,17 @@ def test_multi_record_search_does_not_authorize_an_answer_citing_one_record():
   result = app.answer(question, SCOPE)
   assert result.no_answer_reason == "invalid_citations"
   assert result.answer is None
+
+
+@pytest.mark.parametrize(("text", "quote"), [
+  ("AB-100 pending. AB-101 approved.", "AB-101 approved."),
+  ("AB-100 pending. Code AB-100-X approved.", "Code AB-100"),
+  ("AB-100 pending. XAB-100 approved.", "AB-100 approved."),
+  ("AB-100 and AB-101", "AB-10"),
+])
+def test_unquoted_record_cannot_authorize_search_or_generation(text, quote):
+  proof = json.dumps({"evidence": [{"source": 1, "quote": quote}]})
+  app, _, generator = service(proof, [hit("doc", text, 1)])
+  assert not app.search("Find AB-100", SCOPE)["citations"]
+  assert app.answer("Find AB-100", SCOPE).no_answer_reason == "no_retrieval_hits"
+  generator.answer.assert_not_called()

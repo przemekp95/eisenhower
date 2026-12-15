@@ -1,5 +1,13 @@
 # Done
 
+## TASK-102: Bind requested identifiers to reviewed quotations
+**Priority:** P0 | **Tags:** ai, rag
+
+### Delivered
+
+- Bind whole requested codes to visible reviewer quotes. Prevent a nearby record or cropped code from authorizing search or generation.
+- Four regression cases reproduced the issue. Replaying 440 frozen development selections preserved the previous decisions, including known semantic failures.
+
 ## TASK-101: Verify passage support before knowledge generation
 **Priority:** P0 | **Tags:** ai, rag
 

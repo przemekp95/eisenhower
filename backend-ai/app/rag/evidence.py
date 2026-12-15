@@ -31,19 +31,32 @@ def unique_evidence_fields(pairs):
   return result
 
 
-def _verified_positions(raw: str, passages: tuple[str, ...]) -> set[int]:
+def _verified_quotes(raw: str, passages: tuple[str, ...]) -> dict[int, str]:
   if not isinstance(raw, str) or len(raw) > 65536:
     raise ValueError("Invalid evidence envelope")
   decision = EvidenceDecision.model_validate(json.loads(raw, object_pairs_hook=unique_evidence_fields))
-  positions = set()
+  quotes = {}
   for proof in decision.evidence:
     index = proof.source - 1
-    if index >= len(passages) or index in positions:
+    if index >= len(passages) or index in quotes:
       raise ValueError("Unknown or repeated source")
     if not proof.quote.strip() or proof.quote not in passages[index][:EXCERPT_LIMIT]:
       raise ValueError("Evidence must be visible in the cited preview")
-    positions.add(index)
-  return positions
+    quotes[index] = proof.quote
+  return quotes
+
+
+def _quoted_codes(text: str, quote: str) -> set[str]:
+  # Match boundaries against the original text so a cropped suffix cannot change a code.
+  spans = [(m.start(), m.end(), m.group().casefold())
+           for m in STRUCTURED_IDENTIFIER.finditer(text[:EXCERPT_LIMIT + 1])
+           if m.end() <= EXCERPT_LIMIT]
+  codes = set()
+  start = text.find(quote, 0, EXCERPT_LIMIT)
+  while start >= 0:
+    codes.update(code for left, right, code in spans if start <= left and right <= start + len(quote))
+    start = text.find(quote, start + 1, EXCERPT_LIMIT)
+  return codes
 
 
 class EvidenceRetriever:
@@ -62,14 +75,12 @@ class EvidenceRetriever:
     validate_candidates(query, hits)
     passages = tuple(hit.text for hit in hits)
     try:
-      positions = _verified_positions(self.review(query.text, passages), passages)
+      quotes = _verified_quotes(self.review(query.text, passages), passages)
     except (ValueError, RecursionError, TimeoutError) as error:
       raise RerankerUnavailable("Evidence verification failed") from error
-    selected = [hit for i, hit in enumerate(hits) if i in positions]
     required = identifiers(query.text)
-    for hit in selected:
-      required.difference_update(
-        match.group().casefold() for match in STRUCTURED_IDENTIFIER.finditer(hit.text)
-        if match.end() <= EXCERPT_LIMIT
-      )
-    return [] if required else selected
+    for index, quote in quotes.items():
+      if not required:
+        break
+      required.difference_update(_quoted_codes(passages[index], quote))
+    return [] if required else [hit for i, hit in enumerate(hits) if i in quotes]

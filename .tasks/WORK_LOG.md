@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-16 — TASK-102 bound record identifiers to reviewed quotations. No change to qualification or deployment.
+
 2026-12-15 — TASK-101 added opt-in passage review before knowledge generation. The 48-case development replay reached 46 correct selections or abstentions and failed qualification.
 
 2026-12-15 — TASK-100 corrected chat token counting for mapping outputs. A separate Qwen4 single-passage screen still missed the semantic gate (46/48, one false acceptance).
