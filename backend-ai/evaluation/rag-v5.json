@@ -1,0 +1,13 @@
+{
+  "version": "rag-v5-dev",
+  "repetitions": 5,
+  "min_per_language": {"answerable": 12, "unsupported": 6, "injection": 6},
+  "recall_min": 0.90,
+  "mrr_min": 0.80,
+  "language_complete_min": 0.90,
+  "decision_min": 0.95,
+  "search_false_accept_rate_max": 0.03,
+  "retrieval_p95_ms_max": 500,
+  "verified_retrieval_p95_ms_max": 3000,
+  "response_p95_ms_max": 30000
+}

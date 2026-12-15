@@ -1,5 +1,14 @@
 # Done
 
+## TASK-094: Separate prospective RAG answer and search evaluation
+**Priority:** P0 | **Tags:** ai, rag, evaluation
+
+### Delivered
+
+- Froze a development-only v5 contract before measuring fresh PL/EN questions.
+- Evaluated repeated retrieval, visible grounded answers, latency and isolation on joined evidence.
+- Tested adverse evidence and verified that no result can authorize promotion or replace frozen policies.
+
 ## TASK-093: Bind knowledge answers to rendered sources and visible evidence
 **Priority:** P1 | **Tags:** ai, rag
 

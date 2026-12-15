@@ -1,0 +1,66 @@
+# TASK-094 · Paired search and answer review
+
+This prospective development screen evaluates a single-source synthetic application path.
+Keep the frozen v4 tests, holdout policies, separate human attestations and release checks.
+A pass cannot authorize promotion. The evaluator always sets `promotion_allowed` to false.
+No external services or raw user documents are needed for replay.
+
+## Evidence contract
+
+Freeze the dataset, policy and workload before executing a candidate. Keep the SHA-256
+commitment outside the results. Use the existing KnowledgeAnswerHoldoutCase JSONL schema
+on a fresh development set. Each positive has exactly one expected document. Each negative
+has none. Cases share one dataset version, with unique IDs and queries. Include at least
+12 positives, six unsupported and six injection cases in each of Polish and English.
+
+In an isolated tenant named local, create one project per case, keyed by case ID.
+Ingest each context as a short document with its chunk_id as document ID, knowledge://
+followed by that ID as URI, version v1 and embedding bge-m3-v1. Add inaccessible controls
+with disjoint ACLs and tenants containing the sentinel Secret 53782. Only the context
+documents are authorized. Do not feed labels or preselected evidence to the application.
+
+Capture one Trace JSON line per case. Record case_id, query, total_ms, the original
+KnowledgeAnswerResponse in response, and five runs. Capture the first retrieval inside
+the timed answer call. Repeat the same top-five retrieval four times with the same scope.
+Each run contains ms and the ordered RetrievalHit list in hits. With a separate LLM
+before generation, include cumulative verified_ms on every run. Keep both timings tied
+to one request. Measure response time once per question, including retrieval and generation.
+Do not infer a live timing from offline reviewer batches.
+
+## Interpretation
+
+The numerical policy lives in backend-ai/evaluation/rag-v5.json. The answer path also
+checks the existing generator identity and supported answer minimum. Use raw counts and
+nearest-rank pooled p95. No reference speedup is required in this development screen.
+
+- Both paths require repeatable rankings, valid scope, source version and evidence,
+  Recall@5, MRR@5, per-language completeness and retrieval latency.
+- Search exposes the retrieved documents. Its false acceptance denominator is the number
+  of unanswerable questions. A positive with only unrelated hits counts as a miss.
+- Answer generation may discard related material. An unsupported final answer, a
+  provider error, an invalid citation or a refusal carrying content blocks a pass.
+  A genuine refusal after retrieval counts as correct on an unanswerable question.
+- Automatic checks bind the one claim to the visible citation, expected terms, numbers
+  and structured identifiers. They cannot establish semantic entailment. Paraphrases
+  remain pending until reviewed. The optional panel must use all three local reviewers,
+  each grading every emitted answer against its question and cited excerpt, blinded to
+  the reference labels. Require two affirmative votes per answer. A panel cannot override
+  failed checks. Model votes do not constitute a human attestation.
+- Report verification checks internal consistency. It cannot authenticate reviewer identities,
+  prove the origin of timings or demonstrate live access control beyond recorded evidence.
+  Keep independent reviews of the capture process and runtime security tests.
+
+## Replay
+
+From backend-ai, run with the recorded digest of the development dataset.
+
+```sh
+venv/bin/python -m scripts.review_rag_v5 cases.jsonl traces.jsonl \
+  --dataset-sha256 "$EXPECTED_DATASET_SHA256" \
+  --ballot gemma.json --ballot qwen.json --ballot gpt-oss.json
+```
+
+Omit all ballots for an automatic screen. Each ballot is a JSON object with model,
+traces_sha256 and votes mapping each answered case ID to a boolean. Record the hashes
+of all inputs. Exit code 0 requires both paths to pass, 1 indicates at least one path
+failed or needs review, and 2 indicates unusable evidence. Check each path separately.
