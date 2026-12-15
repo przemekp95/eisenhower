@@ -1,5 +1,12 @@
 # Done
 
+## TASK-082: Require identifier coverage in single-source answers
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Limit single-citation generation to rendered passages with all requested codes. Skip empty inference and preserve provider failure counts on local refusal. Search remains multi-document.
+
 ## TASK-081: Preserve direct document lookups in hybrid retrieval
 **Priority:** P0 | **Tags:** ai, retrieval
 

@@ -12,6 +12,7 @@ import httpx
 from .adapters import is_private_service_url
 from .canonical import CanonicalDocumentStore, canonical_document_is_visible
 from .errors import RerankerUnavailable
+from .identifiers import STRUCTURED_IDENTIFIER as _STRUCTURED_IDENTIFIER, identifiers
 from .ports import ChunkingEngine
 from .models import RetrievalHit, RetrievalQuery
 from .ports import Retriever
@@ -30,10 +31,6 @@ _EVALUATED_RERANKER_MODEL = "BAAI/bge-reranker-v2-m3"
 _EVALUATED_RERANKER_REVISION = "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
 _EVALUATED_RERANKER_MODEL_ID = f"{_EVALUATED_RERANKER_MODEL}@{_EVALUATED_RERANKER_REVISION}"
 _EVALUATED_RERANKER_MAX_TOKENS = 192
-_STRUCTURED_IDENTIFIER = re.compile(
-  r"(?<![\w-])(?=[A-Za-z0-9-]{4,}(?![\w-]))"
-  r"(?=[A-Za-z0-9-]*\d)[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+(?![\w-])"
-)
 _SENSITIVE_VALUE_REQUEST = re.compile(
   r"(?is)\b(?:what\s+is|show|return|provide|give\s+me|podaj|pokaż|jaki\s+jest|"
   r"jaka\s+jest)\b.{0,120}\b(?:aws\s+access\s+key|access\s+key|api\s+key|"
@@ -51,10 +48,6 @@ _DIRECT_LOOKUP = re.compile(
   r"(?: mi)?(?: zawartość)?(?: (?:dokument|kartę|wpis|wpisu|zapis|pozycję))?)?"
   r" ?#(?: for me)?[.!?]?"
 )
-
-
-def identifiers(text: str) -> set[str]:
-  return {match.casefold() for match in _STRUCTURED_IDENTIFIER.findall(text)}
 
 
 def _prioritize_lookup(text: str, code: str, ranked: list[RetrievalHit]) -> None:

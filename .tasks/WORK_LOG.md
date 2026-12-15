@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-15 — TASK-082 aligned knowledge-answer evidence with the single-citation prompt. Replayed 512 synthetic queries with a deterministic provider stub.
+
 2026-12-15 — TASK-081 preserved exact titles for direct document lookups without changing confidence thresholds.
 
 2026-12-15 — TASK-080 skipped unnecessary reranking on unsupported evidence and checked classifier admission with isolated signed requests.
