@@ -14,6 +14,22 @@ failure is quality: eight Polish semantic paraphrases and one English paraphrase
 unstructured English no-answer questions still received unrelated evidence. Tuning further on the observed
 qualification packet would invalidate it, so the attempt stops here.
 
+## TASK-090 — full analysis evaluation
+
+The worker's full golden evaluation retrieves once per case. The service uses
+the requested project, the evaluation limit and its configured score threshold.
+The report and the generation request share those hits. The full timer includes
+generation. Use the separate retrieval runner for the retrieval p95 budget.
+
+For an annotated full-analysis case, list alternative supporting phrases in
+`allowed_evidence` and the approved chunks in `allowed_citation_ids`.
+Groundedness requires a phrase in the visible excerpt of an approved,
+non-forbidden citation. Matching normalizes Unicode, whitespace and case and
+checks word boundaries. This is a literal excerpt check and cannot establish
+semantic entailment. Citation correctness still measures chunk IDs separately.
+Unannotated cases retain their historical citation-presence metric.
+Retrieval-only evaluation does not generate citations.
+
 ## TASK-089 — prospective retrieval policy v4
 
 Require at least 98% correct return or abstain decisions on unique cases.

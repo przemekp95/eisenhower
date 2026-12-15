@@ -1,5 +1,14 @@
 # Done
 
+## TASK-090: Measure the project-scoped context actually used for RAG analysis
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Full evaluation now measures the same project-scoped hits used by generation. Empty searches stay scoped.
+- Annotated cases require a supporting phrase in an approved citation excerpt. Retrieval-only reports stay unchanged.
+- Confirmed the duplicate lookup and missing evidence failures before the fix. All 110 focused tests passed afterwards.
+
 ## TASK-089: Separate retrieval errors and semantic verification budgets
 **Priority:** P0 | **Tags:** ai, retrieval
 

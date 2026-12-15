@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-15 — TASK-090 aligned full evaluation with scoped generation and checked annotated excerpts.
+
 2026-12-15 — TASK-089 introduced prospective v4 retrieval requirements and paired stage measurements.
 
 2026-12-15 — TASK-088 rejected invalid retrieval p95 measurements during selection and validation.
