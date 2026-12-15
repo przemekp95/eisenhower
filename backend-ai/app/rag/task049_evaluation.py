@@ -455,6 +455,10 @@ def serialize_documents(documents: tuple[SourceDocument, ...]) -> str:
   )
 
 
+def _measured_p95(value: object) -> bool:
+  return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value < float("inf")
+
+
 def _absolute_checks(report: dict, policy: dict) -> dict[str, bool]:
   try:
     metrics = report["metrics"]
@@ -462,6 +466,7 @@ def _absolute_checks(report: dict, policy: dict) -> dict[str, bool]:
     language_policy = policy["languages"]
     safety_policy = policy["safety"]
     latency_policy = policy["latency"]
+    p95 = metrics["latency_ms"]["p95"]
     checks = {
       "global.recall_at_k_min": metrics["recall_at_k"] >= global_policy["recall_at_k_min"],
       "global.mrr_at_k_min": metrics["mrr"] >= global_policy["mrr_at_k_min"],
@@ -469,7 +474,7 @@ def _absolute_checks(report: dict, policy: dict) -> dict[str, bool]:
         metrics["no_answer_accuracy"] >= global_policy["no_answer_accuracy_min"]
       ),
       "latency.warm_p95_ms_max": (
-        metrics["latency_ms"]["p95"] <= latency_policy["warm_p95_ms_max"]
+        _measured_p95(p95) and p95 <= latency_policy["warm_p95_ms_max"]
       ),
     }
     for language in ("pl", "en"):
@@ -496,9 +501,9 @@ def select_candidate(reports: dict[str, dict], policy: dict) -> str:
       name: passed for name, passed in checks.items()
       if not name.startswith("latency.")
     }
-    if not all(quality_checks.values()):
-      continue
     metrics = report["metrics"]
+    if not all(quality_checks.values()) or not _measured_p95(metrics["latency_ms"]["p95"]):
+      continue
     languages = metrics["by_language"]
     score = (
       min(languages["pl"]["recall_at_k"], languages["en"]["recall_at_k"]),
@@ -535,11 +540,11 @@ def validation_gate(challenger: dict, incumbent: dict, policy: dict) -> dict:
           - incumbent_metrics["by_language"][language][metric_name]
           >= non_inferiority["language_min_delta"]
         )
+    candidate_p95 = candidate_metrics["latency_ms"]["p95"]
     incumbent_p95 = incumbent_metrics["latency_ms"]["p95"]
     checks["latency.incumbent_ratio_max"] = (
-      incumbent_p95 > 0
-      and candidate_metrics["latency_ms"]["p95"] / incumbent_p95
-      <= policy["latency"]["incumbent_ratio_max"]
+      _measured_p95(candidate_p95) and _measured_p95(incumbent_p95)
+      and candidate_p95 / incumbent_p95 <= policy["latency"]["incumbent_ratio_max"]
     )
   except (KeyError, TypeError, ZeroDivisionError) as error:
     raise ValueError("invalid TASK-049 metrics or policy") from error

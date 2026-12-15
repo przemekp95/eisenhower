@@ -187,3 +187,27 @@ def test_pool_never_substitutes_run_percentiles_for_raw_samples():
   reports = [dict(report(), dataset_version="dev", cases=[{"case_id": "q"}])] * 5
   with pytest.raises(ValueError, match="latency"):
     aggregate_repeated_reports(reports)
+
+
+@pytest.mark.parametrize("p95", [0, -1, True, float("inf"), float("-inf"), float("nan")])
+def test_unmeasured_candidate_cannot_be_selected_or_pass_validation(p95):
+  candidate = report(p95=p95)
+  gate = validation_gate(candidate, report(p95=110), POLICY)
+  assert not gate["passed"]
+  assert not gate["checks"]["latency.warm_p95_ms_max"]
+  assert not gate["checks"]["latency.incumbent_ratio_max"]
+  with pytest.raises(ValueError, match="no candidate"):
+    select_candidate({"invalid": candidate}, POLICY)
+
+
+@pytest.mark.parametrize("p95", [0, -1, True, float("inf"), float("nan")])
+def test_reference_must_have_a_positive_finite_measured_p95(p95):
+  gate = validation_gate(report(p95=0.5), report(p95=p95), POLICY)
+  assert not gate["passed"]
+  assert not gate["checks"]["latency.incumbent_ratio_max"]
+
+
+def test_slow_measured_candidate_remains_eligible_for_quality_selection():
+  measured = report(p95=125.01)
+  assert select_candidate({"invalid": report(p95=0), "measured": measured}, POLICY) == "measured"
+  assert not validation_gate(measured, report(p95=250), POLICY)["passed"]

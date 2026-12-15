@@ -132,6 +132,14 @@ The separate comparison with the incumbent and sealed validation remain
 required before promotion. Preserve the evidence from a failed run and keep
 its questions and seed out of subsequent qualification attempts.
 
+## TASK-088 — timing evidence
+
+Both candidate and reference p95 must be finite, strictly positive numbers.
+A boolean or a zero placeholder cannot stand in for a measured time.
+A measured candidate above the budget remains eligible for quality selection
+but fails the absolute latency check. The relative check requires valid
+measurements on both sides.
+
 ## Test-first slices and measured outcome
 
 The first red test required an explicit structured identifier in returned canonical title/text rather than

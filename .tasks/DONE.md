@@ -1,5 +1,13 @@
 # Done
 
+## TASK-088: Reject unusable retrieval timing evidence
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Require positive finite p95 measurements for candidate selection and both sides of the latency comparison. Keep slow measured candidates in quality selection and enforce the budget at validation.
+- Rechecked six saved development series with unchanged outcomes.
+
 ## TASK-087: Report fresh retrieval qualification failures to callers
 **Priority:** P0 | **Tags:** ai, retrieval
 
