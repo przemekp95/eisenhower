@@ -1,5 +1,14 @@
 # Done
 
+## TASK-098: Preserve equivalent BM25 scores across hash seeds
+**Priority:** P0 | **Tags:** ai, rag, reliability
+
+### Delivered
+
+- Reproduced process-dependent ordering between symmetric procedure codes in the lexical stage.
+- Compute document frequencies once per term and use accurate per-chunk summation before the existing canonical tie breaker.
+- Covered symmetric terms and verified equal scores in sixteen separate Python interpreters. No changes to confidence thresholds or rollout.
+
 ## TASK-097: Recover missing knowledge status on constrained retries
 **Priority:** P0 | **Tags:** ai, rag, reliability
 

@@ -667,3 +667,22 @@ def test_bm25_field_weight_configuration_is_bounded(kwargs):
       chunking_engine=llama_chunking(),
       **kwargs,
     )
+
+
+def test_bm25_symmetric_code_variants_have_exactly_equal_scores():
+  # Every variant has the same document frequency, title length and body length.
+  # A difference of one ULP would outrank the canonical chunk ID tie breaker.
+  terms = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel"]
+  variants = [
+    hit(term, f"manual 123 {term} instructions", score=0.0).model_copy(
+      update={"title": f"manual 123 {term}"}
+    )
+    for term in terms
+  ]
+  for extra in range(1, 10):
+    background = [hit(f"extra-{i}", "manual background", score=0.0) for i in range(extra)]
+    scores = HybridRetrievalCore._bm25_scores(
+      "manual 123 " + " ".join(terms), variants + background,
+    )
+    assert scores["alpha"] > 0
+    assert len({scores[term] for term in terms}) == 1

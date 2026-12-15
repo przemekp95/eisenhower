@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-15 — TASK-098 removed hash-order rounding drift in BM25. A separate offline AMD dense retrieval run met the paired latency limits but failed refusal checks.
+
 2026-12-15 — TASK-097 restored a missing JSON key during bounded knowledge retries. Server errors fell from one to zero in the development replay.
 
 2026-12-15 — TASK-096 required numeric tokens and generated codes inside the bounded source preview. The development sentence selector was rejected.

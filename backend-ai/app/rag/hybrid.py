@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from math import isfinite, log
+from math import fsum, isfinite, log
 from statistics import fmean, stdev
 import re
 from typing import Protocol, Sequence
@@ -445,30 +445,30 @@ class HybridRetrievalCore:
       for field_name in ("title", "text")
     }
     field_weights = {"title": float(title_weight), "text": float(text_weight)}
-    scores = {item.chunk_id: 0.0 for item in candidates}
-    for term in query_terms:
-      document_frequency = sum(
-        any(term in tokens for tokens in fields.values())
-        for fields in tokenized_fields.values()
-      )
-      if document_frequency == 0:
-        continue
-      inverse_document_frequency = log(
-        1 + ((len(candidates) - document_frequency + 0.5) / (document_frequency + 0.5))
-      )
-      for chunk_id, fields in tokenized_fields.items():
-        for field_name, tokens in fields.items():
-          term_frequency = Counter(tokens)[term]
-          if term_frequency == 0:
+    frequencies = Counter()
+    for fields in tokenized_fields.values():
+      frequencies.update(query_terms.intersection(fields["title"] + fields["text"]))
+    idf = {
+      term: log(1 + ((len(candidates) - count + 0.5) / (count + 0.5)))
+      for term, count in frequencies.items()
+    }
+    scores = {}
+    for chunk_id, fields in tokenized_fields.items():
+      contributions = []
+      for field_name, tokens in fields.items():
+        average_length = average_lengths[field_name]
+        length_ratio = len(tokens) / average_length if average_length else 0.0
+        for term, term_frequency in Counter(tokens).items():
+          if term not in idf:
             continue
-          average_length = average_lengths[field_name]
-          length_ratio = len(tokens) / average_length if average_length else 0.0
           denominator = term_frequency + (
             _BM25_K1 * (1 - _BM25_B + (_BM25_B * length_ratio))
           )
-          scores[chunk_id] += field_weights[field_name] * inverse_document_frequency * (
+          contributions.append(field_weights[field_name] * idf[term] * (
             (term_frequency * (_BM25_K1 + 1)) / denominator
-          )
+          ))
+      # Equivalent lexical evidence must tie regardless of term or hash order.
+      scores[chunk_id] = fsum(contributions)
     return scores
 
   @staticmethod
