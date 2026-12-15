@@ -1,5 +1,14 @@
 # Done
 
+## TASK-097: Recover missing knowledge status on constrained retries
+**Priority:** P0 | **Tags:** ai, rag, reliability
+
+### Delivered
+
+- Reproduced a missing top-level status in the private knowledge response runtime on AMD.
+- Continue with only the JSON key on the next bounded attempt. Validate fresh values and account for the full input length.
+- Replayed 48 frozen development contexts on AMD. The failing case recovered with a valid citation. The remaining quality failures still block qualification.
+
 ## TASK-096: Bind answer values to visible evidence
 **Priority:** P0 | **Tags:** ai, rag, reliability
 

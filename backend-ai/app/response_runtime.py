@@ -161,8 +161,9 @@ class TransformersGenerator:
       generate_options.update({"temperature": temperature, "top_p": top_p})
     prompt_tokens = 0
     completion_tokens = 0
+    prefix = ""
     for attempt in range(3):
-      inputs = _chat_input_ids(self.tokenizer, constrained).to("cuda")
+      inputs = _chat_input_ids(self.tokenizer, constrained, prefix=prefix).to("cuda")
       if inputs.shape[-1] + max_tokens > self.max_model_len:
         raise ValueError("generation request exceeds the configured context bound")
       if seed is not None:
@@ -173,16 +174,17 @@ class TransformersGenerator:
       generated = output[0, inputs.shape[-1]:]
       prompt_tokens += int(inputs.shape[-1])
       completion_tokens += int(generated.shape[-1])
-      content = self.tokenizer.decode(generated, skip_special_tokens=True).strip()
+      content = prefix + self.tokenizer.decode(generated, skip_special_tokens=True).strip()
       try:
         return (
           _strict_json_content(content, response_schema),
           prompt_tokens,
           completion_tokens,
         )
-      except ValueError:
+      except ValueError as error:
         if attempt == 2:
           raise
+        prefix = '{"status":' if isinstance(error, _MissingKnowledgeStatus) else ""
         constrained = _schema_retry_messages(constrained)
     raise RuntimeError("unreachable generation retry state")
 
@@ -211,9 +213,18 @@ def _schema_retry_messages(messages: list[dict[str, str]]) -> list[dict[str, str
   return corrected
 
 
-def _chat_input_ids(tokenizer, messages: list[dict[str, str]]):
+class _MissingKnowledgeStatus(ValueError):
+  """A complete second-stage payload omitted its mandatory discriminator."""
+
+
+def _chat_input_ids(tokenizer, messages: list[dict[str, str]], *, prefix: str = ""):
+  options = {"add_generation_prompt": True}
+  if prefix:
+    # Continue only a fixed JSON key. Never reuse draft values or supply a decision.
+    messages = [*messages, {"role": "assistant", "content": prefix}]
+    options = {"continue_final_message": True}
   tokenized = tokenizer.apply_chat_template(
-    messages, tokenize=True, add_generation_prompt=True, return_tensors="pt",
+    messages, tokenize=True, return_tensors="pt", **options,
   )
   if isinstance(tokenized, Mapping):
     return tokenized["input_ids"]
@@ -244,6 +255,13 @@ def _project_json_value(value, schema: dict, root_schema: dict):
   if isinstance(value, dict):
     required = set(schema.get("required", []))
     if not required.issubset(value):
+      if (
+        schema is root_schema
+        and required == {"status", "answer", "citation_id", "no_answer_reason"}
+        and required.difference(value) == {"status"}
+        and schema.get("properties", {}).get("status", {}).get("const") == "answered"
+      ):
+        raise _MissingKnowledgeStatus("generated JSON is missing required fields")
       raise ValueError("generated JSON is missing required fields")
     properties = schema.get("properties", {})
     if schema.get("additionalProperties") is False:

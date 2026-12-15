@@ -161,3 +161,92 @@ def test_reranker_runtime_keeps_the_bounded_vllm_score_contract():
     "truncate_prompt_tokens": 192,
   })
   assert too_many.status_code == 422
+
+
+def _run_knowledge_generator(outputs, prompts, max_model_len=128):
+  from contextlib import nullcontext
+  from types import SimpleNamespace
+  from app.generation.models import KnowledgeGroundedAnswer
+  from app.response_runtime import TransformersGenerator
+
+  class Input:
+    def __init__(self, length):
+      self.shape = (1, length)
+
+    def to(self, target):
+      assert target == "cuda"
+      return self
+
+  class Generated:
+    def __getitem__(self, key):
+      assert key[0] == 0 and key[1].start == prompts[-1][2]
+      return Input(4)
+
+  class Tokenizer:
+    eos_token_id = 1
+
+    def apply_chat_template(self, messages, **options):
+      length = 20 if messages[-1]["role"] == "assistant" else 10
+      prompts.append((messages, options, length))
+      return Input(length)
+
+    def decode(self, _tokens, **_kwargs):
+      return next(outputs)
+
+  generator = TransformersGenerator.__new__(TransformersGenerator)
+  generator.torch = SimpleNamespace(inference_mode=nullcontext)
+  generator.model = SimpleNamespace(generate=lambda inputs, **kwargs: Generated())
+  generator.tokenizer = Tokenizer()
+  generator.max_model_len = max_model_len
+  schema = KnowledgeGroundedAnswer.model_json_schema()
+  schema["properties"]["citation_id"]["enum"] = ["source"]
+  return generator.complete(
+    messages=[{"role": "user", "content": "Question"}], response_schema=schema,
+    max_tokens=16, temperature=0, top_p=1, seed=None,
+  )
+
+
+_MISSING_STATUS = '{"answer":"ignored draft","citation_id":"source","no_answer_reason":"none"}'
+
+
+def test_retry_supplies_only_missing_key_and_revalidates_new_answer():
+  import json
+  prompts = []
+  suffix = '"answered","answer":"New answer","citation_id":"source","no_answer_reason":"none"}'
+  result, prompt_tokens, completion_tokens = _run_knowledge_generator(
+    iter([_MISSING_STATUS, suffix, "{}"]), prompts,
+  )
+  assert json.loads(result) == {
+    "status": "answered", "answer": "New answer", "citation_id": "source", "no_answer_reason": "none",
+  }
+  assert len(prompts) == 2 and prompts[0][0][-1]["role"] == "user"
+  assert prompts[1][0][-1] == {"role": "assistant", "content": '{"status":'}
+  assert prompts[1][1]["continue_final_message"] is True
+  assert not prompts[1][1].get("add_generation_prompt")
+  assert "ignored draft" not in repr(prompts[1])
+  assert (prompt_tokens, completion_tokens) == (30, 8)
+
+
+def test_retry_respects_total_context_and_never_chooses_status_or_citation():
+  import pytest
+  with pytest.raises(ValueError, match="context bound"):
+    _run_knowledge_generator(iter([_MISSING_STATUS, "{}", "{}"]), [], max_model_len=35)
+  for suffix in (
+    '"insufficient_evidence","answer":"No","citation_id":"source","no_answer_reason":"none"}',
+    '"answered","answer":"No","citation_id":"other","no_answer_reason":"none"}',
+    '"answered","answer":"No","citation_id":"source"}',
+  ):
+    prompts = []
+    with pytest.raises(ValueError):
+      _run_knowledge_generator(iter([_MISSING_STATUS, suffix, "{}"]), prompts)
+    assert len(prompts) == 3
+    assert prompts[2][0][-1]["role"] == "user"
+
+
+def test_unrelated_json_failures_do_not_prefill_a_knowledge_decision():
+  import pytest
+  prompts = []
+  with pytest.raises(ValueError):
+    _run_knowledge_generator(iter(['{"status":"answered"}', "bad json", "{}"]), prompts)
+  assert len(prompts) == 3
+  assert all(messages[-1]["role"] == "user" for messages, _, _ in prompts)

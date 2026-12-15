@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-15 — TASK-097 restored a missing JSON key during bounded knowledge retries. Server errors fell from one to zero in the development replay.
+
 2026-12-15 — TASK-096 required numeric tokens and generated codes inside the bounded source preview. The development sentence selector was rejected.
 
 2026-12-15 — TASK-095 fixed unhandled claim validation failures. The separate single-completion experiment failed the development screen and was discarded.
