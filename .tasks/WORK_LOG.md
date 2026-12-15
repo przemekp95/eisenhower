@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-15 — TASK-083 reproduced the private hybrid training snapshot through the offline builder. No serving changes or release approval.
+
 2026-12-15 — TASK-082 aligned knowledge-answer evidence with the single-citation prompt. Replayed 512 synthetic queries with a deterministic provider stub.
 
 2026-12-15 — TASK-081 preserved exact titles for direct document lookups without changing confidence thresholds.

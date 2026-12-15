@@ -64,6 +64,25 @@ HF_HUB_OFFLINE=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 venv/bin/python -m scr
 
 This builds a development candidate. For independent evaluation use a different fresh directory and append `--approved-evaluation /path/to/frozen.json --sha256 "$LOCAL_MODEL_APPROVED_EVALUATION_SHA256"`. Check the digest against the independent approval record. The builder never updates a live pointer. It has no loaded incumbent, so compare to the incumbent on the same frozen data before approving any replacement. The serving process follows one generation pointer. It checks the JSON head, ONNX graph and tokenizer and exercises inference before reporting readiness.
 
+To reproduce a previously evaluated candidate, supply the complete private
+training array with its separately recorded byte digest. Include all supplements,
+language labels and semantic group IDs in the original order. This replaces
+the default training inputs for this offline build only. The ordinary startup
+and the approval checks are unchanged.
+
+```sh
+umask 077
+HF_HUB_OFFLINE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 venv/bin/python -m scripts.prepare_hybrid "$NEW_DIR" \
+  --training-snapshot "$PRIVATE_TRAINING_JSON" --training-sha256 "$TRAINING_SHA256" \
+  --approved-evaluation "$PRIVATE_EVALUATION_JSON" --sha256 "$LOCAL_MODEL_APPROVED_EVALUATION_SHA256"
+```
+
+Compare encoder, tokenizer, head, index items and predictions. Generation IDs
+and timestamps change on rebuild. Never reuse an earlier pointer approval.
+Compare against an immutable copy of the actual serving model separately.
+A ready incumbent can have `data_stale` set when feedback has changed. Check
+the training snapshot pairing separately before rollout.
+
 The INT8 encoder runs on CPU. Fit word and character TF-IDF and logistic regression separately in each of five grouped folds. Fit temperature on predictions for held-out groups and refit one head on all 80 training rows. No cross-validation models are served. On the reused 32 development examples 31 predictions were correct, including all 24 accepted suggestions. The 40 original and 40 supplemental rows are distinct from this development set.
 
 The confidence threshold for Delete is the higher of 0.98 and the configured global threshold. Apply it in inference and evaluation. Reject production reports without this policy or with any accepted Do Now to Delete confusion. A low-confidence quick suggestion preserves the draft. Choosing a quadrant never deletes a task.

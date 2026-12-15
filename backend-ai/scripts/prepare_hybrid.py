@@ -48,11 +48,16 @@ def export_encoder(settings, directory):
 def main():
   parser = argparse.ArgumentParser(description=__doc__)
   parser.add_argument("output", type=Path)
+  parser.add_argument("--training-snapshot", type=Path,
+                      help="Complete private PL/EN training JSON in fold order, including any supplements.")
+  parser.add_argument("--training-sha256", help="Previously recorded SHA-256 of the entire training snapshot.")
   parser.add_argument("--approved-evaluation", type=Path)
   parser.add_argument("--sha256")
   args = parser.parse_args()
   if args.output.exists():
     parser.error("Output must not exist. Choose a new candidate directory.")
+  if (args.training_snapshot is None) != (args.training_sha256 is None):
+    parser.error("Provide both the complete training snapshot and its SHA-256.")
   if bool(args.approved_evaluation) != bool(args.sha256):
     parser.error("Provide both the approved evaluation and its independently approved SHA-256.")
   env = {"APP_ENV": "test", "LOCAL_MODEL_ARTIFACT_DIR": str(args.output)}
@@ -62,10 +67,19 @@ def main():
     env.update(EVALUATION_DATA_PATH=str(args.approved_evaluation), LOCAL_MODEL_EVALUATION_PROFILE="production",
                LOCAL_MODEL_APPROVED_EVALUATION_SHA256=args.sha256)
   settings = load_settings(env)
-  records = merge_training(
-    clean_training_records(json.loads(settings.training_data_path.read_text(encoding="utf-8"))),
-    context_supplement(),
-  )
+  if args.training_snapshot is None:
+    records = merge_training(
+      clean_training_records(json.loads(settings.training_data_path.read_text(encoding="utf-8"))),
+      context_supplement(),
+    )
+  else:
+    try:
+      raw = args.training_snapshot.read_bytes()
+      if hashlib.sha256(raw).hexdigest() != args.training_sha256:
+        parser.error("Training digest mismatch.")
+      records = merge_training([], json.loads(raw))
+    except (OSError, ValueError) as error:
+      parser.error(str(error))
   data = load_evaluation_dataset(settings.evaluation_data_path, training_texts=[r["text"] for r in records])
   if evaluation_governance_issues(data, profile=settings.local_model_evaluation_profile):
     parser.error("Independent annotation evidence is required.")

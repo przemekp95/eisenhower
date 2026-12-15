@@ -1,5 +1,12 @@
 # Done
 
+## TASK-083: Rebuild a hybrid candidate from an exact training snapshot
+**Priority:** P0 | **Tags:** ai, reliability
+
+### Delivered
+
+- Accept a digest-bound complete training array for offline builds. Preserve groups and reject duplicate or pending rows. Reproduced the candidate weights and compared predictions against a verified copy of the serving MLP on 296 machine-reviewed tasks.
+
 ## TASK-082: Require identifier coverage in single-source answers
 **Priority:** P0 | **Tags:** ai, retrieval
 
