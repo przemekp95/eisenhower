@@ -577,7 +577,7 @@ class RetrievalConfidencePolicy:
     if not dense_scores or dense_scores[0] < self.dense_top_min:
       return False
     if not lexical_candidates:
-      return False
+      return dense_scores[0] >= self.strong_dense_top_min
     dense_second = dense_scores[1] if len(dense_scores) > 1 else 0.0
     dense_margin = dense_scores[0] - dense_second
     lexical_top = max(item.score for item in lexical_candidates)

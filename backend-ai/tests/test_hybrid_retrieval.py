@@ -686,3 +686,23 @@ def test_bm25_symmetric_code_variants_have_exactly_equal_scores():
     )
     assert scores["alpha"] > 0
     assert len({scores[term] for term in terms}) == 1
+
+
+def test_confidence_policy_accepts_lexical_empty_only_at_strong_dense_top():
+  retriever = HybridRetriever(
+    DenseRetriever([hit("strong", "strong semantic match", score=0.62)]),
+    DenseRetriever([]),
+    confidence_policy=RetrievalConfidencePolicy(),
+  )
+
+  assert retriever.retrieve(query("unsupported semantic question"))
+
+
+def test_confidence_policy_rejects_lexical_empty_below_strong_dense_top():
+  retriever = HybridRetriever(
+    DenseRetriever([hit("weak", "weak semantic match", score=0.60)]),
+    DenseRetriever([]),
+    confidence_policy=RetrievalConfidencePolicy(),
+  )
+
+  assert retriever.retrieve(query("unsupported semantic question")) == []
