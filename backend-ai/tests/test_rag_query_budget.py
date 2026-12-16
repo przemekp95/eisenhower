@@ -106,6 +106,9 @@ def test_one_mongo_read_per_retriever_for_small_and_large_scopes(tmp_path, stand
         assert commands.reads == (["find"] if standalone else ["find", "find"])
         reviewer = Mock()
         reviewer.review.return_value = '{"evidence":[{"source":1,"quote":"review REF-123"}]}'
+        # The sufficiency and position gates accept only a literal True verdict.
+        reviewer.sufficiency_check.return_value = True
+        reviewer.supports.return_value = True
         service.knowledge_reviewer = reviewer
         commands.reads.clear()
         with TestClient(app) as http:
