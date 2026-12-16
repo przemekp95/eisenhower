@@ -329,7 +329,10 @@ class RagAnalysisService:
       score_threshold=self.score_threshold,
     )
     if knowledge and self.knowledge_reviewer is not None:
-      reviewer = EvidenceRetriever(self.retriever, self.knowledge_reviewer.review)
+      reviewer = EvidenceRetriever(
+        self.retriever, self.knowledge_reviewer.review,
+        procedure_review=self.knowledge_reviewer.is_procedure_record,
+      )
       hits, context = reviewer.retrieve_with_context(request)
     else:
       hits, context = self.retriever.retrieve(request), {}

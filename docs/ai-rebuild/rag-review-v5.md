@@ -97,3 +97,17 @@ from backend-ai. Supply an isolated RAG_TEST_MONGO_URI for the query budget test
 These tests simulate reviewer responses. Separately measure real selection and support
 calls on the same inputs and record refusals, supported cases, unsupported answers,
 retrieval results and end-to-end times independently.
+
+### Local procedure lookup (TASK-105)
+
+Only a bare PL/EN procedure lookup on the search path uses this decision. The
+reviewer receives the unmodified candidate passage after the title and leading
+identifier have matched the request. The whole passage must fit the displayed
+citation. The service refuses ambiguous titles, competing references to the same
+identifier, a second procedure heading, and selected explicit draft or withdrawal
+signals. These conservative checks can discard valid multi-chunk records.
+The model must classify the main assertion as a scope description or instructions.
+A mere mention, location notice or unresolved status is insufficient. Neither the
+model nor these checks certify publication status. A malformed verdict fails via
+the existing reviewer error path. Qualified questions and generated answers keep
+the general evidence checks. This development screen has no release authority.

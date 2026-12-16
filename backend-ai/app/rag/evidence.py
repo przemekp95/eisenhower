@@ -88,12 +88,51 @@ def _procedure_source(code: str, hits: list[RetrievalHit]) -> int | None:
   return index if record and record.group().casefold() == code else None
 
 
+# Match only a status directly attached to the record header. Future actions inside a rule are valid.
+_PROPOSED_RECORD = re.compile(
+  r"^[\s:.,–—()\[\]-]*(?:będzie|ma\s+(?:zostać|powstać)|projekt|wersja\s+robocza|"
+  r"will|draft|proposed|is\s+(?:planned|scheduled|proposed|a\s+draft))\b",
+  re.IGNORECASE,
+)
+
+
+_INACTIVE_TITLE = re.compile(
+  r"\b(?:withdrawn|rescinded|revoked|obsolete|draft|proposed|wycofana|uchylona|nieobowiązująca|"
+  r"projekt\s+procedury|wersja\s+robocza)\b",
+  re.IGNORECASE,
+)
+_NEXT_HEADING = re.compile(r"(?:^|[\n.:;!?—–])\s*(?:procedure|procedura)\s+", re.IGNORECASE)
+
+
+def _complete_record(code: str, hit: RetrievalHit) -> bool:
+  """Require the full candidate in the displayed proof so clipping cannot hide a withdrawal."""
+  text = hit.text
+  if _INACTIVE_TITLE.search(STRUCTURED_IDENTIFIER.sub(" ", hit.title)):
+    return False
+  if len(text) > EXCERPT_LIMIT or code not in _quoted_codes(text, text):
+    return False
+  header = STRUCTURED_IDENTIFIER.search(text)
+  if header is None:
+    return False
+  body = text[header.end():]
+  if any(STRUCTURED_IDENTIFIER.match(body, m.end()) for m in _NEXT_HEADING.finditer(body)):
+    return False
+  return any(c.isalpha() for c in body) and not _PROPOSED_RECORD.match(body)
+
+
 class EvidenceRetriever:
   """Wrap only an ACL-filtered retriever. The reviewer can remove, never supply, hits."""
 
-  def __init__(self, base: Retriever, review: Callable[[str, tuple[str, ...]], str]):
+  def __init__(
+    self,
+    base: Retriever,
+    review: Callable[[str, tuple[str, ...]], str],
+    *,
+    procedure_review: Callable[[str], bool] | None = None,
+  ):
     self.base = base
     self.review = review
+    self.procedure_review = procedure_review
 
   def retrieve(self, query: RetrievalQuery) -> list[RetrievalHit]:
     return self.retrieve_with_context(query)[0]
@@ -116,6 +155,13 @@ class EvidenceRetriever:
       source = _procedure_source(code, hits)
       if source is None:
         return []
+      if self.procedure_review is not None:
+        if not _complete_record(code, hits[source]):
+          return []
+        # A single-record verdict cannot resolve a second passage about the same identifier.
+        if any(code in identifiers(hit.text) for i, hit in enumerate(hits) if i != source):
+          return []
+        return [hits[source]] if self.procedure_review(hits[source].text) is True else []
     passages = tuple(hit.text for hit in hits)
     try:
       quotes = _verified_quotes(self.review(question, passages), passages)

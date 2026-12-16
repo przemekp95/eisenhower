@@ -143,3 +143,111 @@ def test_discarded_passage_can_veto_but_cannot_supply_missing_support(reviewed):
   ]) as send:
     assert reviewed.answer(question, SCOPE).answer is None
     assert send.call_count == 2
+
+
+def procedure(key, text, title="Returns RT-204"):
+  doc = hit(key, text, .9)
+  doc.title = title
+  return doc
+
+
+@pytest.mark.parametrize("role,visible", [
+  ("what_it_covers", True), ("how_to_perform_it", True),
+  ("where_or_whether_it_exists", False), ("unresolved", False),
+])
+def test_local_navigation_uses_exact_record_role_only_for_search(reviewed, role, visible):
+  text = "Procedura RT-204 określa zasady zwrotów."
+  question = "Gdzie jest procedura RT-204?"
+  reviewed.retriever.retrieve.return_value = [
+    procedure("suffix", "Procedura RT-204-A dotyczy rezerwacji.", "RT-204-A"),
+    procedure("doc", text),
+  ]
+  with patch("urllib.request.OpenerDirector.open", side_effect=[
+    envelope({"main_assertion": role}), envelope({"evidence": []}),
+  ]) as send:
+    result = reviewed.search(question, SCOPE)
+    assert [c.excerpt for c in result["citations"]] == ([text] if visible else [])
+    assert result["retrieval"].hit_count == int(visible)
+    assert reviewed.answer(question, SCOPE).no_answer_reason == "no_retrieval_hits"
+    assert send.call_count == 2
+    lookup, answer = [json.loads(c.args[0].data) for c in send.call_args_list]
+    assert json.loads(lookup["messages"][1]["content"]) == {"entry": text}
+    assert json.loads(answer["messages"][1]["content"])["question"] == question
+
+
+@pytest.mark.parametrize("text", [
+  "Procedure RT-204", "Procedure RT-204:   ", "Procedure RT-204-A describes returns.",
+  "Procedure RT-204 covers returns." + " " * 280 + "Withdrawn.",
+])
+def test_incomplete_or_clipped_procedure_cannot_authorize_search(reviewed, text):
+  reviewed.retriever.retrieve.return_value = [procedure("doc", text)]
+  with patch("urllib.request.OpenerDirector.open") as send:
+    assert not reviewed.search("Where is procedure RT-204?", SCOPE)["citations"]
+    send.assert_not_called()
+
+
+def test_same_identifier_in_other_authorized_text_cannot_silently_disappear(reviewed):
+  reviewed.retriever.retrieve.return_value = [
+    procedure("doc", "Procedure RT-204 covers returns."),
+    procedure("notice", "RT-204 has been withdrawn.", "Update"),
+  ]
+  with patch("urllib.request.OpenerDirector.open") as send:
+    assert not reviewed.search("Where is the procedure RT-204?", SCOPE)["citations"]
+    send.assert_not_called()
+
+
+@pytest.mark.parametrize("bad", [{"role": "record"}, {"main_assertion": True},
+  {"main_assertion": "what_it_covers", "more": True}, {"main_assertion": "valid"}])
+def test_procedure_review_failure_is_distinct_from_no_hits(reviewed, bad):
+  from app.rag.errors import RerankerUnavailable
+  reviewed.retriever.retrieve.return_value = [procedure("doc", "Procedure RT-204 covers returns.")]
+  with patch("urllib.request.OpenerDirector.open", return_value=envelope(bad)):
+    with pytest.raises(RerankerUnavailable):
+      reviewed.search("Where is procedure RT-204?", SCOPE)
+
+
+@pytest.mark.parametrize("text", [
+  "Procedura RT-204 będzie określała zasady najmu.",
+  "Procedura RT-204 ma zostać wprowadzona za miesiąc.",
+  "Procedure RT-204 will govern maintenance.",
+  "Procedure RT-204 is scheduled for publication next month.",
+  "Procedure RT-204 — DRAFT for comment.",
+  "Procedura RT-204: projekt do konsultacji.",
+])
+def test_proposed_record_does_not_establish_availability(reviewed, text):
+  reviewed.retriever.retrieve.return_value = [procedure("doc", text)]
+  with patch("urllib.request.OpenerDirector.open") as send:
+    assert not reviewed.search("Where is procedure RT-204?", SCOPE)["citations"]
+    send.assert_not_called()
+
+
+@pytest.mark.parametrize("text", [
+  "Procedura RT-204 określa, kiedy wniosek będzie rozpatrzony.",
+  "Procedure RT-204 explains when the refund will be issued.",
+])
+def test_future_action_inside_a_rule_is_not_a_future_procedure(reviewed, text):
+  reviewed.retriever.retrieve.return_value = [procedure("doc", text)]
+  with patch("urllib.request.OpenerDirector.open", return_value=envelope({"main_assertion": "what_it_covers"})):
+    result = reviewed.search("Where is procedure RT-204?", SCOPE)
+    assert [c.excerpt for c in result["citations"]] == [text]
+
+
+@pytest.mark.parametrize(("title", "text"), [
+  ("Withdrawn procedure RT-204", "Procedure RT-204 covers returns."),
+  ("Projekt procedury RT-204", "Procedura RT-204 reguluje zwroty."),
+  ("RT-204 [DRAFT]", "Procedure RT-204 covers returns."),
+  ("Procedura RT-204 — wycofana", "Procedura RT-204 reguluje zwroty."),
+  ("Returns RT-204", "Procedure RT-204: Procedure RT-205 covers returns."),
+  ("Zwroty RT-204", "Procedura RT-204.\nProcedura RT-205 reguluje zwroty."),
+])
+def test_navigation_rejects_conflicting_title_status_or_second_heading(reviewed, title, text):
+  reviewed.retriever.retrieve.return_value = [procedure("doc", text, title)]
+  with patch("urllib.request.OpenerDirector.open", return_value=envelope({"main_assertion": "what_it_covers"})):
+    assert not reviewed.search("Where is procedure RT-204?", SCOPE)["citations"]
+
+
+def test_an_inline_reference_does_not_change_the_procedure_heading(reviewed):
+  text = "Procedure RT-204 covers returns. Follow procedure RT-205 for complaints."
+  reviewed.retriever.retrieve.return_value = [procedure("doc", text)]
+  with patch("urllib.request.OpenerDirector.open", return_value=envelope({"main_assertion": "what_it_covers"})):
+    assert reviewed.search("Where is procedure RT-204?", SCOPE)["citations"][0].excerpt == text

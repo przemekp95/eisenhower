@@ -1,5 +1,18 @@
 # Done
 
+## TASK-105: Check procedure record identity in local knowledge navigation
+**Priority:** P0 | **Tags:** ai, rag
+
+### Plan
+
+- Compare quote selection and document role classification on frozen synthetic Polish and English lookups.
+- Check scoped title, header, complete visible record and ambiguous evidence before accepting a role verdict.
+- Preserve factual question and answer review, test operational failures and measure selection errors and latency.
+
+### Verification
+
+The local search reviewer checks the main assertion against the visible record. A separate 80-case development probe passed, but earlier English misses, broader false accepts and latency prevent qualification.
+
 ## TASK-104: Integrate local knowledge evidence review in the application factory
 **Priority:** P0 | **Tags:** ai, rag
 
