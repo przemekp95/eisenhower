@@ -1,5 +1,18 @@
 # Done
 
+## TASK-108: Fix the run-v4 false accepts via dense-lexical agreement
+**Priority:** P1 | **Tags:** ai, rag
+
+### Plan
+
+- Replay the 3 false accepts physically against the run-v4 isolated Mongo+Qdrant and confirm the failure mode before changing code.
+- Add the frozen RED test for the false-accept signature, then require dense-lexical top-k intersection on the weak lexical path in `app/rag/hybrid.py` (TDD).
+- Replay the full development panel on the v4 features and run the canonical `.codex/verify` gate without consuming the one-shot qual-seed.
+
+### Verification
+
+Physical replay: zero top-10 dense/lexical document overlap for all 3 FA; 7/7 weak-path positives share a top-5 document. TDD: RED on the FA signature, GREEN with 130 focused tests, REFACTOR for pylint R0916. Panel replay: false accepts 3 -> 0, positives lost 0, no_answer_accuracy 0.9615 -> 0.9904 (gate 0.98); backend-ai suite 1343 passed/15 skipped; `.codex/verify` exit 0. Commit ae42e128 on codex/evidence-sufficiency-check; not pushed, not deployed; qual-seed packet untouched, formal qualification rerun pending.
+
 ## TASK-107: Adopt lemmatized BM25 lexical recall
 **Priority:** P1 | **Tags:** ai, rag
 
