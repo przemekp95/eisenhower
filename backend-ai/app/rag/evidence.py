@@ -12,6 +12,7 @@ from .hybrid import InvalidCandidateSet, validate_candidates
 from .identifiers import STRUCTURED_IDENTIFIER, identifiers
 from .models import RetrievalHit, RetrievalQuery
 from .ports import Retriever
+from .sequence import boundary, opposite_boundary
 
 
 class PassageProof(BaseModel):
@@ -128,11 +129,13 @@ class EvidenceRetriever:
     base: Retriever,
     review: Callable[[str, tuple[str, ...]], str],
     *,
+    position_review: Callable[[str, str, str, tuple[str, ...]], bool] | None = None,
     procedure_review: Callable[[str], bool] | None = None,
   ):
     self.base = base
     self.review = review
     self.procedure_review = procedure_review
+    self.position_review = position_review
 
   def retrieve(self, query: RetrievalQuery) -> list[RetrievalHit]:
     return self.retrieve_with_context(query)[0]
@@ -169,6 +172,13 @@ class EvidenceRetriever:
       raise RerankerUnavailable("Evidence verification failed") from error
     if navigation and set(quotes) != {source}:
       return []
+    # A cropped proof can hide a reversed role. Words alone cannot tell a date from an ordinal.
+    if not navigation and boundary(question) != "unspecified":
+      for index, quote in quotes.items():
+        preview = passages[index][:EXCERPT_LIMIT]
+        if opposite_boundary(question, preview) or boundary(preview) == "other":
+          if self.position_review is None or self.position_review(question, quote, preview, ()) is not True:
+            return []
     required = identifiers(query.text)
     for index, quote in quotes.items():
       if not required:

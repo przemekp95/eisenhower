@@ -256,3 +256,15 @@ def test_external_procedure_reference_is_not_a_record_even_with_matching_title()
 
   reviewer.side_effect = replay
   assert not app.search("Gdzie jest procedura AB-120?", SCOPE)["citations"]
+
+
+@pytest.mark.parametrize("question,text", [
+  ("Która pieśń rozpoczyna koncert?", "Na zakończenie koncertu wykonano Hymn."),
+  ("Which song closed the concert?", "The opening song was Anthem."),
+])
+def test_opposite_position_blocks_even_a_cropped_proof(question, text):
+  quote = "Hymn" if "Hymn" in text else "Anthem"
+  app, _, generator = service(json.dumps({"evidence": [{"source": 1, "quote": quote}]}), [hit("doc", text, .9)])
+  assert not app.search(question, SCOPE)["citations"]
+  assert app.answer(question, SCOPE).no_answer_reason == "no_retrieval_hits"
+  generator.answer.assert_not_called()

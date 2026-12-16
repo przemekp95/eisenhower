@@ -85,7 +85,7 @@ def test_search_selection_and_answer_veto_are_independent_of_classifier(reviewed
 def test_review_requires_strict_verdict(reviewed, verdict, reason):
   reviewed.generator.answer.return_value = generation("Zarząd.")
   with patch("urllib.request.OpenerDirector.open", side_effect=[
-    selected(), verdict if isinstance(verdict, Exception) else envelope(verdict), envelope({"conflict": False}),
+    selected(), verdict if isinstance(verdict, Exception) else envelope(verdict), envelope({"comparison": "compatible"}),
   ]) as send:
     result = reviewed.answer(QUESTION, SCOPE)
     assert result.no_answer_reason == reason
@@ -128,7 +128,7 @@ def test_discarded_passage_can_veto_but_cannot_supply_missing_support(reviewed):
   reviewed.generator.answer.return_value = generation(evidence)
   selection = {"evidence": [{"source": 1, "quote": evidence}]}
   with patch("urllib.request.OpenerDirector.open", side_effect=[
-    envelope(selection), envelope({"supported": True}), envelope({"conflict": True}),
+    envelope(selection), envelope({"supported": True}), envelope({"comparison": "contradiction"}),
   ]) as send:
     result = reviewed.answer(question, SCOPE)
     assert result.no_answer_reason == "insufficient_context"
@@ -136,7 +136,7 @@ def test_discarded_passage_can_veto_but_cannot_supply_missing_support(reviewed):
     support, veto = [json.loads(c.args[0].data) for c in send.call_args_list[1:]]
     assert conflict not in str(support)
     assert json.loads(veto["messages"][1]["content"]) == {
-      "question": question, "answer": evidence, "other_passages": [conflict],
+      "question": question, "answer": evidence, "excerpt": evidence, "other": conflict,
     }
   with patch("urllib.request.OpenerDirector.open", side_effect=[
     envelope(selection), envelope({"supported": False}),
@@ -251,3 +251,21 @@ def test_an_inline_reference_does_not_change_the_procedure_heading(reviewed):
   reviewed.retriever.retrieve.return_value = [procedure("doc", text)]
   with patch("urllib.request.OpenerDirector.open", return_value=envelope({"main_assertion": "what_it_covers"})):
     assert reviewed.search("Where is procedure RT-204?", SCOPE)["citations"][0].excerpt == text
+
+
+@pytest.mark.parametrize("question,text,quote,asked,source,accepted", [
+  ("Who closed the shop?", "Nora shut the shop first.", "Nora", "nonsequential", "nonsequential", True),
+  ("What did Ada buy last week?", "At the beginning of the previous week Ada bought a book.",
+   "a book", "nonsequential", "nonsequential", True),
+  ("Who opened the concert?", "Eva closed the concert. The door opened at noon.", "Eva", "opening", "closing", False),
+  ("Kto otwierał koncert?", "Ewa zamykała koncert. Drzwi otwierano o ósmej.", "Ewa", "opening", "closing", False),
+])
+def test_ambiguous_position_review_sees_selected_quote_and_preview(reviewed, question, text, quote, asked, source, accepted):
+  reviewed.retriever.retrieve.return_value = [hit("doc", text, .9)]
+  evidence = {"evidence": [{"source": 1, "quote": quote}]}
+  decision = dict(requested_position=asked, source_position=source, answers_question=True, supported=True)
+  with patch("urllib.request.OpenerDirector.open", side_effect=[envelope(evidence), envelope(decision)]) as send:
+    assert bool(reviewed.search(question, SCOPE)["citations"]) is accepted
+    assert send.call_count == 2
+    body = json.loads(send.call_args.args[0].data)
+    assert json.loads(body["messages"][1]["content"]) == {"question": question, "answer": quote, "excerpt": text}

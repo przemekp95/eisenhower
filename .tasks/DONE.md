@@ -1,5 +1,18 @@
 # Done
 
+## TASK-106: Check sequence alignment and scoped conflicts in local evidence review
+**Priority:** P0 | **Tags:** ai, rag
+
+### Plan
+
+- Reproduce position errors and false conflict vetoes on development examples.
+- Check explicit opposing sequence boundaries at selection and answer time, and require a scoped decision for each competing passage.
+- Compare on paired Polish and English examples, keep release checks unchanged and run repository verification.
+
+### Verification
+
+Targeted review tests passed. A repeat on 48 open development questions selected the expected documents in all cases. Automatic application scoring reached 44/48 with no unsupported answers. Generation omissions, language matching and v4 latency still block qualification.
+
 ## TASK-105: Check procedure record identity in local knowledge navigation
 **Priority:** P0 | **Tags:** ai, rag
 

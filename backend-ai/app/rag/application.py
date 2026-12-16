@@ -332,6 +332,7 @@ class RagAnalysisService:
       reviewer = EvidenceRetriever(
         self.retriever, self.knowledge_reviewer.review,
         procedure_review=self.knowledge_reviewer.is_procedure_record,
+        position_review=self.knowledge_reviewer.supports,
       )
       hits, context = reviewer.retrieve_with_context(request)
     else:

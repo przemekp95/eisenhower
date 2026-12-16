@@ -93,3 +93,61 @@ def test_review_failure_cannot_also_authorize_an_answer(monkeypatch, where, fiel
   server.open.return_value = io.BytesIO(json.dumps(result).encode())
   with pytest.raises(RerankerUnavailable):
     local_evidence.supports("Who signs?", "Maja.", "Maja signs.")
+
+
+@pytest.mark.parametrize("requested,source,answers,ok", [
+  ("opening", "closing", True, False), ("opening", "unspecified", True, False),
+  ("opening", "opening", False, False), ("opening", "opening", True, True),
+])
+def test_sequence_verdict_is_independent_of_support(monkeypatch, requested, source, answers, ok):
+  result = dict(requested_position=requested, source_position=source, answers_question=answers, supported=True)
+  monkeypatch.setattr(local_evidence, "_complete", lambda *_: json.dumps(result))
+  assert local_evidence.supports("Who opened the concert?", "Eva", "Eva opened the concert.") is ok
+
+
+@pytest.mark.parametrize("relation,ok", [
+  ("contradiction", False), ("uncertain", False), ("compatible", True), ("different_subject_or_scope", True),
+])
+def test_each_passage_can_veto_but_cannot_supply_support(monkeypatch, relation, ok):
+  complete = Mock(side_effect=['{"supported":true}', '{"comparison":"compatible"}',
+                               json.dumps({"comparison": relation})])
+  monkeypatch.setattr(local_evidence, "_complete", complete)
+  assert local_evidence.supports("Who signs?", "Eva", "Eva signs.", ("Text", "Other")) is ok
+  assert complete.call_count == 3
+  assert [json.loads(c.args[2])["other"] for c in complete.call_args_list[1:]] == ["Text", "Other"]
+
+
+@pytest.mark.parametrize("result", ['{}', '{"comparison":true}', '{"comparison":"ok"}',
+                                    '{"comparison":"uncertain","comparison":"compatible"}'])
+def test_malformed_comparisons_fail_closed(monkeypatch, result):
+  monkeypatch.setattr(local_evidence, "_complete", Mock(side_effect=['{"supported":true}', result]))
+  with pytest.raises(RerankerUnavailable):
+    local_evidence.supports("Who signs?", "Eva", "Eva signs.", ("Text", "Other"))
+
+
+def test_vetoes_share_a_budget_and_late_approval_is_rejected(monkeypatch):
+  complete = Mock(side_effect=['{"supported":true}', '{"comparison":"compatible"}'])
+  monkeypatch.setattr(local_evidence, "_complete", complete)
+  monkeypatch.setattr(local_evidence, "monotonic", Mock(side_effect=[0, 1, 31]))
+  with pytest.raises(RerankerUnavailable):
+    local_evidence.supports("Who signs?", "Eva", "Eva signs.", ("Text",))
+  assert complete.call_args.kwargs["timeout"] == 29
+
+
+@pytest.mark.parametrize("source,accepted", [("nonsequential", True), ("unspecified", False), ("opening", False)])
+def test_non_sequence_meaning_requires_agreement(monkeypatch, source, accepted):
+  result = dict(requested_position="nonsequential", source_position=source, answers_question=True, supported=True)
+  monkeypatch.setattr(local_evidence, "_complete", lambda *_: json.dumps(result))
+  assert local_evidence.supports("Who closed the shop?", "Nora.", "Nora shut the shop.") is accepted
+
+
+@pytest.mark.parametrize("asked,source,accepted", [
+  ("opening", "closing", False), ("nonsequential", "nonsequential", True),
+  ("closing", "closing", False),
+])
+def test_opposing_words_require_explicit_nonsequence_agreement(monkeypatch, asked, source, accepted):
+  result = dict(requested_position=asked, source_position=source, answers_question=True, supported=True)
+  complete = Mock(return_value=json.dumps(result))
+  monkeypatch.setattr(local_evidence, "_complete", complete)
+  assert local_evidence.supports("Who closed the shop?", "Nora.", "Nora shut the shop first.") is accepted
+  complete.assert_called_once()

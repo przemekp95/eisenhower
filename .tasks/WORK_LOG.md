@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-16 — TASK-106 added local sequence checks and scoped conflict vetoes. No release configuration changes.
+
 2026-12-16 — TASK-105 added local semantic procedure lookup with title, header and scope checks. No change to production activation.
 
 2026-12-16 — TASK-104 integrated opt-in local knowledge selection and final answer review. Production remains disabled for this mode.

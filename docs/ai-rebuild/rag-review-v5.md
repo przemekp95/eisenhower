@@ -87,7 +87,7 @@ the question and displayed source window, including all clauses and qualifiers.
 A negative verdict yields an empty refusal. Malformed reviews and transport failures
 use the existing dependency failure path. The model emits one support verdict for
 the whole answer. Only after a positive verdict, if other authorized candidates exist,
-a separate call can veto the answer for conflicting evidence. This includes passages
+each competing passage is checked separately for conflicts. This includes passages
 dropped by selection. Other passages cannot supply missing support. No independent
 per-clause proof is produced. Reviews use the authorized snapshot at retrieval time.
 Do not use the development mode for promotion, human attestation or production traffic.
@@ -111,3 +111,24 @@ A mere mention, location notice or unresolved status is insufficient. Neither th
 model nor these checks certify publication status. A malformed verdict fails via
 the existing reviewer error path. Qualified questions and generated answers keep
 the general evidence checks. This development screen has no release authority.
+
+### Sequence and conflict checks (TASK-106)
+
+For local factual questions, Polish and English sequence cues trigger structured
+review. When a selected preview has opposing or mixed cues, check its proposed
+quote against the visible preview before exposing the results. This can add one
+local request per ambiguous selected passage. In final answer review require
+agreement about the requested and supported position as well as an affirmative
+answer and claim check. An explicit nonsequential interpretation must agree on
+both sides. Dates, names and changes of state can contain sequence words.
+These cues are incomplete and may misclassify events or overlook paraphrases.
+
+After support passes, compare other authorized passages one at a time against
+the cited excerpt and answer. A different scope or a compatible statement permits
+continuation. A contradiction or uncertainty vetoes the answer. Reject late
+approval and malformed decisions. Conflict checks share a 30-second budget
+for starting calls and accepting results. The HTTP socket timeout does not
+guarantee cancellation at that deadline. With limit 20 there may be 19 competing
+passages. Measure full latency even when decisions are correct. Independent
+comparisons can miss conflicts inferable only by combining multiple passages.
+Production admission remains unchanged.
