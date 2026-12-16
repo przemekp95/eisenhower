@@ -774,3 +774,23 @@ def test_bm25_recalls_inflected_polish_query_terms_by_lemma():
   ranked = retriever.retrieve(query("zgłoszenie incydentu", limit=5))
 
   assert [item.document_id for item in ranked] == ["morph-doc"]
+
+
+def test_morph_tokenization_is_word_order_invariant():
+  # Morfeusz analyse() reports graph-node IDs, not character offsets; the
+  # covered-span bookkeeping must not let surface fallback tokens leak for
+  # already-lemmatized words, which would make BM25 depend on word order.
+  from collections import Counter
+
+  forward = Counter(HybridRetrievalCore._tokens("kot czyta dokumenty"))
+  reordered = Counter(HybridRetrievalCore._tokens("dokumenty czyta kot"))
+
+  assert forward == reordered
+
+
+def test_morph_tokenization_emits_one_lemma_per_word_without_surface_duplicates():
+  from collections import Counter
+
+  assert Counter(HybridRetrievalCore._tokens("kot czyta dokumenty")) == Counter(
+    {"kot": 1, "czytać": 1, "dokument": 1}
+  )

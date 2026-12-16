@@ -500,35 +500,55 @@ class HybridRetrievalCore:
     r"""Return lemma tokens for BM25 with word-level fallback for unknown spans.
 
     Morfeusz2 (BSD-2, IPiS PAN) lemmatizes Polish inflection so query and
-    document match at lemma level. Each span keeps exactly one deterministic
-    lemma (the first analysis), which preserves the BM25 tie invariant that
-    equivalent evidence scores equally regardless of term order. Spans
-    Morfeusz does not cover fall back to the historical ``\w+`` tokens.
+    document match at lemma level. ``analyse()`` reports morphological graph
+    nodes, not character offsets: consecutive nodes of one surface word share
+    the node span, and the analysis tuple carries the word surface form.
+    Each word keeps exactly one deterministic lemma (the first analysis),
+    which preserves the BM25 tie invariant that equivalent evidence scores
+    equally regardless of term order. Words Morfeusz does not cover, plus
+    surface tokens outside analyzed words, fall back to the historical
+    ``\w+`` tokens located by their real character positions.
     """
     analyzer = _morph_analyzer()
     if analyzer is None:
       return _TOKEN_PATTERN.findall(text.casefold())
-    tokens: list[str] = []
-    covered = [False] * len(text)
-    emitted: set[tuple[int, int]] = set()
+    grouped: dict[tuple[int, int], list[tuple[str, tuple]]] = {}
     for segment in analyzer.analyse(text):
       if len(segment) < 3:
         continue
-      start, end, analysis = segment[0], segment[1], segment[2]
-      if not isinstance(analysis, tuple) or len(analysis) < 2 or not analysis[1]:
+      analysis = segment[2]
+      if not isinstance(analysis, tuple) or len(analysis) < 2:
         continue
-      if (start, end) in emitted:
-        continue
-      lemma = str(analysis[1]).casefold().split(":", 1)[0]
+      grouped.setdefault((segment[0], segment[1]), []).append(
+        (str(analysis[0]), analysis[1])
+      )
+    tokens: list[str] = []
+    covered: list[tuple[int, int]] = []
+    casefolded = text.casefold()
+    search_from = 0
+    for analyses in grouped.values():
+      surface = analyses[0][0]
+      lemma = ""
+      for word_surface, entry in analyses:
+        candidate = str(entry).casefold().split(":", 1)[0]
+        if candidate:
+          lemma = candidate
+          break
       if not lemma:
         continue
-      emitted.add((start, end))
       tokens.append(lemma)
-      for index in range(start, end):
-        covered[index] = True
+      start = casefolded.find(surface.casefold(), search_from)
+      if start < 0:
+        start = casefolded.find(surface.casefold())
+      if start >= 0:
+        covered.append((start, start + len(surface)))
+        search_from = start + len(surface)
     for match in _TOKEN_PATTERN.finditer(text):
-      if not any(covered[match.start() : match.end()]):
-        tokens.append(match.group().casefold())
+      if any(
+        start <= match.start() and match.end() <= end for start, end in covered
+      ):
+        continue
+      tokens.append(match.group().casefold())
     return tokens
 
 
