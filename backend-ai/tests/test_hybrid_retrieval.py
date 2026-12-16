@@ -706,3 +706,26 @@ def test_confidence_policy_rejects_lexical_empty_below_strong_dense_top():
   )
 
   assert retriever.retrieve(query("unsupported semantic question")) == []
+
+
+def test_bm25_recalls_inflected_polish_query_terms_by_lemma():
+  # "zgłoszenie incydentu" and "zgłoszono incydent" share no surface token;
+  # only the lemma "zgłosić" links them, so plain \w+ tokenization misses.
+  morph_doc = document(
+    "morph-doc",
+    text="Zgłoszono incydent.",
+    title="Wydarzenie",
+  )
+  store = CanonicalStore(
+    [morph_doc],
+    {("tenant-a", "morph-doc"): CanonicalDocumentState(morph_doc, projection_pending=False)},
+  )
+  retriever = CanonicalBm25Retriever(
+    store,
+    embedding_version="minilm-v1",
+    chunking_engine=llama_chunking(),
+  )
+
+  ranked = retriever.retrieve(query("zgłoszenie incydentu", limit=5))
+
+  assert [item.document_id for item in ranked] == ["morph-doc"]

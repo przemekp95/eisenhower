@@ -1,5 +1,17 @@
 # In Progress
 
+## TASK-107: Adopt lemmatized BM25 lexical recall
+**Priority:** P1 | **Tags:** ai, rag
+
+### Plan
+
+- Add the frozen RED test for inflection recall in lexical BM25, then implement the Morfeusz2 lemmatized tokenizer with word-level fallback in `app/rag/hybrid.py`.
+- Pin `morfeusz2==1.99.16` (BSD-2, IPiS PAN) in the knowledge requirements and verify the production dependency policy accepts it.
+- Run focused lexical tests and the canonical `.codex/verify` gate; correct the GPL mislabel in the RAG-116 report.
+
+### Verification
+
+
 ## TASK-068: Harden classifier evidence and simplify local operation
 **Priority:** P0 | **Tags:** ai, reliability, web
 

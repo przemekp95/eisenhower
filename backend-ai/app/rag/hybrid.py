@@ -19,6 +19,7 @@ from .ports import Retriever
 
 
 _TOKEN_PATTERN = re.compile(r"\w+", flags=re.UNICODE)
+_MORPH_ANALYZER = None
 _BM25_K1 = 1.2
 _BM25_B = 0.75
 _DEFAULT_TITLE_WEIGHT = 2.0
@@ -199,6 +200,19 @@ class PrivateVllmReranker:
       raise RerankerUnavailable("reranker request failed") from error
     except (KeyError, TypeError, ValueError) as error:
       raise RerankerUnavailable("reranker returned an invalid response") from error
+
+
+def _morph_analyzer():
+  """Lazily build the shared Morfeusz2 analyzer; None when unavailable."""
+  global _MORPH_ANALYZER
+  if _MORPH_ANALYZER is None:
+    try:
+      import morfeusz2
+
+      _MORPH_ANALYZER = morfeusz2.Morfeusz()
+    except ImportError:
+      _MORPH_ANALYZER = False
+  return _MORPH_ANALYZER or None
 
 
 class HybridRetrievalCore:
@@ -483,7 +497,39 @@ class HybridRetrievalCore:
 
   @staticmethod
   def _tokens(text: str) -> list[str]:
-    return _TOKEN_PATTERN.findall(text.casefold())
+    r"""Return lemma tokens for BM25 with word-level fallback for unknown spans.
+
+    Morfeusz2 (BSD-2, IPiS PAN) lemmatizes Polish inflection so query and
+    document match at lemma level. Each span keeps exactly one deterministic
+    lemma (the first analysis), which preserves the BM25 tie invariant that
+    equivalent evidence scores equally regardless of term order. Spans
+    Morfeusz does not cover fall back to the historical ``\w+`` tokens.
+    """
+    analyzer = _morph_analyzer()
+    if analyzer is None:
+      return _TOKEN_PATTERN.findall(text.casefold())
+    tokens: list[str] = []
+    covered = [False] * len(text)
+    emitted: set[tuple[int, int]] = set()
+    for segment in analyzer.analyse(text):
+      if len(segment) < 3:
+        continue
+      start, end, analysis = segment[0], segment[1], segment[2]
+      if not isinstance(analysis, tuple) or len(analysis) < 2 or not analysis[1]:
+        continue
+      if (start, end) in emitted:
+        continue
+      lemma = str(analysis[1]).casefold().split(":", 1)[0]
+      if not lemma:
+        continue
+      emitted.add((start, end))
+      tokens.append(lemma)
+      for index in range(start, end):
+        covered[index] = True
+    for match in _TOKEN_PATTERN.finditer(text):
+      if not any(covered[match.start() : match.end()]):
+        tokens.append(match.group().casefold())
+    return tokens
 
 
 class CanonicalBm25Retriever:
