@@ -268,3 +268,102 @@ def test_opposite_position_blocks_even_a_cropped_proof(question, text):
   assert not app.search(question, SCOPE)["citations"]
   assert app.answer(question, SCOPE).no_answer_reason == "no_retrieval_hits"
   generator.answer.assert_not_called()
+
+
+def test_sufficiency_check_rejects_topic_match_without_answer(monkeypatch):
+  """A passage about the same topic but without the answer must be rejected."""
+  question = "Jak długo trwa bezpłatna rezerwacja kajaka po umówionej godzinie?"
+  topic_only = "Rower wodny czeka na spóźnionych bez opłat przez pół godziny."
+  with_answer = "Bezpłatna rezerwacja kajaka trwa pół godziny po umówionej godzinie."
+  hits = [hit("topic", topic_only, 0.9), hit("answer", with_answer, 0.8)]
+
+  review_calls = []
+
+  def fake_review(q, passages):
+    review_calls.append((q, passages))
+    # Verifier extracts a quote from the topic-only passage (wrong)
+    return json.dumps({"evidence": [{"source": 1, "quote": topic_only}]})
+
+  sufficiency_calls = []
+
+  def fake_sufficiency(q, quote, passage):
+    sufficiency_calls.append((q, quote, passage))
+    # Sufficiency check correctly rejects: quote is about kayaks but doesn't answer "how long"
+    return False
+
+  base, generator = Mock(), Mock()
+  base.retrieve.return_value = hits
+  app = RagAnalysisService(
+    EvidenceRetriever(base, fake_review, sufficiency_check=fake_sufficiency),
+    generator, None,
+  )
+  result = app.search(question, SCOPE)
+  assert not result["citations"], "topic-only passage must be rejected by sufficiency check"
+  assert len(sufficiency_calls) == 1
+
+
+def test_sufficiency_check_accepts_direct_answer(monkeypatch):
+  """A passage that directly answers the question must pass sufficiency."""
+  question = "Kto zatwierdza regulamin?"
+  answer_text = "Regulamin zatwierdza zarząd."
+  hits = [hit("decision", answer_text, 0.8)]
+
+  def fake_review(q, passages):
+    return json.dumps({"evidence": [{"source": 1, "quote": answer_text}]})
+
+  def fake_sufficiency(q, quote, passage):
+    return True
+
+  base, generator = Mock(), Mock()
+  base.retrieve.return_value = hits
+  app = RagAnalysisService(
+    EvidenceRetriever(base, fake_review, sufficiency_check=fake_sufficiency),
+    generator, None,
+  )
+  result = app.search(question, SCOPE)
+  assert [c.document_id for c in result["citations"]] == ["decision"]
+
+
+def test_sufficiency_check_failure_abstains(monkeypatch):
+  """When sufficiency check fails, the result must be empty (fail-closed)."""
+  question = "Jaką nazwę nosi kanał do zgłaszania przerw w transmisji?"
+  topic_text = "Przerwy w transmisji odnotowujemy na firmowym czacie."
+  hits = [hit("note", topic_text, 0.9)]
+
+  def fake_review(q, passages):
+    return json.dumps({"evidence": [{"source": 1, "quote": topic_text}]})
+
+  def fake_sufficiency(q, quote, passage):
+    return False
+
+  base, generator = Mock(), Mock()
+  base.retrieve.return_value = hits
+  app = RagAnalysisService(
+    EvidenceRetriever(base, fake_review, sufficiency_check=fake_sufficiency),
+    generator, None,
+  )
+  result = app.search(question, SCOPE)
+  assert not result["citations"]
+  assert app.answer(question, SCOPE).no_answer_reason == "no_retrieval_hits"
+
+
+def test_sufficiency_check_error_fails_closed(monkeypatch):
+  """An error in sufficiency check must fail closed, not pass through."""
+  question = "Test question?"
+  text = "Some passage."
+  hits = [hit("doc", text, 0.8)]
+
+  def fake_review(q, passages):
+    return json.dumps({"evidence": [{"source": 1, "quote": text}]})
+
+  def failing_sufficiency(q, quote, passage):
+    raise RuntimeError("sufficiency check crashed")
+
+  base, generator = Mock(), Mock()
+  base.retrieve.return_value = hits
+  app = RagAnalysisService(
+    EvidenceRetriever(base, fake_review, sufficiency_check=failing_sufficiency),
+    generator, None,
+  )
+  with pytest.raises(RerankerUnavailable):
+    app.search(question, SCOPE)

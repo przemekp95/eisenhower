@@ -24,6 +24,8 @@ class KnowledgeReviewer(Protocol):
 
   def supports(self, question: str, answer: str, excerpt: str, others: tuple[str, ...]) -> bool: ...
 
+  def sufficiency_check(self, question: str, quote: str, passage: str) -> bool: ...
+
 
 class EmbeddingProvider(Protocol):
   @property

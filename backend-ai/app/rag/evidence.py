@@ -131,11 +131,13 @@ class EvidenceRetriever:
     *,
     position_review: Callable[[str, str, str, tuple[str, ...]], bool] | None = None,
     procedure_review: Callable[[str], bool] | None = None,
+    sufficiency_check: Callable[[str, str, str], bool] | None = None,
   ):
     self.base = base
     self.review = review
     self.procedure_review = procedure_review
     self.position_review = position_review
+    self.sufficiency_check = sufficiency_check
 
   def retrieve(self, query: RetrievalQuery) -> list[RetrievalHit]:
     return self.retrieve_with_context(query)[0]
@@ -172,6 +174,16 @@ class EvidenceRetriever:
       raise RerankerUnavailable("Evidence verification failed") from error
     if navigation and set(quotes) != {source}:
       return []
+    # Sufficiency check: a quote must answer the question, not merely share its topic.
+    if self.sufficiency_check is not None:
+      for index, quote in quotes.items():
+        preview = passages[index][:EXCERPT_LIMIT]
+        try:
+          sufficient = self.sufficiency_check(question, quote, preview)
+        except Exception as error:
+          raise RerankerUnavailable("Sufficiency check failed") from error
+        if sufficient is not True:
+          return []
     # A cropped proof can hide a reversed role. Words alone cannot tell a date from an ordinal.
     if not navigation and boundary(question) != "unspecified":
       for index, quote in quotes.items():

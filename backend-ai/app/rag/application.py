@@ -333,6 +333,7 @@ class RagAnalysisService:
         self.retriever, self.knowledge_reviewer.review,
         procedure_review=self.knowledge_reviewer.is_procedure_record,
         position_review=self.knowledge_reviewer.supports,
+        sufficiency_check=self.knowledge_reviewer.sufficiency_check,
       )
       hits, context = reviewer.retrieve_with_context(request)
     else:

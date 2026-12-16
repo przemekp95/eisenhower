@@ -61,7 +61,7 @@ def selected():
 def test_search_selection_and_answer_veto_are_independent_of_classifier(reviewed):
   reviewed.generator.answer.return_value = generation("Zarząd zatwierdza i publikuje regulamin.")
   with patch("urllib.request.OpenerDirector.open", side_effect=[
-    selected(), selected(), envelope({"supported": False}),
+    selected(), sufficient(), selected(), sufficient(), envelope({"supported": False}),
   ]) as send:
     assert [c.document_id for c in reviewed.search(QUESTION, SCOPE)["citations"]] == ["decision"]
     result = reviewed.answer(QUESTION, SCOPE)
@@ -75,7 +75,7 @@ def test_search_selection_and_answer_veto_are_independent_of_classifier(reviewed
     reviewed.generator.generate.side_effect = RuntimeError("classifier reached")
     with pytest.raises(RuntimeError, match="classifier reached"):
       reviewed.analyze(QUESTION, SCOPE)
-    assert send.call_count == 3
+    assert send.call_count == 5
 
 
 @pytest.mark.parametrize("verdict, reason", [
@@ -85,12 +85,12 @@ def test_search_selection_and_answer_veto_are_independent_of_classifier(reviewed
 def test_review_requires_strict_verdict(reviewed, verdict, reason):
   reviewed.generator.answer.return_value = generation("Zarząd.")
   with patch("urllib.request.OpenerDirector.open", side_effect=[
-    selected(), verdict if isinstance(verdict, Exception) else envelope(verdict), envelope({"comparison": "compatible"}),
+    selected(), sufficient(), verdict if isinstance(verdict, Exception) else envelope(verdict), envelope({"comparison": "compatible"}),
   ]) as send:
     result = reviewed.answer(QUESTION, SCOPE)
     assert result.no_answer_reason == reason
     assert result.answer == ("Zarząd." if not reason else None)
-    assert send.call_count == (2 if reason else 3)
+    assert send.call_count == (3 if reason else 4)
 
 
 def test_removed_answer_stops_generation(reviewed):
@@ -101,9 +101,9 @@ def test_removed_answer_stops_generation(reviewed):
 
 def test_extra_undeclared_clause_cannot_escape_review(reviewed):
   reviewed.generator.answer.return_value = generation("Zarząd. Adam płaci.", "Zarząd.")
-  with patch("urllib.request.OpenerDirector.open", side_effect=[selected()]) as send:
+  with patch("urllib.request.OpenerDirector.open", side_effect=[selected(), sufficient()]) as send:
     assert reviewed.answer(QUESTION, SCOPE).no_answer_reason == "invalid_citations"
-    assert send.call_count == 1
+    assert send.call_count == 2
 
 
 def test_post_review_gets_exact_visible_excerpt_not_full_source(reviewed):
@@ -111,7 +111,7 @@ def test_post_review_gets_exact_visible_excerpt_not_full_source(reviewed):
   reviewed.retriever.retrieve.return_value = [hit("decision", text, .9)]
   reviewed.generator.answer.return_value = generation("Maja.")
   with patch("urllib.request.OpenerDirector.open", side_effect=[
-    envelope({"evidence": [{"source": 1, "quote": "Maja signs."}]}), envelope({"supported": True}),
+    envelope({"evidence": [{"source": 1, "quote": "Maja signs."}]}), sufficient(), envelope({"supported": True}),
   ]) as send:
     result = reviewed.answer("Who signs?", SCOPE, language="en")
     preview = result.citations[0].excerpt
@@ -128,21 +128,21 @@ def test_discarded_passage_can_veto_but_cannot_supply_missing_support(reviewed):
   reviewed.generator.answer.return_value = generation(evidence)
   selection = {"evidence": [{"source": 1, "quote": evidence}]}
   with patch("urllib.request.OpenerDirector.open", side_effect=[
-    envelope(selection), envelope({"supported": True}), envelope({"comparison": "contradiction"}),
+    envelope(selection), sufficient(), envelope({"supported": True}), envelope({"comparison": "contradiction"}),
   ]) as send:
     result = reviewed.answer(question, SCOPE)
     assert result.no_answer_reason == "insufficient_context"
     assert result.answer is None and not result.citations
-    support, veto = [json.loads(c.args[0].data) for c in send.call_args_list[1:]]
+    support, veto = [json.loads(c.args[0].data) for c in send.call_args_list[2:]]
     assert conflict not in str(support)
     assert json.loads(veto["messages"][1]["content"]) == {
       "question": question, "answer": evidence, "excerpt": evidence, "other": conflict,
     }
   with patch("urllib.request.OpenerDirector.open", side_effect=[
-    envelope(selection), envelope({"supported": False}),
+    envelope(selection), sufficient(), envelope({"supported": False}),
   ]) as send:
     assert reviewed.answer(question, SCOPE).answer is None
-    assert send.call_count == 2
+    assert send.call_count == 3
 
 
 def procedure(key, text, title="Returns RT-204"):
@@ -264,8 +264,16 @@ def test_ambiguous_position_review_sees_selected_quote_and_preview(reviewed, que
   reviewed.retriever.retrieve.return_value = [hit("doc", text, .9)]
   evidence = {"evidence": [{"source": 1, "quote": quote}]}
   decision = dict(requested_position=asked, source_position=source, answers_question=True, supported=True)
-  with patch("urllib.request.OpenerDirector.open", side_effect=[envelope(evidence), envelope(decision)]) as send:
+  with patch("urllib.request.OpenerDirector.open", side_effect=[envelope(evidence), sufficient(), envelope(decision)]) as send:
     assert bool(reviewed.search(question, SCOPE)["citations"]) is accepted
-    assert send.call_count == 2
+    assert send.call_count == 3
     body = json.loads(send.call_args.args[0].data)
     assert json.loads(body["messages"][1]["content"]) == {"question": question, "answer": quote, "excerpt": text}
+
+
+def sufficient():
+  return envelope({"sufficient": True})
+
+
+def insufficient():
+  return envelope({"sufficient": False})
