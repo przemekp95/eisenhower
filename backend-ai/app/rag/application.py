@@ -206,7 +206,9 @@ class RagAnalysisService:
     limit: int = 5,
     project_id: str | None = None,
   ) -> dict:
-    hits, retrieval = self._retrieve(query, scope, limit=limit, project_id=project_id)
+    hits, retrieval = self._retrieve(
+      query, scope, limit=limit, project_id=project_id, search_only=True,
+    )
     return {
       "query": query,
       "answer": None,
@@ -299,9 +301,11 @@ class RagAnalysisService:
     *,
     limit: int,
     project_id: str | None = None,
+    search_only: bool = False,
   ) -> tuple[list, RetrievalSummary]:
     hits = self.retriever.retrieve(
       RetrievalQuery(
+        search_only=search_only,
         text=query,
         scope=scope,
         project_id=project_id,

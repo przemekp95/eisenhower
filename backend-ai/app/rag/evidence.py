@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 import json
+import re
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -59,6 +60,34 @@ def _quoted_codes(text: str, quote: str) -> set[str]:
   return codes
 
 
+def _procedure_navigation(query: RetrievalQuery) -> tuple[str, str] | None:
+  """Only a standalone location query on the search path means document navigation."""
+  if not query.search_only:
+    return None
+  text = " ".join(query.text.split())
+  match = STRUCTURED_IDENTIFIER.search(text)
+  if not match or text[match.end():] not in ("", "?", "."):
+    return None
+  prefix = text[:match.start()].casefold()
+  code = match.group()
+  if prefix in ("where is procedure ", "where is the procedure "):
+    return code.casefold(), f"Find procedure {code} itself. A reference to the procedure is insufficient."
+  if prefix == "gdzie jest procedura ":
+    return code.casefold(), f"Znajdź samą procedurę {code}. Wzmianka o procedurze nie wystarcza."
+  return None
+
+
+def _procedure_source(code: str, hits: list[RetrievalHit]) -> int | None:
+  matches = [i for i, hit in enumerate(hits) if code in identifiers(hit.title)]
+  if len(matches) != 1:
+    return None
+  index = matches[0]
+  text = hits[index].text.lstrip()
+  header = re.match(r"(?:procedure|procedura)\s+", text, re.IGNORECASE)
+  record = STRUCTURED_IDENTIFIER.match(text, header.end()) if header else None
+  return index if record and record.group().casefold() == code else None
+
+
 class EvidenceRetriever:
   """Wrap only an ACL-filtered retriever. The reviewer can remove, never supply, hits."""
 
@@ -73,11 +102,20 @@ class EvidenceRetriever:
     if len(hits) > query.limit:
       raise InvalidCandidateSet("Candidate count exceeds requested limit")
     validate_candidates(query, hits)
+    navigation = _procedure_navigation(query)
+    question = query.text
+    if navigation:
+      code, question = navigation
+      source = _procedure_source(code, hits)
+      if source is None:
+        return []
     passages = tuple(hit.text for hit in hits)
     try:
-      quotes = _verified_quotes(self.review(query.text, passages), passages)
+      quotes = _verified_quotes(self.review(question, passages), passages)
     except (ValueError, RecursionError, TimeoutError) as error:
       raise RerankerUnavailable("Evidence verification failed") from error
+    if navigation and set(quotes) != {source}:
+      return []
     required = identifiers(query.text)
     for index, quote in quotes.items():
       if not required:

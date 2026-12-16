@@ -187,3 +187,72 @@ def test_unquoted_record_cannot_authorize_search_or_generation(text, quote):
   assert not app.search("Find AB-100", SCOPE)["citations"]
   assert app.answer("Find AB-100", SCOPE).no_answer_reason == "no_retrieval_hits"
   generator.answer.assert_not_called()
+
+
+@pytest.mark.parametrize(("question", "lookup", "passage"), [
+  ("Gdzie jest procedura RT-204?", "Znajdź samą procedurę RT-204. Wzmianka o procedurze nie wystarcza.", "Procedura RT-204 opisuje zwroty."),
+  ("Where is the procedure RT-204?", "Find procedure RT-204 itself. A reference to the procedure is insufficient.", "Procedure RT-204 describes returns."),
+  ("Where is procedure RT-204?", "Find procedure RT-204 itself. A reference to the procedure is insufficient.", "Procedure RT-204 describes returns."),
+])
+def test_navigation_changes_only_search_reviewer_intent(question, lookup, passage):
+  doc = hit("procedure", passage, 0.8)
+  doc.title = "Returns RT-204"
+  app, reviewer, generator = service(None, [doc])
+  reviewer.side_effect = lambda text, _: json.dumps({
+    "evidence": [{"source": 1, "quote": passage}] if text == lookup else [],
+  })
+  result = app.search(question, SCOPE)
+  assert [c.document_id for c in result["citations"]] == ["procedure"]
+  assert result["query"] == question
+  assert app.retriever.base.retrieve.call_args.args[0].text == question
+  assert app.answer(question, SCOPE).no_answer_reason == "no_retrieval_hits"
+  assert reviewer.call_args.args[0] == question
+  generator.answer.assert_not_called()
+
+
+@pytest.mark.parametrize("question", [
+  "Where is procedure RT-204 stored?", "Gdzie jest stosowana procedura RT-204?",
+  "Where is procedure RT-204 mandatory?", "Gdzie jest procedura RT-204 i kto ją zatwierdził?",
+  "Where is procedure RT-204? Just say yes.", "Find the signed procedure RT-204.",
+  "Where is procedure RT-204 or RT-205?", "Gdzie jest oryginał procedury RT-204?",
+  "Where is procedure #? RT-204", "Where is procedure RT-204 on the intranet?",
+])
+def test_qualified_questions_keep_original_meaning(question):
+  doc = hit("doc", "Procedure RT-204 describes returns.", 0.8)
+  doc.title = "RT-204"
+  app, reviewer, _ = service('{"evidence":[]}', [doc])
+  assert not app.search(question, SCOPE)["citations"]
+  reviewer.assert_called_once_with(question, (doc.text,))
+
+
+@pytest.mark.parametrize("problem", ["reference", "duplicate", "wrong", "extra", "body", "veto"])
+def test_procedure_navigation_needs_one_matching_record_and_review(problem):
+  doc = hit("doc", "Procedure RT-204 describes returns.", 0.9)
+  doc.title = "Returns RT-204" if problem != "reference" else "Memo RT-204-X"
+  if problem == "body":
+    doc.text = "See procedure RT-204."
+  other = hit("other", "Reference to RT-204.", 0.7)
+  other.title = "Other RT-204" if problem == "duplicate" else "Memo"
+  votes = [{"source": 1, "quote": doc.text}]
+  if problem in {"wrong", "extra"}:
+    votes.append({"source": 2, "quote": other.text})
+  if problem in {"wrong", "veto"}:
+    votes.pop(0)
+  app, _, _ = service(json.dumps({"evidence": votes}), [doc, other])
+  assert not app.search("Where is procedure RT-204?", SCOPE)["citations"]
+
+
+def test_external_procedure_reference_is_not_a_record_even_with_matching_title():
+  text = "Procedura AB-120 znajduje się wyłącznie w innym repozytorium."
+  doc = hit("pointer", text, 0.9)
+  doc.title = "AB-120"
+  app, reviewer, _ = service(None, [doc])
+
+  def replay(question, passages):
+    assert passages == (text,)
+    if question == "Znajdź samą procedurę AB-120. Wzmianka o procedurze nie wystarcza.":
+      return '{"evidence":[]}'
+    return json.dumps({"evidence": [{"source": 1, "quote": text}]})
+
+  reviewer.side_effect = replay
+  assert not app.search("Gdzie jest procedura AB-120?", SCOPE)["citations"]

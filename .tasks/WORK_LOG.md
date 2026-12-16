@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-16 — TASK-103 separated bare procedure navigation from factual review in opt-in search. No deployment.
+
 2026-12-16 — TASK-102 bound record identifiers to reviewed quotations. No change to qualification or deployment.
 
 2026-12-15 — TASK-101 added opt-in passage review before knowledge generation. The 48-case development replay reached 46 correct selections or abstentions and failed qualification.

@@ -1,5 +1,13 @@
 # Done
 
+## TASK-103: Separate procedure navigation from factual evidence review
+**Priority:** P0 | **Tags:** ai, rag
+
+### Delivered
+
+- Narrowly normalize PL/EN procedure location requests for the opt-in search reviewer. Require a unique matching title, record header and code-bearing proof. Preserve the original query for retrieval and answer generation.
+- Saved evidence replay recovered 14 valid selections with 378 unchanged. Existing semantic and latency failures prevent qualification.
+
 ## TASK-102: Bind requested identifiers to reviewed quotations
 **Priority:** P0 | **Tags:** ai, rag
 
