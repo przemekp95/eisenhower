@@ -603,14 +603,23 @@ class RetrievalConfidencePolicy:
   strong_dense_top_min: float = 0.61
   dense_margin_min: float = 0.05
   lexical_top_min: float = 2.0
+  weak_lexical_agreement_k: int = 5
 
   def __post_init__(self) -> None:
     dense_values = (self.dense_top_min, self.strong_dense_top_min, self.dense_margin_min)
+    invalid_dense = any(
+      not isfinite(value) or not 0 <= value <= 1 for value in dense_values
+    )
+    invalid_lexical = not isfinite(self.lexical_top_min) or self.lexical_top_min <= 0
+    invalid_agreement = (
+      not isinstance(self.weak_lexical_agreement_k, int)
+      or self.weak_lexical_agreement_k < 1
+    )
     if (
-      any(not isfinite(value) or not 0 <= value <= 1 for value in dense_values)
+      invalid_dense
       or self.strong_dense_top_min < self.dense_top_min
-      or not isfinite(self.lexical_top_min)
-      or self.lexical_top_min <= 0
+      or invalid_lexical
+      or invalid_agreement
     ):
       raise ValueError("invalid retrieval confidence thresholds")
 
@@ -627,11 +636,22 @@ class RetrievalConfidencePolicy:
     dense_second = dense_scores[1] if len(dense_scores) > 1 else 0.0
     dense_margin = dense_scores[0] - dense_second
     lexical_top = max(item.score for item in lexical_candidates)
-    return (
+    if (
       dense_scores[0] >= self.strong_dense_top_min
       or dense_margin >= self.dense_margin_min
-      or lexical_top >= self.lexical_top_min
-    )
+    ):
+      return True
+    if lexical_top < self.lexical_top_min:
+      return False
+    # Weak-lexical path: a generic surface match only corroborates retrieval
+    # when the dense and lexical top-k agree on at least one document. The
+    # run-v4 false accepts matched stopword-like terms on documents the dense
+    # retriever never ranked; real paraphrases share a top document.
+    k = self.weak_lexical_agreement_k
+    order = lambda item: (-item.score, item.chunk_id, item.document_id)
+    dense_docs = {item.document_id for item in sorted(dense_candidates, key=order)[:k]}
+    lexical_docs = {item.document_id for item in sorted(lexical_candidates, key=order)[:k]}
+    return bool(dense_docs & lexical_docs)
 
 
 class HybridRetriever:

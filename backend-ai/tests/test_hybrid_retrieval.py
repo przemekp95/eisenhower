@@ -304,6 +304,7 @@ def test_confidence_policy_preserves_supported_signal_paths(dense_hits, lexical_
     {"dense_top_min": 0.7, "strong_dense_top_min": 0.6},
     {"dense_margin_min": 1.1},
     {"lexical_top_min": 0.0},
+    {"weak_lexical_agreement_k": 0},
   ],
 )
 def test_confidence_policy_rejects_invalid_thresholds(kwargs):
@@ -706,6 +707,50 @@ def test_confidence_policy_rejects_lexical_empty_below_strong_dense_top():
   )
 
   assert retriever.retrieve(query("unsupported semantic question")) == []
+
+
+def test_confidence_policy_rejects_weak_lexical_path_without_dense_agreement():
+  # Run-v4 false-accept signature: flat dense margin plus a generic lexical
+  # surface match on documents the dense retriever never ranks.
+  retriever = HybridRetriever(
+    DenseRetriever([
+      hit("dense-a", "generic note", score=0.48, document_id="doc-a"),
+      hit("dense-b", "another generic note", score=0.47, document_id="doc-b"),
+    ]),
+    DenseRetriever([hit("lex-a", "generic", score=3.65, document_id="doc-x")]),
+    confidence_policy=RetrievalConfidencePolicy(),
+  )
+
+  assert retriever.retrieve(query("what is the leave policy?", limit=10)) == []
+
+
+def test_confidence_policy_accepts_weak_lexical_path_with_top_document_agreement():
+  retriever = HybridRetriever(
+    DenseRetriever([
+      hit("dense-a", "generic note", score=0.48, document_id="doc-shared"),
+      hit("dense-b", "another generic note", score=0.47, document_id="doc-b"),
+    ]),
+    DenseRetriever([hit("lex-a", "generic", score=3.65, document_id="doc-shared")]),
+    confidence_policy=RetrievalConfidencePolicy(),
+  )
+
+  assert retriever.retrieve(query("what is the leave policy?", limit=10))
+
+
+def test_confidence_policy_weak_lexical_agreement_may_appear_at_fifth_position():
+  retriever = HybridRetriever(
+    DenseRetriever([
+      hit("dense-1", "note", score=0.48, document_id="doc-1"),
+      hit("dense-2", "note", score=0.475, document_id="doc-2"),
+      hit("dense-3", "note", score=0.47, document_id="doc-3"),
+      hit("dense-4", "note", score=0.465, document_id="doc-4"),
+      hit("dense-5", "note", score=0.46, document_id="doc-5"),
+    ]),
+    DenseRetriever([hit("lex-5", "generic", score=3.26, document_id="doc-5")]),
+    confidence_policy=RetrievalConfidencePolicy(),
+  )
+
+  assert retriever.retrieve(query("what is the leave policy?", limit=10))
 
 
 def test_bm25_recalls_inflected_polish_query_terms_by_lemma():
