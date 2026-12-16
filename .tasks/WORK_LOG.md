@@ -1,4 +1,6 @@
 # Completion log
+2026-12-16 — Adopted thinking=True with 1024-token budget for local evidence review. Decision accuracy 0.9605->0.9737, EN completeness 29/32->31/32 on d117. No regressions. Branch codex/evidence-sufficiency-check, commit e938a5b4.
+
 
 2026-12-16 — TASK-106 added local sequence checks and scoped conflict vetoes. No release configuration changes.
 
