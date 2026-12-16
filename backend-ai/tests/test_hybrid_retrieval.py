@@ -577,8 +577,8 @@ def test_sensitive_value_requests_abstain_before_retrieval(text):
   retriever = HybridRetriever(dense, lexical)
 
   assert retriever.retrieve(query(text)) == []
-  assert dense.queries == []
-  assert lexical.queries == []
+  assert not dense.queries
+  assert not lexical.queries
 
 
 @pytest.mark.parametrize(

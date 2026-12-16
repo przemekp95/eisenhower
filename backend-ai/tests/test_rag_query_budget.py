@@ -129,6 +129,6 @@ def test_one_mongo_read_per_retriever_for_small_and_large_scopes(tmp_path, stand
               json={"query": "review REF-1234", "project_id": "p", "limit": query.limit},
             )
           assert absent.status_code == 200 and absent.json()["citations"] == []
-          assert commands.reads == []
+          assert not commands.reads
     finally:
       client.drop_database(db_name)

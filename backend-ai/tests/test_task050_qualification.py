@@ -119,7 +119,8 @@ def test_cli_binds_the_fresh_questions_and_policy_before_calibration(monkeypatch
 
   monkeypatch.setattr(cli, "run_calibration", calibrate)
   assert cli.main() == 0
-  args, = runs
+  assert len(runs) == 1
+  args = runs[0]
   assert args["expected_policy_sha256"] == sha256(path.read_bytes()).hexdigest()
   assert args["schema_version"] == "task050-qualification-v3"
   assert args["evidence_scope"] == "synthetic_local_physical_qualification"

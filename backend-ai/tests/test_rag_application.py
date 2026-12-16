@@ -431,7 +431,7 @@ def test_knowledge_answer_abstains_without_calling_generator_when_retrieval_is_e
   assert result.answer is None
   assert result.citations == []
   assert result.no_answer_reason == "no_retrieval_hits"
-  assert generator.requests == []
+  assert not generator.requests
 
 
 def test_knowledge_answer_rejects_foreign_or_uncited_generated_claims():

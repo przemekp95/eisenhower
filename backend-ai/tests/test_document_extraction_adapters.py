@@ -117,6 +117,9 @@ def _memory_failing_extractor_factory():
 
 
 class _MemoryHoggingExtractor:
+  def __init__(self):
+    self.payload = None
+
   def extract(self, _request):
     self.payload = bytearray(512 * 1024 * 1024)
     __import__("time").sleep(5)

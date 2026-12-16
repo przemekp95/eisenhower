@@ -141,7 +141,7 @@ def test_native_qdrant_projection_is_isolated_and_returns_only_project_dtos():
   foreign_query = query().model_copy(
     update={"scope": query().scope.model_copy(update={"tenant_id": "tenant-b"})}
   )
-  assert projection.retrieve(foreign_query) == []
+  assert not projection.retrieve(foreign_query)
 
   projection.tombstone("doc-1", "tenant-a", "v8", source_sequence=8)
   assert projection.projected_chunks("doc-1", "tenant-a") == set()

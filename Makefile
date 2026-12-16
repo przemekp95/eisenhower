@@ -7,6 +7,7 @@ BACKEND_AI_PYTHON ?= $(BACKEND_AI_VENV)/bin/python
 BACKEND_AI_PIP ?= $(BACKEND_AI_VENV)/bin/pip
 BACKEND_AI_PYTHONPATH ?=
 BACKEND_AI_TEST_ENV = $(if $(BACKEND_AI_PYTHONPATH),PYTHONPATH=$(BACKEND_AI_PYTHONPATH),)
+BACKEND_AI_TEST_PYTHONPATH_SUFFIX = $(if $(BACKEND_AI_PYTHONPATH),:$(BACKEND_AI_PYTHONPATH),)
 
 .PHONY: setup prepare-verify test test-bdd test-ai test-api-client test-mcp test-n8n test-n8n-runtime typecheck-node lint lint-ai format format-web format-check format-check-web build audit-mcp audit-production verify dev-web dev-api dev-ai dev-mobile
 
@@ -51,6 +52,7 @@ lint:
 
 lint-ai:
 	$(BACKEND_AI_TEST_ENV) $(BACKEND_AI_PYTHON) -m pylint --rcfile=backend-ai/.pylintrc --fail-under=10.0 backend-ai/app
+	PYTHONPATH=backend-ai$(BACKEND_AI_TEST_PYTHONPATH_SUFFIX) $(BACKEND_AI_PYTHON) -m pylint --rcfile=backend-ai/.pylintrc --disable=use-dict-literal,unused-argument,wrong-import-order --fail-under=10.0 backend-ai/tests
 
 format:
 	$(MAKE) format-web

@@ -26,7 +26,7 @@ def test_machine_evidence_is_distinct_replayable_and_fails_closed(tmp_path):
   assert data["governance"]["approval_kind"] == "machine-panel-v1"
   assert "approved_by" not in data["governance"]
   assert len(data["examples"]) == 255
-  assert evaluation.evaluation_governance_issues(data, profile="production") == []
+  assert not evaluation.evaluation_governance_issues(data, profile="production")
   for key in ("quadrant", "language", "text"):
     changed = copy.deepcopy(data)
     changed["examples"][0][key] = 3 if key == "quadrant" else "en"

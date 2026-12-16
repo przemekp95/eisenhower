@@ -519,7 +519,6 @@ def test_rejected_candidate_preserves_incumbent_artifact(tmp_path: Path):
     {"id": f"pl-{quadrant}", "language": "pl", "text": f"zadanie oceny {quadrant}", "quadrant": quadrant}
     for quadrant in range(4)
   ]
-  import json
   evaluation_path.write_text(json.dumps({"name": "strict-eval", "examples": evaluation_examples}), encoding="utf-8")
   gated_settings = Settings(
     training_data_path=initial_settings.training_data_path,
@@ -632,7 +631,6 @@ def test_expired_owner_approval_blocks_classifier_at_request_time(tmp_path: Path
 
 def test_production_profile_rejects_self_declared_development_evaluation(tmp_path: Path):
   evaluation_path = tmp_path / "evaluation.json"
-  import json
   evaluation_path.write_text(
     json.dumps(
       {
