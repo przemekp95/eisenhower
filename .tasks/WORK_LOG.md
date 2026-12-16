@@ -1,4 +1,6 @@
 # Completion log
+
+2026-12-16 — Adopted lemmatized BM25 lexical recall (Morfeusz2, BSD-2) in `HybridRetrievalCore._tokens`; pin `morfeusz2==1.99.16`. Full d117 panel decision accuracy 0.9803->0.9868, PL completeness 30/32->31/32, false accepts 0, adjacent-* false accepts 0/48. `.codex/verify` passed. Commit 4dac914a.
 2026-12-16 — Adopted lexical-empty confidence edge: retrieval accepts empty-lexical candidates only at dense_top>=0.61. Full d117 (real pipeline, rebuilt pools): decision accuracy 0.9605->0.9868, PL completeness 29/32->30/32, false accepts 0. No regressions. Commit 78ea67a3.
 2026-12-16 — Adopted thinking=True with 1024-token budget for local evidence review. Decision accuracy 0.9605->0.9737, EN completeness 29/32->31/32 on d117. No regressions. Branch codex/evidence-sufficiency-check, commit e938a5b4.
 
