@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-16 — TASK-104 integrated opt-in local knowledge selection and final answer review. Production remains disabled for this mode.
+
 2026-12-16 — TASK-103 separated bare procedure navigation from factual review in opt-in search. No deployment.
 
 2026-12-16 — TASK-102 bound record identifiers to reviewed quotations. No change to qualification or deployment.

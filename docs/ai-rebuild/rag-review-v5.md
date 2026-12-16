@@ -66,3 +66,34 @@ Omit all ballots for an automatic screen. Each ballot is a JSON object with mode
 traces_sha256 and votes mapping each answered case ID to a boolean. Record the hashes
 of all inputs. Exit code 0 requires both paths to pass, 1 indicates at least one path
 failed or needs review, and 2 indicates unusable evidence. Check each path separately.
+
+## Local application review (TASK-104)
+
+For an isolated development process with synthetic data use `RAG_RETRIEVAL_ENABLED=true`
+and `RAG_KNOWLEDGE_REVIEW=local`. The latter defaults to `off`. Production rejects
+`local`. No Compose or release defaults change. The reviewer must already be reachable
+from that process on its own loopback interface at port 18335 with model
+`Qwen4-35B-A3B-Gufo`. Do not point a container at a public or forwarded service.
+The reviewer receives the question and authorized passage text. Use synthetic projects only.
+
+The standard factory applies selection after retrieval to knowledge search and answer.
+Only search interprets bare procedure navigation. Classification and summaries keep
+the unmodified retriever. Answer generation still requires its own approved configuration,
+including compatible prompt artifacts and inference provider, plus the normal response
+and access checks. A local reviewer cannot enable these features.
+
+After citation validation the reviewer checks the single complete answer against
+the question and displayed source window, including all clauses and qualifiers.
+A negative verdict yields an empty refusal. Malformed reviews and transport failures
+use the existing dependency failure path. The model emits one support verdict for
+the whole answer. Only after a positive verdict, if other authorized candidates exist,
+a separate call can veto the answer for conflicting evidence. This includes passages
+dropped by selection. Other passages cannot supply missing support. No independent
+per-clause proof is produced. Reviews use the authorized snapshot at retrieval time.
+Do not use the development mode for promotion, human attestation or production traffic.
+
+Run `venv/bin/python -m pytest -o addopts= tests/test_knowledge_review.py tests/test_local_evidence.py tests/test_evidence_retriever.py tests/test_rag_query_budget.py`
+from backend-ai. Supply an isolated RAG_TEST_MONGO_URI for the query budget tests.
+These tests simulate reviewer responses. Separately measure real selection and support
+calls on the same inputs and record refusals, supported cases, unsupported answers,
+retrieval results and end-to-end times independently.

@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 
 from app.rag.errors import RerankerUnavailable
-from scripts import local_evidence
+from app.rag import local_evidence
 
 
 def _mock_server(monkeypatch, **changes):
@@ -76,3 +76,20 @@ def test_partial_http_read_fails_closed_in_both_paths(monkeypatch):
     service.search("Question?", scope)
   assert service.answer("Question?", scope).no_answer_reason == "reranker_unavailable"
   generator.answer.assert_not_called()
+
+
+@pytest.mark.parametrize("where,field,value", [
+  ("root", "error", {"message": "failed"}),
+  ("root", "truncated", 0),
+  ("choice", "error", "incomplete"),
+  ("message", "refusal", "unable to judge"),
+])
+def test_review_failure_cannot_also_authorize_an_answer(monkeypatch, where, field, value):
+  server = _mock_server(monkeypatch)
+  message = {"content": '{"supported":true}'}
+  choice = {"message": message, "finish_reason": "stop"}
+  result = {"model": local_evidence.MODEL, "choices": [choice]}
+  {"root": result, "choice": choice, "message": message}[where][field] = value
+  server.open.return_value = io.BytesIO(json.dumps(result).encode())
+  with pytest.raises(RerankerUnavailable):
+    local_evidence.supports("Who signs?", "Maja.", "Maja signs.")

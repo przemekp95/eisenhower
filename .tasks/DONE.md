@@ -1,5 +1,18 @@
 # Done
 
+## TASK-104: Integrate local knowledge evidence review in the application factory
+**Priority:** P0 | **Tags:** ai, rag
+
+### Plan
+
+- Enable explicit local-only review on knowledge search and answer without altering task classification.
+- Validate the complete single-source answer against its visible citation and fail closed on reviewer errors.
+- Check counterexamples in both languages and document remaining qualification gaps.
+
+### Verification
+
+Added checks for conflicting evidence, malformed verdicts and MongoDB budgets. Local Qwen4 rejected 11 previously accepted incorrect answers in a controlled 16-case probe. Navigation remained at 36/48 exact. No production qualification.
+
 ## TASK-103: Separate procedure navigation from factual evidence review
 **Priority:** P0 | **Tags:** ai, rag
 

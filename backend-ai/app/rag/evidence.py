@@ -96,7 +96,14 @@ class EvidenceRetriever:
     self.review = review
 
   def retrieve(self, query: RetrievalQuery) -> list[RetrievalHit]:
+    return self.retrieve_with_context(query)[0]
+
+  def retrieve_with_context(self, query: RetrievalQuery) -> tuple[list[RetrievalHit], dict[str, str]]:
+    """Keep request-local text for vetoes only. Never return discarded hits to the generator."""
     hits = [hit.model_copy() for hit in self.base.retrieve(query)]
+    return self._select(query, hits), {hit.chunk_id: hit.text for hit in hits}
+
+  def _select(self, query: RetrievalQuery, hits: list[RetrievalHit]) -> list[RetrievalHit]:
     if not hits:
       return []
     if len(hits) > query.limit:

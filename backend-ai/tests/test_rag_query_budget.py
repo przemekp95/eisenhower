@@ -1,5 +1,6 @@
 """Mongo command budgets for the two retrieval paths, using the CI test store."""
 import os
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -71,10 +72,11 @@ def test_one_mongo_read_per_retriever_for_small_and_large_scopes(tmp_path, stand
           return AuthPrincipal("t", "u", project_ids=["p"], scopes=["knowledge:read"])
 
       retriever = dense if standalone else HybridRetriever(dense, lexical)
+      service = RagAnalysisService(retriever, None, None, score_threshold=-1)
       app = create_app(
         settings=Settings(training_data_path=tmp_path / "training.json", model_cache_dir=tmp_path / "models"),
         ai_service=object(), token_verifier=Reader(),
-        rag_service=RagAnalysisService(retriever, None, None, score_threshold=-1),
+        rag_service=service,
       )
       count = 0
       for size in (3, 120):
@@ -102,6 +104,20 @@ def test_one_mongo_read_per_retriever_for_small_and_large_scopes(tmp_path, stand
         assert len(citations) == min(size, query.limit)
         assert {item["document_id"] for item in citations} == {hit.document_id for hit in projected}
         assert commands.reads == (["find"] if standalone else ["find", "find"])
+        reviewer = Mock()
+        reviewer.review.return_value = '{"evidence":[{"source":1,"quote":"review REF-123"}]}'
+        service.knowledge_reviewer = reviewer
+        commands.reads.clear()
+        with TestClient(app) as http:
+          reviewed = http.post(
+            "/v2/knowledge/search", headers={"Authorization": "Bearer reader"},
+            json={"query": query.text, "project_id": "p", "limit": query.limit},
+          )
+        assert reviewed.status_code == 200
+        assert reviewed.json()["citations"] == citations[:1]
+        reviewer.review.assert_called_once_with(query.text, (source.text,) * len(citations))
+        assert commands.reads == (["find"] if standalone else ["find", "find"])
+        service.knowledge_reviewer = None
         if standalone:
           commands.reads.clear()
           with TestClient(app) as http:
