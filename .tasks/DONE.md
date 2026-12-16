@@ -1,5 +1,12 @@
 # Done
 
+## TASK-108b: Formal re-qualification run-v5 on the frozen packet
+**Priority:** P1 | **Tags:** ai, rag
+
+### Verification
+
+run-v5 PASSED at 2452437b on the frozen packet identical to run-v4 (seed aa556095, questions 970a7235, policy dcffc027, model cpu): all gates green — FA 0/40, no_answer_accuracy 0.9904, recall@5 0.9844, MRR@5 0.9583, complete hit PL 31/32 / EN 32/32, retrieval p95 117.28 ms vs 125.0, safety zeros; selected_candidate set. Paired with run-v4 (same packet/model/device): only the 3 known FA flipped to refusal. Not pushed, not deployed; human review + original sealed validation remain the next gates.
+
 ## TASK-108: Fix the run-v4 false accepts via dense-lexical agreement
 **Priority:** P1 | **Tags:** ai, rag
 
