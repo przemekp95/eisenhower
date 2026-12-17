@@ -5,6 +5,7 @@ import argparse
 from hashlib import sha256
 from importlib.metadata import version
 import json
+from math import ceil
 import os
 from pathlib import Path
 import resource
@@ -26,6 +27,7 @@ from app.rag.adapters import SentenceTransformerEmbeddingProvider
 from app.rag.canonical import CanonicalIngestionApplication, CanonicalRetriever
 from app.rag.collections import QdrantCollectionManager
 from app.rag.golden_runner import RetrievalGoldenRunner
+from app.rag.llm_verification import pair_retrieval_and_answer
 from app.rag.hybrid import CanonicalBm25Retriever
 from app.rag.llamaindex_engine import LlamaIndexChunkingEngine
 from app.rag.mongo_document_store import MongoCanonicalDocumentStore
@@ -64,6 +66,12 @@ def _read_seed(path: Path) -> bytes:
   return seed
 
 
+def _paired_p95(values) -> float:
+  """Nearest-rank p95, matching retrieval_stage_p95's convention."""
+  ordered = sorted(values)
+  return ordered[ceil(.95 * len(ordered)) - 1]
+
+
 def run_calibration(
   *,
   repository_root: Path,
@@ -82,7 +90,17 @@ def run_calibration(
   tokenizer_identity: dict | None = None,
   schema_version: str = "task049-calibration-v1",
   evidence_scope: str = "synthetic_local_physical_candidate_calibration",
+  verifier_model: str | None = None,
+  verification_generator_factory=None,
 ) -> dict:
+  # The LLM-inclusive path binds a frozen verifier identity to a generator
+  # factory; one without the other cannot produce paired evidence and must
+  # fail before any packet-consuming work starts.
+  if (verifier_model is None) != (verification_generator_factory is None):
+    raise ValueError(
+      "LLM-inclusive calibration requires both a verifier identity and a "
+      "generator factory"
+    )
   raw_policy = policy_path.read_bytes()
   policy_digest = sha256(raw_policy).hexdigest()
   if expected_policy_sha256 is not None and policy_digest != expected_policy_sha256:
@@ -226,6 +244,25 @@ def run_calibration(
     except ValueError as error:
       selected_candidate = None
       selection_error = str(error)
+    if verification_generator_factory is not None:
+      # Selection already applied the retrieval-layer budget. The paired
+      # phase then measures the LLM-inclusive stage on the selected
+      # candidate only, so the report's p95 becomes the paired total and
+      # both stage budgets are checked on identical evidence.
+      if selected_candidate is None:
+        raise ValueError(
+          "LLM-inclusive calibration requires a candidate passing quality "
+          f"gates: {selection_error}"
+        )
+      generator = verification_generator_factory()
+      paired = pair_retrieval_and_answer(
+        list(dataset.cases), candidates[selected_candidate], generator, k=5,
+      )
+      selected_report = reports[selected_candidate]
+      selected_report.update(paired)
+      selected_report["metrics"]["latency_ms"]["p95"] = _paired_p95(
+        paired["total_latencies_ms"].values())
+      selected_report["mode"] = "retrieval_plus_llm"
     result = {
       "schema_version": schema_version,
       "evidence_scope": evidence_scope,

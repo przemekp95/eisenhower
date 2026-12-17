@@ -152,14 +152,14 @@ def semantic_trial(tmp_path, monkeypatch, retrieval, total):
 
 
 @pytest.mark.parametrize(("retrieval", "total", "code"), [
-  (175, 250, 0), (175.01, 200, 1), (100, 250.01, 1),
+  (175, 3000, 0), (175.01, 200, 1), (100, 3000.01, 1),
 ])
 def test_llm_requires_both_stage_budgets(tmp_path, monkeypatch, capsys, retrieval, total, code):
   semantic_trial(tmp_path, monkeypatch, retrieval, total)
   assert cli.main() == code
   result = json.loads(capsys.readouterr().out)
   assert result["checks"]["latency.retrieval_p95_ms_max"] == (retrieval <= 175)
-  assert result["checks"]["latency.warm_p95_ms_max"] == (total <= 250)
+  assert result["checks"]["latency.warm_p95_ms_max"] == (total <= 3000)
 
 
 @pytest.mark.parametrize("value", [None, False, 0, 201, float("nan")])

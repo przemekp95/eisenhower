@@ -66,9 +66,14 @@ def test_unverified_scalar_cannot_unlock_llm_budget():
 def test_owner_reraised_retrieval_budget_and_rejects_only_above_it():
   # Owner decision (TASK-109): the 125 ms retrieval gate was calibrated on a
   # development host whose load profile no longer represents the qualifying
-  # basis; it is raised to 175 ms. The LLM-inclusive budget stays at 250 ms.
+  # basis; it is raised to 175 ms.
   assert policy()["latency"]["warm_p95_ms_max"] == 175.0
-  assert policy()["latency"]["with_llm_p95_ms_max"] == 250.0
+  # Owner decision (TASK-050, 2026-12-17): the 250 ms LLM-inclusive budget was
+  # never measured; a paired measurement of the frozen verifier path
+  # (Qwen3-4B-Instruct-2507, decision + grounded answer, ~25 tok/s under
+  # contention) shows a p95 of ~2.5 s. The owner raised the budget to 3000 ms
+  # based on that measurement.
+  assert policy()["latency"]["with_llm_p95_ms_max"] == 3000.0
   trial = measured()
   trial["metrics"]["latency_ms"]["p95"] = 175.0
   assert _absolute_checks(trial, policy())["latency.warm_p95_ms_max"]

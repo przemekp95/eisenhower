@@ -7,7 +7,10 @@ from math import ceil, isfinite
 # place. Every consumer (qualification and the development review screen) must
 # read it from here instead of duplicating the literal.
 QUALIFICATION_WARM_P95_MS_MAX = 175.0
-QUALIFICATION_WITH_LLM_P95_MS_MAX = 250.0
+# Owner decision (TASK-050, 2026-12-17): measured paired LLM-inclusive path
+# (frozen Qwen3-4B-Instruct-2507 verifier, decision + grounded answer) peaks
+# at ~2.5 s under contention; the previous 250 ms budget was never measured.
+QUALIFICATION_WITH_LLM_P95_MS_MAX = 3000.0
 
 
 def current_policy(base: dict) -> dict:
