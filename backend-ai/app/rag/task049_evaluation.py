@@ -7,6 +7,7 @@ import json
 from math import ceil, isfinite
 from pathlib import Path
 import random
+import re
 import unicodedata
 
 from .golden import GoldenCase
@@ -424,6 +425,71 @@ def generate_task050_development_dataset(seed: bytes) -> Task049Dataset:
       cases.append(case.model_copy(update={"dataset_version": "task050-development-v1"}))
   random.Random(int.from_bytes(seed, "big") ^ 0x50).shuffle(cases)
   return Task049Dataset(tuple(cases), base.documents)
+
+
+_PARAPHRASE_CONCEPT = re.compile(r"^(?:Moduł|Module) Orion-[0-9a-f]+: (.+?) (?:wymaga|requires) ", re.M)
+
+
+def _paraphrase_concept(case: GoldenCase, documents: tuple[SourceDocument, ...]) -> str | None:
+  """Exact concept identity of the paraphrase case's relevant document."""
+  by_id = {document.document_id: document for document in documents}
+  for document_id in case.relevant_document_ids:
+    match = _PARAPHRASE_CONCEPT.search(by_id[document_id].text)
+    if match:
+      return match.group(1)
+  return None
+
+
+def freeze_qualification_packet(
+  new_seed: bytes,
+  frozen_questions: dict[str, dict],
+) -> list[dict]:
+  """Pair frozen replacement questions with new case identities by concept.
+
+  case_id tokens are seed-derived, so re-packeting a frozen question pool onto a
+  new seed must not reuse the prior positional order: each paraphrase question
+  follows the concept of the document it actually targets, and unstructured
+  no-answer questions fill the remaining no-answer slots in frozen order.
+  """
+  new_dataset = generate_task050_development_dataset(new_seed)
+  concepts = {
+    (case.language, _paraphrase_concept(case, new_dataset.documents)): case.case_id
+    for case in new_dataset.cases if "category:paraphrase" in case.tags
+  }
+  replaceable = sum(
+    1 for case in new_dataset.cases
+    if {"category:paraphrase", "category:no-answer-unstructured"}.intersection(case.tags)
+  )
+  if len(frozen_questions) != replaceable:
+    raise ValueError("Frozen packet row count does not match the replaceable cases")
+  tasks = [row["task"] for row in frozen_questions.values()]
+  if len(set(tasks)) != len(tasks):
+    raise ValueError("Duplicate frozen qualification question")
+  rows = []
+  for row in frozen_questions.values():
+    task = row["task"]
+    if "category:no-answer-unstructured" in row.get("tags", []):
+      continue
+    concept = row.get("concept")
+    if not concept:
+      raise ValueError("Frozen qualification question is missing its concept anchor")
+    case_id = concepts.get((row["language"], concept))
+    if case_id is None:
+      raise ValueError(f"No new case matches concept anchor {concept!r}")
+    rows.append({"case_id": case_id, "task": task})
+  unstructured = [
+    case.case_id for case in new_dataset.cases
+    if "category:no-answer-unstructured" in case.tags
+  ]
+  no_answer_rows = [row["task"] for row in frozen_questions.values()
+                    if "category:no-answer-unstructured" in row.get("tags", [])]
+  used = {row["case_id"] for row in rows}
+  remaining = [case_id for case_id in unstructured if case_id not in used]
+  if len(remaining) != len(no_answer_rows):
+    raise ValueError("Frozen packet row count does not match the replaceable cases")
+  rows.extend({"case_id": case_id, "task": task}
+              for case_id, task in zip(remaining, no_answer_rows, strict=True))
+  return rows
 
 
 def _normalized_query(value: str) -> str:
