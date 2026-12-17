@@ -62,3 +62,7 @@ mobile/eisenhower-matrix/ios/
 # Infrastructure
 docker-entrypoint-initdb.d/
 ssl/
+
+# Qualification consumption claims are runtime state, not repository content
+# (they are created before the clean-tree gate; see review fix C2).
+backend-ai/evaluation/retrieval-task050-v1/consumption/*.json
