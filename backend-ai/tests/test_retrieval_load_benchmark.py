@@ -116,3 +116,83 @@ def test_repeat_runs_are_independent_and_reported_separately(tmp_path):
   assert summary["repeat_count"] == 2
   assert summary["worst_repeat_p95"] == 200.0
   assert summary["repeats"]["quiet"]["p95"] == 70.0
+
+
+def test_benchmark_entrypoint_builds_the_frozen_stack_and_measures(tmp_path, monkeypatch):
+  # The benchmark must be runnable end-to-end: it builds the frozen candidate
+  # stack (embedding provider, ingestion, canonical retriever, hybrid
+  # candidate) over a development dataset and an isolated store pair, then
+  # measures the retrieval layer through RetrievalGoldenRunner. Every
+  # collaborator is injected here so the test proves the wiring, not the
+  # hardware.
+  from app.rag.models import RetrievalQuery
+
+  class FakeEmbedding:
+    version = "bge-m3-v1"
+
+    def embed(self, texts):
+      return [[0.1, 0.2, 0.3] for _ in texts]
+
+  class FakeStore:
+    def __init__(self):
+      self.ingested = 0
+
+    def put(self, documents):  # pragma: no cover - exercised via ingestion
+      self.ingested += len(documents)
+
+  class FakeHits:
+    pass
+
+  captured = {}
+
+  class FakeRetriever:
+    def retrieve(self, query):
+      captured["query"] = query
+      return []
+
+  calls = {}
+
+  def fake_ingest(documents):
+    calls["ingest"] = len(documents)
+    return {"accepted": len(documents), "pending": 0}
+
+  monkeypatch.setattr(bench, "CanonicalIngestionApplication",
+                      lambda *a, **k: type("Ingestion", (), {"ingest": staticmethod(fake_ingest)}))
+  monkeypatch.setattr(bench, "CanonicalRetriever", lambda *a, **k: FakeRetriever())
+  monkeypatch.setattr(bench, "build_task050_candidates",
+                      lambda dense, lexical: ({"candidate": dense}, ["candidate"]))
+
+  class Case:
+    case_id = "pl-0"
+    task = "pytanie testowe"
+    language = "pl"
+    tenant_id = "t"
+    user_id = "u"
+    project_ids = ("p",)
+    roles = ("r",)
+    query_project_id = "p"
+    dataset_version = "task050-development-v4"
+    relevant_document_ids = ("d1",)
+    forbidden_document_ids = ()
+    stale_document_ids = ()
+    expected_content_versions = {}
+    answerability = "answerable"
+    tags = ()
+    split = "dev"
+
+  report = bench.benchmark_candidate_retrieval(
+    embedding=FakeEmbedding(),
+    store=FakeStore(),
+    projection=object(),
+    chunking_engine=object(),
+    cases=[Case()],
+    documents=[object()],
+    model={"id": "BAAI/bge-m3", "revision": "b" * 40},
+    git_sha="c" * 40,
+    seed_sha256="a" * 64,
+  )
+  assert calls["ingest"] == 1
+  assert report["layer"] == "retrieval_only"
+  assert report["cases"] == 1
+  assert report["latency_ms"]["case_count"] == 1
+  assert captured["query"].text == "pytanie testowe"
