@@ -79,6 +79,7 @@ def run_calibration(
   dataset_factory=None,
   candidate_factory=None,
   seed_commitment_field: str = "calibration_seed_sha256",
+  tokenizer_identity: dict | None = None,
   schema_version: str = "task049-calibration-v1",
   evidence_scope: str = "synthetic_local_physical_candidate_calibration",
 ) -> dict:
@@ -253,6 +254,7 @@ def run_calibration(
           3,
         ),
       },
+      "tokenizer_identity": tokenizer_identity,
       "configurations": configurations,
       "confidence_diagnostics": confidence_diagnostics,
       "reports": reports,

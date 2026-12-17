@@ -160,19 +160,43 @@ The resulting scope is `historical_replay_only`.
 
 For a new attempt, freeze the candidate commit and a private policy before scoring.
 Apply `app.rag.retrieval_policy.current_policy` to the parsed JSON from
-`evaluation/retrieval-task050-v1/policy-v2.json` to create v4. Keep v3 for
-previously frozen packets. In the new copy replace `qualification_seed_sha256`
-with the SHA-256 of a new private seed, and add `questions_sha256` for the
-exact bytes of a private UTF-8 JSON array. Supply that file via
-`--questions FILE` alongside `--policy POLICY --seed-file SEED --output RESULT`.
-Each object contains only `case_id` and `task`, once for each of the 24 cases.
-Preserve language, intended facts and answerability. Check against earlier
-private packets and verify labels separately before freezing. The runner
-checks commitments, reserved seeds, fixed gates, identifiers and normalized
-duplicates against the generated base and within the replacements. It cannot
-establish semantic novelty, attest the freeze date or detect reuse across
-unavailable private runs. Keep TASK-049 validation sealed. A synthetic
-qualification does not authorize promotion.
+`evaluation/retrieval-task050-v1/policy-v2.json` to create v4. Fresh runs
+require schema `task050-policy-v4`; a freshly constructed v3 policy is
+rejected. A v3 policy is only accepted under `--replay` together with an
+independently registered historical commitment passed via
+`--replay-v3-commitment`. In the new v4 copy replace
+`qualification_seed_sha256` with the SHA-256 of a new private seed, and add
+`questions_sha256` for the exact bytes of a private UTF-8 JSON array. Supply
+that file via `--questions FILE` alongside `--policy POLICY --seed-file SEED
+--output RESULT`. Each object contains only `case_id` and `task`, once for
+each of the 24 cases. Preserve language, intended facts and answerability.
+Check against earlier private packets and verify labels separately before
+freezing. The runner checks commitments, reserved seeds, fixed gates,
+identifiers and normalized duplicates against the generated base and within
+the replacements. It cannot establish semantic novelty, attest the freeze
+date or detect reuse across unavailable private runs. Keep TASK-049
+validation sealed. A synthetic qualification does not authorize promotion.
+
+Fresh qualification additionally enforces the following, each with a
+consumption or identity consequence recorded in the evidence:
+
+- Single use: the packet commitment (SHA-256 over the policy seed and
+  questions commitments) is claimed atomically in
+  `evaluation/retrieval-task050-v1/consumption/` before any evaluation work.
+  A second run with a different output path fails with
+  "Fresh qualification packet already consumed". Failed and interrupted
+  attempts keep their claim.
+- Tokenizer identity: the formal path refuses to run without the `morfeusz2`
+  analyzer instead of silently degrading to the regex tokenizer. The executed
+  analyzer package version, dictionary identity, tokenizer version and weak
+  lexical agreement depth are recorded in the result artifact under
+  `tokenizer_identity` before the packet is claimed.
+- Executed checkout: `--repository-root` must resolve to the checkout whose
+  application code is actually imported, so a clean repository elsewhere
+  cannot supply the recorded SHA for different code.
+- Frozen model: fresh runs only accept the registered frozen BGE-M3 name and
+  revision; arbitrary model overrides are refused because the candidate
+  identity stays `bge-m3-v1`.
 
 ## TASK-087 — qualification exit status
 

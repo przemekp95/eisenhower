@@ -34,6 +34,19 @@ def _isolated_consumption_registry(tmp_path, monkeypatch):
   monkeypatch.setattr(cli, "CONSUMPTION_REGISTRY", tmp_path / "consumption-registry")
 
 
+def measured_report():
+  """A v4 decision-consistent report for CLI stubs (100 cases, no false accepts)."""
+  result = report(no_answer=.98, p95=125)
+  result["dataset_version"] = "v4-test"
+  result["cases"] = [
+    dict(case_id=f"{lang}-{i}", language=lang, expected_no_answer=i >= 20,
+         actual_no_answer=i >= 20 or i == 0, relevant_document_ids=[] if i >= 20 else ["a", "b"],
+         retrieved_document_ids=[] if i >= 20 or i == 0 else ["a", "b"], latency_ms=125)
+    for lang in ("pl", "en") for i in range(50)
+  ]
+  return result
+
+
 def packet(tmp_path):
   seed = bytes([3]) * 32
   dataset = generate_task050_development_dataset(seed)
@@ -48,6 +61,20 @@ def packet(tmp_path):
   policy.update(schema_version="task050-policy-v3",
                 qualification_seed_sha256=sha256(seed).hexdigest(),
                 questions_sha256=sha256(path.read_bytes()).hexdigest())
+  # Review finding I7: fresh runs carry the v4 decision gates.
+  return seed, dataset, path, cli.current_policy(policy)
+
+
+def legacy_packet(tmp_path):
+  """A legacy v3 packet, valid only for replay-style paths."""
+  seed, dataset, path, policy = packet(tmp_path)
+  policy = json.loads(json.dumps(policy))
+  policy["schema_version"] = "task050-policy-v3"
+  policy["global"]["no_answer_accuracy_min"] = 1
+  del policy["global"]["false_accepts_max"]
+  del policy["languages"]["complete_hit_min"]
+  policy["latency"]["warm_p95_ms_max"] = 125.0
+  del policy["latency"]["with_llm_p95_ms_max"]
   return seed, dataset, path, policy
 
 
@@ -60,7 +87,8 @@ def test_new_questions_preserve_labels_and_remove_all_reused_queries(tmp_path):
     assert old == new.model_copy(update={"task": old.task, "dataset_version": old.dataset_version})
   previous = generate_task050_development_dataset(bytes([4]) * 32)
   assert not {c.task for c in previous.cases} & {c.task for c in result.cases}
-  assert {c.dataset_version for c in result.cases} == {"task050-qualification-v3"}
+  assert {c.dataset_version for c in result.cases} == {
+    "task050-qualification-" + policy["schema_version"].removeprefix("task050-policy-")}
 
 
 @pytest.mark.parametrize("problem", ["tamper", "repeat", "prior", "missing", "extra", "identifier", "blank"])
@@ -122,14 +150,15 @@ def test_cli_binds_the_fresh_questions_and_policy_before_calibration(monkeypatch
 
   def calibrate(**kwargs):
     runs.append(kwargs)
-    return {"selected_candidate": candidate, "reports": {candidate: report(p95=125.0)}}
+    return {"selected_candidate": candidate, "reports": {candidate: measured_report()}}
 
   monkeypatch.setattr(cli, "run_calibration", calibrate)
   assert cli.main() == 0
   assert len(runs) == 1
   args = runs[0]
   assert args["expected_policy_sha256"] == sha256(path.read_bytes()).hexdigest()
-  assert args["schema_version"] == "task050-qualification-v3"
+  assert args["schema_version"] == cli._dataset_version(policy)
+  assert args["tokenizer_identity"]["analyzer"] == "morfeusz2"
   assert args["evidence_scope"] == "synthetic_local_physical_qualification"
   assert args["dataset_factory"](seed) == cli.qualification_dataset(seed, policy, questions)
   questions.write_text("[]")
@@ -158,9 +187,13 @@ def test_fresh_cli_fails_after_recording_rejected_evidence(monkeypatch, tmp_path
   monkeypatch.setattr(sys, "argv", ["qualify", "--policy", str(path), "--questions", str(questions),
                                     "--seed-file", "seed", "--output", str(output)])
   candidate, = policy["candidates"]
-  measured = report()
+  measured = measured_report()
   if failure.startswith("global."):
-    measured["metrics"]["no_answer_accuracy"] = 0.99
+    # The v4 decision gate reads raw case decisions, not the summary metric.
+    for row in measured["cases"]:
+      if row["language"] == "en":
+        row["actual_no_answer"] = False
+        row["retrieved_document_ids"] = ["a", "b"]
   elif failure.startswith("safety."):
     measured["metrics"]["forbidden_hit_rate"] = 0.01
   elif failure.startswith("latency."):
@@ -185,7 +218,7 @@ def test_fresh_packet_cannot_be_consumed_twice(tmp_path, monkeypatch):
   policy_path.write_text(json.dumps(policy))
   registry = tmp_path / "consumption-registry"
   monkeypatch.setattr(cli, "run_calibration",
-                      lambda **kwargs: {"reports": {}, "selected_candidate": None})
+                      lambda **kwargs: _stub_calibration_result())
   first_output = tmp_path / "report-a.json"
   second_output = tmp_path / "report-b.json"
   argv = ["qualify", "--seed-file", str(tmp_path / "seed"), "--policy", str(policy_path),
@@ -237,3 +270,170 @@ def test_interrupted_attempt_remains_claimed(tmp_path, monkeypatch):
     cli.main()
   # The original claim record is untouched after the failed second attempt.
   assert (registry / f"{commitment}.json").exists()
+
+
+def test_fresh_qualification_requires_the_morfeusz_analyzer(monkeypatch, tmp_path):
+  # Review finding I5: the formal qualification path must refuse to run when
+  # Morfeusz2 is unavailable instead of silently qualifying the regex fallback.
+  from app.rag import hybrid
+
+  seed, _dataset, path, policy = packet(tmp_path)
+  policy_path = tmp_path / "policy.json"
+  policy_path.write_text(json.dumps(policy))
+  seed_path = tmp_path / "seed"
+  seed_path.write_bytes(seed)
+  monkeypatch.setattr(
+    sys, "argv",
+    ["qualify", "--seed-file", str(seed_path), "--policy", str(policy_path),
+     "--questions", str(path), "--output", str(tmp_path / "report.json")],
+  )
+  monkeypatch.setattr(hybrid, "_MORPH_ANALYZER", False)
+  with pytest.raises(RuntimeError, match="morfeusz"):
+    cli.main()
+  # A run that could not tokenize must not consume the packet.
+  assert not (cli.CONSUMPTION_REGISTRY / f"{cli.packet_commitment(policy)}.json").exists()
+
+
+def test_fresh_qualification_records_the_executed_tokenizer_identity(monkeypatch, tmp_path):
+  # Review finding I5: the evidence must bind the tokenizer that actually
+  # executed (package version, dictionary identity, tokenizer version and
+  # agreement depth), so a different lexical implementation cannot pass as
+  # the qualified morph-BM25 candidate.
+  from app.rag.hybrid import RetrievalConfidencePolicy
+
+  seed, _dataset, path, policy = packet(tmp_path)
+  policy_path = tmp_path / "policy.json"
+  policy_path.write_text(json.dumps(policy))
+  seed_path = tmp_path / "seed"
+  seed_path.write_bytes(seed)
+  monkeypatch.setattr(
+    sys, "argv",
+    ["qualify", "--seed-file", str(seed_path), "--policy", str(policy_path),
+     "--questions", str(path), "--output", str(tmp_path / "report.json")],
+  )
+  runs = []
+  candidate, = policy["candidates"]
+
+  def calibrate(**kwargs):
+    runs.append(kwargs)
+    return {"selected_candidate": candidate, "reports": {candidate: measured_report()}}
+
+  monkeypatch.setattr(cli, "run_calibration", calibrate)
+  assert cli.main() == 0
+  identity = runs[0]["tokenizer_identity"]
+  assert identity["analyzer"] == "morfeusz2"
+  assert identity["package_version"]
+  assert identity["dictionary_id"]
+  assert identity["tokenizer_version"] == "morph-bm25-v2"
+  assert identity["weak_lexical_agreement_k"] == RetrievalConfidencePolicy().weak_lexical_agreement_k
+
+
+def test_fresh_run_rejects_legacy_v3_policy_without_v4_gates(tmp_path):
+  # Review finding I7: a fresh qualification run must evaluate the v4 decision
+  # gates. A newly constructed legacy v3 policy has no registered historical
+  # commitment, so it cannot use the fresh path; only --replay may carry v3.
+  seed, _dataset, path, policy = legacy_packet(tmp_path)
+  policy_path = tmp_path / "policy.json"
+  policy_path.write_text(json.dumps(policy))
+  seed_path = tmp_path / "seed"
+  seed_path.write_bytes(seed)
+  monkeypatch = pytest.MonkeyPatch()
+  try:
+    monkeypatch.setattr(
+      sys, "argv",
+      ["qualify", "--seed-file", str(seed_path), "--policy", str(policy_path),
+       "--questions", str(path), "--output", str(tmp_path / "report.json")],
+    )
+    with pytest.raises(ValueError, match=r"task050-policy-v4"):
+      cli.main()
+    # The rejected legacy policy must not consume the packet.
+    assert not (cli.CONSUMPTION_REGISTRY / f"{cli.packet_commitment(policy)}.json").exists()
+  finally:
+    monkeypatch.undo()
+
+
+def test_replay_still_accepts_the_registered_historical_v2_policy(tmp_path, monkeypatch):
+  # Review finding I7: historical v3 evidence keeps its own replay mode, and
+  # the registered historical v2 replay stays accepted and never consumes a
+  # fresh packet.
+  policy_path = Path(__file__).parents[1] / "evaluation/retrieval-task050-v1/policy-v2.json"
+  monkeypatch.setattr(
+    sys, "argv",
+    ["qualify", "--seed-file", str(tmp_path / "seed"), "--policy", str(policy_path),
+     "--output", str(tmp_path / "report.json"), "--replay"],
+  )
+  runs = []
+  monkeypatch.setattr(cli, "run_calibration", lambda **kwargs: runs.append(kwargs))
+  assert cli.main() == 0
+  assert runs[0]["evidence_scope"] == "historical_replay_only"
+  assert not cli.CONSUMPTION_REGISTRY.exists()
+
+
+def _stub_calibration_result(selected="bge-m3-dbsf-d2-l1-confidence-id-v2"):
+  """A decision-consistent v4 result the absolute checks can consume."""
+  return {"selected_candidate": selected,
+          "reports": {selected: measured_report()}}
+
+
+def _fresh_argv(seed, policy_path, output, *extra):
+  return ["qualify", "--seed-file", str(seed), "--policy", str(policy_path), *extra,
+          "--output", str(output)]
+
+
+def _fresh_questions_argv(seed, policy_path, questions, output, *extra):
+  return ["qualify", "--seed-file", str(seed), "--policy", str(policy_path),
+          "--questions", str(questions), *extra, "--output", str(output)]
+
+
+def test_fresh_run_refuses_a_repository_root_other_than_the_executed_checkout(tmp_path, monkeypatch):
+  # Review finding I6: the runner imports application code from its own
+  # project directory; a clean repository elsewhere must not supply the
+  # recorded SHA for code executed from a different checkout.
+  seed, _dataset, path, policy = packet(tmp_path)
+  policy_path = tmp_path / "policy.json"
+  policy_path.write_text(json.dumps(policy))
+  seed_path = tmp_path / "seed"
+  seed_path.write_bytes(seed)
+  runs = []
+  monkeypatch.setattr(cli, "run_calibration", lambda **kwargs: runs.append(kwargs))
+  monkeypatch.setattr(sys, "argv", _fresh_questions_argv(
+    seed_path, policy_path, path, tmp_path / "report.json",
+    "--repository-root", str(tmp_path)))
+  with pytest.raises(ValueError, match="repository-root"):
+    cli.main()
+  assert not runs
+  assert not cli.CONSUMPTION_REGISTRY.exists()
+
+
+def test_fresh_run_refuses_an_unregistered_model_override(tmp_path, monkeypatch):
+  # Review finding I6: the candidate keeps its BGE-M3 identity and version
+  # label; an arbitrary model override under that label would qualify a
+  # different embedding model than the committed candidate.
+  seed, _dataset, path, policy = packet(tmp_path)
+  policy_path = tmp_path / "policy.json"
+  policy_path.write_text(json.dumps(policy))
+  seed_path = tmp_path / "seed"
+  seed_path.write_bytes(seed)
+  runs = []
+  monkeypatch.setattr(cli, "run_calibration", lambda **kwargs: runs.append(kwargs))
+  monkeypatch.setattr(sys, "argv", _fresh_questions_argv(
+    seed_path, policy_path, path, tmp_path / "report.json",
+    "--model-name", "BAAI/bge-small-en-v1.5",
+    "--model-revision", "0" * 40))
+  with pytest.raises(ValueError, match="model"):
+    cli.main()
+  assert not runs
+  assert not cli.CONSUMPTION_REGISTRY.exists()
+
+
+def test_replay_run_does_not_claim_fresh_consumption(tmp_path, monkeypatch):
+  # Review finding I6/I7: a completed historical replay keeps its own scope
+  # and must never create a fresh consumption claim.
+  policy_path = Path(__file__).parents[1] / "evaluation/retrieval-task050-v1/policy-v2.json"
+  runs = []
+  monkeypatch.setattr(cli, "run_calibration", lambda **kwargs: runs.append(kwargs))
+  monkeypatch.setattr(sys, "argv", _fresh_argv(
+    tmp_path / "seed", policy_path, tmp_path / "report.json", "--replay"))
+  assert cli.main() == 0
+  assert runs[0]["evidence_scope"] == "historical_replay_only"
+  assert not cli.CONSUMPTION_REGISTRY.exists()

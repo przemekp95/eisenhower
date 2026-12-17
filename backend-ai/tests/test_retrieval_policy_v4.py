@@ -6,19 +6,11 @@ import pytest
 from app.rag.task049_evaluation import _absolute_checks, aggregate_repeated_reports
 from scripts import run_task050_qualification as cli
 from test_retrieval_task049_gate import report
-from test_task050_qualification import packet
+from test_task050_qualification import legacy_packet, packet, measured_report
 
 
 def measured():
-  result = report(no_answer=.98, p95=125)
-  result["dataset_version"] = "v4-test"
-  result["cases"] = [
-    dict(case_id=f"{lang}-{i}", language=lang, expected_no_answer=i >= 20,
-         actual_no_answer=i >= 20 or i == 0, relevant_document_ids=[] if i >= 20 else ["a", "b"],
-         retrieved_document_ids=[] if i >= 20 or i == 0 else ["a", "b"], latency_ms=125)
-    for lang in ("pl", "en") for i in range(50)
-  ]
-  return result
+  return measured_report()
 
 
 def policy():
@@ -53,7 +45,7 @@ def test_rounded_accuracy_cannot_hide_a_miss():
 
 
 def test_v4_fresh_policy_binds_thresholds_and_dataset(tmp_path):
-  seed, _, questions, v3 = packet(tmp_path)
+  seed, _, questions, v3 = legacy_packet(tmp_path)
   v4 = cli.current_policy(v3)
   assert v4["schema_version"] == "task050-policy-v4"
   assert {x.dataset_version for x in cli.qualification_dataset(seed, v4, questions).cases} == {

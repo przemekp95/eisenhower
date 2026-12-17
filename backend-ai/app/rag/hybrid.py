@@ -204,6 +204,9 @@ class PrivateVllmReranker:
       raise RerankerUnavailable("reranker returned an invalid response") from error
 
 
+_MORPH_TOKENIZER_VERSION = "morph-bm25-v2"
+
+
 def _morph_analyzer():
   """Lazily build the shared Morfeusz2 analyzer; None when unavailable."""
   global _MORPH_ANALYZER
@@ -215,6 +218,40 @@ def _morph_analyzer():
     except ImportError:
       _MORPH_ANALYZER = False
   return _MORPH_ANALYZER or None
+
+
+def morph_tokenizer_identity() -> dict:
+  """Recorded identity of the tokenizer actually used for BM25.
+
+  Review finding I5: a formal qualification result attributed to morph-BM25
+  must bind the analyzer package version, dictionary identity, tokenizer
+  version and weak-lexical agreement depth to the candidate commitment, so a
+  silent fallback to the regex tokenizer cannot pass as the qualified
+  algorithm.
+  """
+  import morfeusz2
+
+  analyzer = morfeusz2.Morfeusz()
+  return {
+    "analyzer": "morfeusz2",
+    "package_version": getattr(morfeusz2, "__version__", "unknown"),
+    "dictionary_id": analyzer.dict_id(),
+    "tokenizer_version": _MORPH_TOKENIZER_VERSION,
+    "weak_lexical_agreement_k": RetrievalConfidencePolicy().weak_lexical_agreement_k,
+  }
+
+
+def require_morph_tokenizer():
+  """Formal qualification paths must run with the Morfeusz analyzer.
+
+  Raises when Morfeusz2 is unavailable instead of silently degrading to the
+  regex tokenizer, which would qualify a different algorithm (review I5).
+  """
+  if _morph_analyzer() is None:
+    raise RuntimeError(
+      "morph-BM25 qualification requires the morfeusz2 analyzer; "
+      "the regex fallback is not a qualified tokenization path"
+    )
 
 
 class HybridRetrievalCore:

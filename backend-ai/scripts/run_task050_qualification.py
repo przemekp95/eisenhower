@@ -13,7 +13,7 @@ if str(PROJECT_ROOT) not in sys.path:
   sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.run_task049_calibration import REPOSITORY_ROOT, run_calibration
-from app.rag.hybrid import identifiers
+from app.rag.hybrid import identifiers, morph_tokenizer_identity, require_morph_tokenizer
 from app.rag.retrieval_policy import current_policy
 from app.rag.task049_evaluation import (
   Task049Dataset,
@@ -27,6 +27,39 @@ from app.rag.task049_evaluation import (
 
 POLICIES = PROJECT_ROOT / "evaluation/retrieval-task050-v1"
 CONSUMPTION_REGISTRY = PROJECT_ROOT / "evaluation/retrieval-task050-v1/consumption"
+# Review finding I6: the qualified candidate keeps its BGE-M3 identity, so a
+# fresh run may only execute the frozen model and the checkout whose code is
+# actually imported. Overrides that would qualify a different implementation
+# are refused instead of silently changing the qualified algorithm.
+FROZEN_MODEL_NAME = "BAAI/bge-m3"
+FROZEN_MODEL_REVISION = "5617a9f61b028005a4858fdac845db406aefb181"
+REPLAY_MODELS = (
+  (FROZEN_MODEL_NAME, FROZEN_MODEL_REVISION),
+  ("sentence-transformers/all-MiniLM-L6-v2", "393f37848ae36a5c57733e5b78b4560f1d8ba2f0"),
+)
+
+
+def executed_repository_root() -> Path:
+  """Resolve the repository checkout whose application code is imported."""
+  from app.rag import task049_evaluation
+
+  return Path(task049_evaluation.__file__).resolve().parents[3]
+
+
+def require_fresh_inputs(args) -> None:
+  """Reject repository-root and model overrides on the fresh qualification path."""
+  executed = executed_repository_root()
+  if args.repository_root.resolve() != executed:
+    raise ValueError(
+      "Fresh qualification requires --repository-root to match the executed "
+      f"checkout {executed}, not {args.repository_root.resolve()}"
+    )
+  frozen = (FROZEN_MODEL_NAME, FROZEN_MODEL_REVISION)
+  if (args.model_name, args.model_revision) not in REPLAY_MODELS:
+    raise ValueError(
+      "Fresh qualification requires the frozen candidate model; arbitrary "
+      f"model overrides are not registered: {(args.model_name, args.model_revision)}"
+    )
 
 
 def packet_commitment(policy: dict) -> str:
@@ -64,13 +97,29 @@ def _same_policy(actual, expected):
   return json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
 
 
-def check_policy(policy, *, replay):
+def check_policy(policy, *, replay, historical_commitments=()):
   if not isinstance(policy, dict):
     raise ValueError("Expected a TASK-050 policy object")
   historical = json.loads((POLICIES / "policy-v2.json").read_bytes())
   if replay:
-    if not _same_policy(policy, historical):
-      raise ValueError("Replay requires the historical TASK-050 policy")
+    if _same_policy(policy, historical):
+      return
+    # Review finding I7: a legacy v3 policy is replay-only and must carry an
+    # independently registered historical commitment; a freshly constructed
+    # v3 policy can never pass.
+    commitment = policy.get("qualification_seed_sha256")
+    expected = dict(
+      historical, schema_version="task050-policy-v3",
+      qualification_seed_sha256=commitment,
+      questions_sha256=policy.get("questions_sha256"),
+    )
+    if (not _same_policy(policy, expected)
+        or not isinstance(commitment, str)
+        or commitment not in historical_commitments):
+      raise ValueError(
+        "Replay requires the historical TASK-050 policy or a registered "
+        "historical v3 commitment"
+      )
     return
   development = json.loads((POLICIES / "policy.json").read_bytes())
   reserved = {
@@ -81,8 +130,16 @@ def check_policy(policy, *, replay):
   commitment = policy.get("qualification_seed_sha256")
   expected = dict(historical, schema_version="task050-policy-v3",
                   qualification_seed_sha256=commitment, questions_sha256=policy.get("questions_sha256"))
-  if policy.get("schema_version") == "task050-policy-v4":
-    expected = current_policy(expected)
+  # Review finding I7: a fresh run must evaluate the v4 decision gates. A
+  # newly constructed legacy v3 policy has no independently registered
+  # historical commitment, so it cannot use the fresh path; previously frozen
+  # v3 evidence belongs to the explicit --replay mode instead.
+  if policy.get("schema_version") != "task050-policy-v4":
+    raise ValueError(
+      "Fresh qualification requires task050-policy-v4; historical v3 packets "
+      "are replay-only and keep their registered historical commitment"
+    )
+  expected = current_policy(expected)
   if not _same_policy(policy, expected) or not isinstance(commitment, str) or commitment in reserved:
     raise ValueError("Fresh qualification requires unchanged gates and a distinct seed")
 
@@ -135,19 +192,39 @@ def main() -> int:
   parser.add_argument("--repository-root", type=Path, default=REPOSITORY_ROOT)
   parser.add_argument("--mongo-uri", default="mongodb://127.0.0.1:27017/?directConnection=true")
   parser.add_argument("--qdrant-url", default="http://127.0.0.1:6333")
-  parser.add_argument("--model-name", default="BAAI/bge-m3")
-  parser.add_argument("--model-revision", default="5617a9f61b028005a4858fdac845db406aefb181")
+  parser.add_argument("--model-name", default=FROZEN_MODEL_NAME)
+  parser.add_argument("--model-revision", default=FROZEN_MODEL_REVISION)
   parser.add_argument("--device", default="cuda")
   mode = parser.add_mutually_exclusive_group(required=True)
-  mode.add_argument("--replay", action="store_true", help="Historical v2 evidence only")
-  mode.add_argument("--questions", type=Path, help="Frozen v4 or legacy v3 replacement questions")
+  mode.add_argument("--replay", action="store_true",
+                    help="Historical evidence only (registered v2 policy or v3 commitment)")
+  mode.add_argument("--replay-v3-commitment", type=str, default=None,
+                    help="Independently registered historical v3 seed commitment for --replay")
+  mode.add_argument("--questions", type=Path, help="Frozen v4 replacement questions")
   args = parser.parse_args()
   raw = args.policy.read_bytes()
   policy = json.loads(raw)
-  check_policy(policy, replay=args.replay)
+  check_policy(policy, replay=args.replay,
+               historical_commitments=({args.replay_v3_commitment}
+                                       if args.replay_v3_commitment else set()))
+  if args.replay:
+    if (args.model_name, args.model_revision) not in REPLAY_MODELS:
+      raise ValueError(
+        f"Replay requires a registered historical model: {(args.model_name, args.model_revision)}"
+      )
+  else:
+    # Review finding I6: the executed checkout and the frozen model identity
+    # must match before any packet is claimed or evaluated.
+    require_fresh_inputs(args)
   factory = (generate_task050_development_dataset if args.replay else
              partial(qualification_dataset, policy=policy, path=args.questions))
+  tokenizer_identity = None
   if not args.replay:
+    # Review finding I5: refuse a formal run when Morfeusz2 is unavailable
+    # instead of silently qualifying the regex fallback; a run that cannot
+    # tokenize must not consume the packet either.
+    require_morph_tokenizer()
+    tokenizer_identity = morph_tokenizer_identity()
     # Single-use enforcement (review C2): claim the packet before any
     # evaluation work; the claim survives failures and interrupts.
     commitment = packet_commitment(policy)
@@ -170,6 +247,7 @@ def main() -> int:
     dataset_factory=factory,
     candidate_factory=build_task050_candidates,
     seed_commitment_field="qualification_seed_sha256",
+    tokenizer_identity=tokenizer_identity,
     schema_version="task050-replay-v1" if args.replay else _dataset_version(policy),
     evidence_scope="historical_replay_only" if args.replay else "synthetic_local_physical_qualification",
   )

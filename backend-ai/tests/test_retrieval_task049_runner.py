@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from app.rag.models import AccessScope, RetrievalQuery
 from app.rag.task049_evaluation import (
   build_candidates,
@@ -184,3 +186,25 @@ def test_confidence_features_preserve_dense_margin_and_lexical_agreement():
     "lexical_top": None,
     "dense_lexical_agreement": False,
   }
+
+
+def test_qualified_candidate_records_morph_tokenizer_identity():
+  # Review finding I5: the formal qualification path must require the
+  # Morfeusz analyzer and record its identity, so a silent regex fallback
+  # cannot change the qualified algorithm under the same candidate id.
+  from app.rag import hybrid
+
+  assert hybrid._morph_analyzer() is not None
+  identity = hybrid.morph_tokenizer_identity()
+  assert identity["analyzer"] == "morfeusz2"
+  assert identity["package_version"]
+  assert identity["dictionary_id"]
+  assert identity["tokenizer_version"]
+
+
+def test_formal_path_refuses_tokenization_without_morfeusz(monkeypatch):
+  from app.rag import hybrid
+
+  monkeypatch.setattr(hybrid, "_MORPH_ANALYZER", False)
+  with pytest.raises(RuntimeError, match="morfeusz"):
+    hybrid.require_morph_tokenizer()
