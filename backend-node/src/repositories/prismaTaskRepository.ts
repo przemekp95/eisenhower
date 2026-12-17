@@ -11,6 +11,7 @@ import {
   TaskLifecycleAction,
   TaskLifecycleFilter,
   TaskPageCursor,
+  taskPage,
   TaskPayload,
   TaskPrincipalScope,
   TaskRepository,
@@ -153,18 +154,15 @@ export class PrismaTaskRepository implements TaskRepository {
         ...(lifecycle === 'all' ? {} : { lifecycleState: lifecycle }),
         ...(cursor ? {
           OR: [
-            { createdAt: { lt: cursor.createdAt } },
-            { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+            { createdAt: { lt: cursor.orderedAt } },
+            { createdAt: cursor.orderedAt, id: { lt: cursor.id } },
           ],
         } : {}),
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
     });
-    return {
-      tasks: page.slice(0, limit).map(toStoredTask),
-      hasNextPage: page.length > limit,
-    };
+    return taskPage(page.map(toStoredTask), limit, task => task.createdAt);
   }
 
   async update(scope: TaskScope, id: string, expectedRevision: number, patch: Partial<TaskPayload>) {
@@ -209,18 +207,29 @@ export class PrismaTaskRepository implements TaskRepository {
     return result.count === 1 ? this.get(scope, id) : null;
   }
 
-  async listDelegated(scope: TaskPrincipalScope, limit: number, lifecycle: TaskLifecycleFilter) {
+  async listDelegated(
+    scope: TaskPrincipalScope,
+    limit: number,
+    lifecycle: TaskLifecycleFilter,
+    cursor?: TaskPageCursor,
+  ) {
     const tasks = await this.prisma.task.findMany({
       where: {
         tenantId: scope.tenantId,
         deletedAt: null,
         ...(lifecycle === 'all' ? {} : { lifecycleState: lifecycle }),
         delegation: { path: ['assigneeUserId'], equals: scope.userId },
+        ...(cursor ? {
+          OR: [
+            { updatedAt: { lt: cursor.orderedAt } },
+            { updatedAt: cursor.orderedAt, id: { lt: cursor.id } },
+          ],
+        } : {}),
       },
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
-      take: limit,
+      take: limit + 1,
     });
-    return tasks.map(toStoredTask);
+    return taskPage(tasks.map(toStoredTask), limit, task => task.updatedAt);
   }
 
   async updateDelegation(scope: TaskScope, id: string, expectedRevision: number, assignment: TaskDelegationAssignment | null) {

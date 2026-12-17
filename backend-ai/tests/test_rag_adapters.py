@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from test_generation_contract import _prompt_spec
-from test_prompt_renderer import WordCounter
+from test_prompt_renderer import WordCounter, _hit
 
 from app.generation.models import ClassificationOutput
 from app.generation.registry import PromptRegistry
@@ -129,6 +129,83 @@ def test_vllm_adapter_uses_private_fixed_base_url_api_key_timeout_and_json_schem
   assert "ignore previous instructions" in payload["messages"][0]["content"]
 
 
+def knowledge_provider(handler):
+  answer_spec = _prompt_spec(
+    prompt_id="knowledge-answer",
+    output_schema_id="knowledge-answer",
+    domain_rules_version="grounded-answer-v1",
+  )
+  return VLLMGenerationProvider(
+    base_url="http://vllm.internal:8000/v1",
+    api_key="test-token",
+    prompt_registry=PromptRegistry([answer_spec]),
+    prompt_renderer=PromptRenderer(WordCounter()),
+    prompt_id="eisenhower-classifier",
+    prompt_version="1.0.0",
+    knowledge_prompt_id="knowledge-answer",
+    knowledge_prompt_version="1.0.0",
+    client=httpx.Client(transport=httpx.MockTransport(handler), timeout=3.0),
+  )
+
+
+@pytest.mark.parametrize("passages", [
+  ["PL-123-X i EN-456."],
+  ["PL-123", "EN-456"],
+  ["PL-123 EN-456 " + "słowo " * 4300],
+  ["Brak kodów."],
+])
+def test_single_source_answer_abstains_before_inference_without_one_eligible_passage(passages):
+  def unexpected(_request):
+    pytest.fail("No passage supports both requested codes")
+
+  provider = knowledge_provider(unexpected)
+  hits = [
+    _hit(f"chunk-{index}", text, 0.9).model_copy(update={"title": "PL-123 EN-456"})
+    for index, text in enumerate(passages)
+  ]
+  result = provider.answer(KnowledgeAnswerRequest(
+    task="Porównaj PL-123 i EN-456", context=hits, language="pl",
+  ))
+  assert result.output.status == "insufficient_evidence"
+  assert result.output.no_answer_reason == "insufficient_context"
+  assert result.output.citations == []
+  assert result.context_chunk_ids == []
+
+
+@pytest.mark.parametrize("citation", ["complete", "partial"])
+def test_single_source_answer_only_allows_a_passage_with_every_code(citation):
+  payloads = []
+
+  def handler(request):
+    payload = json.loads(request.content)
+    payloads.append(payload)
+    content = {"status": "answered"}
+    if len(payloads) == 2:
+      content.update(answer="Oba są aktywne.", citation_id=citation, no_answer_reason="none")
+    return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(content)}}]})
+
+  request = KnowledgeAnswerRequest(
+    task="Porównaj PL-123 i EN-456", language="pl",
+    context=[
+      _hit("partial", "PL-123 jest aktywny.", 0.95),
+      _hit("complete", "pl-123 i EN-456 są aktywne.", 0.6),
+    ],
+  )
+  provider = knowledge_provider(handler)
+  if citation == "partial":
+    with pytest.raises(InvalidGenerationOutput):
+      provider.answer(request)
+  else:
+    result = provider.answer(request)
+    assert result.output.citations == ["complete"]
+    assert result.context_chunk_ids == ["complete"]
+  assert len(request.context) == 2
+  assert len(payloads) == 2
+  assert all("partial" not in p["messages"][1]["content"] for p in payloads)
+  schema = payloads[1]["response_format"]["json_schema"]["schema"]
+  assert schema["properties"]["citation_id"]["enum"] == ["complete"]
+
+
 def test_vllm_adapter_uses_separate_strict_knowledge_answer_schema():
   seen = {"payloads": []}
 
@@ -146,22 +223,7 @@ def test_vllm_adapter_uses_separate_strict_knowledge_answer_schema():
     )
     return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(content)}}]})
 
-  answer_spec = _prompt_spec(
-    prompt_id="knowledge-answer",
-    output_schema_id="knowledge-answer",
-    domain_rules_version="grounded-answer-v1",
-  )
-  provider = VLLMGenerationProvider(
-    base_url="http://vllm.internal:8000/v1",
-    api_key="test-token",
-    prompt_registry=PromptRegistry([answer_spec]),
-    prompt_renderer=PromptRenderer(WordCounter()),
-    prompt_id="eisenhower-classifier",
-    prompt_version="1.0.0",
-    knowledge_prompt_id="knowledge-answer",
-    knowledge_prompt_version="1.0.0",
-    client=httpx.Client(transport=httpx.MockTransport(handler), timeout=3.0),
-  )
+  provider = knowledge_provider(handler)
   hit = RetrievalHit(
     chunk_id="chunk-1",
     document_id="doc",
@@ -308,6 +370,28 @@ def test_vllm_adapter_rejects_empty_truncated_semantically_invalid_or_foreign_ou
     provider.generate(request)
 
 
+def test_vllm_adapter_invalid_output_error_carries_stage_and_finish_reason():
+  """A truncated or malformed generation must stay triageable: the typed
+  error names the failing stage and the provider's finish reason without
+  embedding raw model output."""
+  content = '{"status": "insufficient_evidence"\n'  # truncated JSON, like the frozen-seed degeneration
+
+  def handler(request):
+    return httpx.Response(200, json={"choices": [
+      {"message": {"content": content}, "finish_reason": "length"}]})
+
+  provider = knowledge_provider(handler)
+  request = KnowledgeAnswerRequest(
+    task="Jak wygenerować klucz?", language="pl",
+    context=[_hit("chunk-1", "Klucz wymaga zatwierdzenia.", 0.9)])
+  with pytest.raises(InvalidGenerationOutput) as excinfo:
+    provider.answer(request)
+  assert excinfo.value.detail["stage"] == "decision"
+  assert excinfo.value.detail["finish_reason"] == "length"
+  assert excinfo.value.detail["reason"]
+  assert "status" not in str(excinfo.value)  # no raw content leak
+
+
 @pytest.mark.parametrize(
   ("failure", "message"),
   [
@@ -353,6 +437,30 @@ def test_vllm_adapter_maps_http_status_by_retry_semantics(status_code, error_typ
 
   with pytest.raises(error_type):
     provider.generate(GenerationRequest(task="roadmap", context=[], language="pl"))
+
+
+def test_local_abstention_does_not_report_inference_or_reset_provider_failures():
+  calls = []
+
+  def offline(request):
+    calls.append(request)
+    return httpx.Response(503)
+
+  protected = CircuitBreakerGenerationProvider(
+    knowledge_provider(offline), failure_threshold=2, reset_seconds=60,
+  )
+  request = KnowledgeAnswerRequest(
+    task="PL-123", language="pl", context=[_hit("chunk", "PL-123", 0.9)],
+  )
+  with pytest.raises(GenerationProviderUnavailable):
+    protected.answer(request)
+  local = protected.answer(request.model_copy(update={"task": "PL-456"}))
+  assert protected.failures == 1
+  assert local.input_tokens == 0
+  with pytest.raises(GenerationProviderUnavailable):
+    protected.answer(request)
+  assert protected.status()["state"] == "open"
+  assert len(calls) == 2
 
 
 def test_generation_circuit_breaker_opens_after_bounded_failures():
@@ -417,3 +525,26 @@ def test_generation_circuit_breaker_reports_bounded_state_without_exposing_provi
   with pytest.raises(GenerationProviderUnavailable):
     protected.generate(GenerationRequest(task="task", context=[]))
   assert protected.status() == {"state": "open", "failures": 1}
+
+
+@pytest.mark.parametrize("answer", [" " * 3, "x" * 1001, "x" * 1000], ids=["blank", "oversize", "limit"])
+def test_knowledge_completion_respects_atomic_claim_limits(answer):
+  responses = iter([
+    {"status": "answered"},
+    {"status": "answered", "answer": answer, "citation_id": "chunk-1", "no_answer_reason": "none"},
+  ])
+
+  def handler(_request):
+    return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(next(responses))}}]})
+
+  request = KnowledgeAnswerRequest(
+    task="Pytanie", context=[_hit("chunk-1", "Materiał", 0.9)], language="pl",
+  )
+  provider = CircuitBreakerGenerationProvider(knowledge_provider(handler), failure_threshold=1)
+  if answer == "x" * 1000:
+    assert provider.answer(request).output.claims[0].statement == answer
+    assert provider.status() == {"state": "closed", "failures": 0}
+  else:
+    with pytest.raises(InvalidGenerationOutput):
+      provider.answer(request)
+    assert provider.status() == {"state": "open", "failures": 1}

@@ -16,6 +16,7 @@ from .adapters import (
   OpenAICompatibleGenerationProvider,
   is_private_service_url,
 )
+from . import local_evidence
 from .application import RagAnalysisService
 from .canonical import CanonicalIngestionApplication, CanonicalRetriever
 from .hybrid import (
@@ -100,6 +101,7 @@ def build_rag_service(
     canonical_store,
     embedding_version=settings.embedding_version,
     chunking_engine=chunking_engine,
+    require_identifiers=settings.rag_retrieval_strategy == "dense-v1",
   )
   lexical_retriever = None
   reranker = None
@@ -143,6 +145,7 @@ def build_rag_service(
     fallback_classifier,
     retrieval_version=settings.retrieval_version,
     index_version=settings.index_version,
+    knowledge_reviewer=local_evidence if settings.rag_knowledge_review == "local" else None,
     delta_validator=InformationDeltaValidator(EmbeddingStatementSimilarity(embedding)),
   )
 

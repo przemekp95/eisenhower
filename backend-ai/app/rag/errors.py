@@ -3,9 +3,14 @@ class GenerationProviderError(RuntimeError):
 
   default_reason = "generation_unavailable"
 
-  def __init__(self, message: str, *, reason: str | None = None):
+  def __init__(self, message: str, *, reason: str | None = None,
+               detail: dict | None = None):
     super().__init__(message)
     self.reason = reason or self.default_reason
+    # Bounded diagnostic context (stage, finish_reason, validation error) so a
+    # failed qualification run stays triageable without re-running it. Never
+    # carries raw model output or request data.
+    self.detail = detail
 
 
 class GenerationProviderUnavailable(GenerationProviderError):

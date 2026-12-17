@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from .evidence import EvidenceRetriever
+from .answer_evidence import answer_excerpt
+from .identifiers import identifiers
 from .models import (
   AccessScope,
   AnalyzeResult,
@@ -8,13 +11,14 @@ from .models import (
   GenerationRequest,
   KnowledgeAnswerRequest,
   KnowledgeAnswerResponse,
+  RetrievalHit,
   RetrievalQuery,
   RetrievalSummary,
 )
 from ..generation.delta import InformationDeltaValidator, InformationDeltaViolation
 from ..generation.models import InformationDelta, KnownStatement
 from .errors import GenerationProviderError, InvalidGenerationOutput, RerankerUnavailable
-from .ports import FallbackClassifier, GenerationProvider, Retriever
+from .ports import FallbackClassifier, GenerationProvider, KnowledgeReviewer, Retriever
 
 
 QUADRANT_NAMES = {0: "Do Now", 1: "Delegate", 2: "Schedule", 3: "Delete"}
@@ -32,8 +36,10 @@ class RagAnalysisService:
     retrieval_version: str = "retrieval-v1",
     index_version: str = "index-v1",
     delta_validator: InformationDeltaValidator | None = None,
+    knowledge_reviewer: KnowledgeReviewer | None = None,
   ):
     self.retriever = retriever
+    self.knowledge_reviewer = knowledge_reviewer
     self.generator = generator
     self.fallback_classifier = fallback_classifier
     self.retrieval_limit = retrieval_limit
@@ -57,9 +63,32 @@ class RagAnalysisService:
     freshness_requirement: str = "snapshot_sufficient",
   ) -> AnalyzeResult:
     try:
-      hits, retrieval = self._retrieve(task, scope, limit=self.retrieval_limit)
+      hits, retrieval, _ = self._retrieve(task, scope, limit=self.retrieval_limit)
     except RerankerUnavailable:
       return self._fallback(task, RetrievalSummary(), "reranker_unavailable")
+    return self._analyze_hits(
+      task, hits, retrieval, language=language, known_state=known_state,
+      previous_output_statements=previous_output_statements, freshness_requirement=freshness_requirement,
+    )
+
+  def analyze_for_evaluation(
+    self, task: str, scope: AccessScope, *, language: str, project_id: str | None, limit: int,
+  ) -> tuple[list[RetrievalHit], AnalyzeResult]:
+    """Score the same scoped hits sent to generation. Propagate retrieval failures."""
+    hits, summary, _ = self._retrieve(task, scope, limit=limit, project_id=project_id)
+    return hits, self._analyze_hits(task, hits, summary, language=language)
+
+  def _analyze_hits(
+    self,
+    task: str,
+    hits: list[RetrievalHit],
+    retrieval: RetrievalSummary,
+    *,
+    language: str,
+    known_state: list[KnownStatement] | None = None,
+    previous_output_statements: list[KnownStatement] | None = None,
+    freshness_requirement: str = "snapshot_sufficient",
+  ) -> AnalyzeResult:
     if freshness_requirement == "current_world_required":
       delta = InformationDelta(
         status="freshness_unverified",
@@ -162,7 +191,7 @@ class RagAnalysisService:
     )
 
   def retrieve_summary(self, query: str, scope: AccessScope) -> RetrievalSummary:
-    _, summary = self._retrieve(query, scope, limit=self.retrieval_limit)
+    _, summary, _ = self._retrieve(query, scope, limit=self.retrieval_limit)
     return summary
 
   def generation_status(self) -> dict[str, object]:
@@ -180,7 +209,9 @@ class RagAnalysisService:
     limit: int = 5,
     project_id: str | None = None,
   ) -> dict:
-    hits, retrieval = self._retrieve(query, scope, limit=limit, project_id=project_id)
+    hits, retrieval, _ = self._retrieve(
+      query, scope, limit=limit, project_id=project_id, search_only=True, knowledge=True,
+    )
     return {
       "query": query,
       "answer": None,
@@ -198,7 +229,7 @@ class RagAnalysisService:
     project_id: str | None = None,
   ) -> KnowledgeAnswerResponse:
     try:
-      hits, retrieval = self._retrieve(query, scope, limit=limit, project_id=project_id)
+      hits, retrieval, context = self._retrieve(query, scope, limit=limit, project_id=project_id, knowledge=True)
     except RerankerUnavailable:
       return self._knowledge_no_answer(RetrievalSummary(), "reranker_unavailable")
     if not hits:
@@ -246,14 +277,35 @@ class RagAnalysisService:
       or not output.claims
       or not output.citations
       or claim_citations != set(output.citations)
-      or any(citation_id not in hit_by_id for citation_id in output.citations)
+      or not claim_citations.issubset(hit_by_id.keys() & set(generated.context_chunk_ids))
     ):
       return self._knowledge_no_answer(retrieval, "invalid_citations")
+    required = identifiers(query)
+    citations = []
+    for citation_id in output.citations:
+      hit = hit_by_id[citation_id]
+      excerpt = answer_excerpt(hit.text, output.answer, required)
+      if excerpt is None:
+        return self._knowledge_no_answer(retrieval, "invalid_citations")
+      citations.append(self._citation(hit, excerpt=excerpt))
+    if self.knowledge_reviewer is not None:
+      # Review exactly what the caller sees. The current generator has a single-source contract.
+      if (len(output.claims) != 1 or len(citations) != 1 or output.claims[0].statement != output.answer
+          or output.claims[0].citation_ids != output.citations):
+        return self._knowledge_no_answer(retrieval, "invalid_citations", generation=generation)
+      try:
+        citation = citations[0]
+        others = tuple(text for key, text in context.items() if key != citation.chunk_id)
+        supported = self.knowledge_reviewer.supports(query, output.answer, citation.excerpt, others)
+      except RerankerUnavailable:
+        return self._knowledge_no_answer(retrieval, "reranker_unavailable", generation=generation)
+      if supported is not True:
+        return self._knowledge_no_answer(retrieval, "insufficient_context", generation=generation)
     return KnowledgeAnswerResponse(
       status="answered",
       answer=output.answer,
       claims=output.claims,
-      citations=[self._citation(hit_by_id[citation_id]) for citation_id in output.citations],
+      citations=citations,
       retrieval=retrieval,
       generation=generation,
     )
@@ -265,16 +317,27 @@ class RagAnalysisService:
     *,
     limit: int,
     project_id: str | None = None,
-  ) -> tuple[list, RetrievalSummary]:
-    hits = self.retriever.retrieve(
-      RetrievalQuery(
-        text=query,
-        scope=scope,
-        project_id=project_id,
-        limit=limit,
-        score_threshold=self.score_threshold,
-      )
+    search_only: bool = False,
+    knowledge: bool = False,
+  ) -> tuple[list[RetrievalHit], RetrievalSummary, dict[str, str]]:
+    request = RetrievalQuery(
+      search_only=search_only,
+      text=query,
+      scope=scope,
+      project_id=project_id,
+      limit=limit,
+      score_threshold=self.score_threshold,
     )
+    if knowledge and self.knowledge_reviewer is not None:
+      reviewer = EvidenceRetriever(
+        self.retriever, self.knowledge_reviewer.review,
+        procedure_review=self.knowledge_reviewer.is_procedure_record,
+        position_review=self.knowledge_reviewer.supports,
+        sufficiency_check=self.knowledge_reviewer.sufficiency_check,
+      )
+      hits, context = reviewer.retrieve_with_context(request)
+    else:
+      hits, context = self.retriever.retrieve(request), {}
     return (
       hits,
       RetrievalSummary(
@@ -282,16 +345,17 @@ class RagAnalysisService:
         top_score=hits[0].score if hits else None,
         embedding_version=hits[0].embedding_version if hits else None,
       ),
+      context,
     )
 
   @staticmethod
-  def _citation(hit) -> Citation:
+  def _citation(hit, *, excerpt: str | None = None) -> Citation:
     return Citation(
       chunk_id=hit.chunk_id,
       document_id=hit.document_id,
       source_uri=hit.source_uri,
       title=hit.title,
-      excerpt=hit.text[:280],
+      excerpt=hit.text[:280] if excerpt is None else excerpt,
       score=hit.score,
       content_version=hit.content_version,
     )

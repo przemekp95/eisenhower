@@ -157,7 +157,7 @@ describe('App integration', () => {
     }
 
     if (originalFetch === undefined) {
-      delete global.fetch;
+      Reflect.deleteProperty(global, 'fetch');
     } else {
       global.fetch = originalFetch;
     }

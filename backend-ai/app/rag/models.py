@@ -32,6 +32,7 @@ class AccessScope(StrictModel):
 
 
 class RetrievalQuery(StrictModel):
+  search_only: bool = False
   text: str = Field(..., min_length=1, max_length=2000)
   scope: AccessScope
   project_id: str | None = Field(default=None, min_length=1, max_length=128)

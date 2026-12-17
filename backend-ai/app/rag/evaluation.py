@@ -262,6 +262,17 @@ def evaluate_results(
       _mean([float(result.expected_no_answer == result.actual_no_answer) for result in results]),
       4,
     ),
+    # Review finding M1: keep the two no-answer statistics with explicit,
+    # distinct denominators. no_answer_accuracy above is the share of correct
+    # answer/refuse decisions over every case; refusal_accuracy below is the
+    # share of expected-negative cases actually refused (the 40/40 figure).
+    "decision_case_count": len(results),
+    "answer_case_count": sum(not result.expected_no_answer for result in results),
+    "refusal_case_count": no_answer_tp + no_answer_fn,
+    "refusal_accuracy": round(
+      _mean([float(result.actual_no_answer) for result in results if result.expected_no_answer]),
+      4,
+    ) if (no_answer_tp + no_answer_fn) else 0.0,
     "no_answer": _scores(no_answer_tp, no_answer_fp, no_answer_fn),
     "schema_valid_rate": round(_mean([float(result.schema_valid) for result in results]), 4),
     "semantic_consistency": round(

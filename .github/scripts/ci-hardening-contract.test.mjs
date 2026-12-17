@@ -127,3 +127,27 @@ test("release image analysis allows large ROCm layers to exceed Trivy's five-min
     assert.match(invocation, /\s+--timeout 15m \\\n/);
   }
 });
+
+test("CI and release request only supported Android bootstrap packages", () => {
+  for (const name of ["ci.yml", "release.yml"]) {
+    assert.match(readWorkflow(name), /uses: android-actions\/setup-android@[^\n]+\n +with:\n +packages: platform-tools\n/);
+  }
+});
+
+test("shared pipeline validation runs locally and in CI, with cancellation limited to PRs", () => {
+  assert.match(readWorkflow("ci.yml"), /cancel-in-progress: \$\{\{ github.event_name == 'pull_request' \}\}/);
+  assert.match(readWorkflow("ci.yml"), /run: .codex\/verify --scope pipeline/);
+  assert.match(readFileSync(".codex/verify", "utf8"), /check-adrs.py/);
+});
+
+test("the template gate audits tooling as well as shipped packages", () => {
+  assert.match(readWorkflow("ci.yml"), /run: .codex\/verify --scope audit-node/);
+  const gate = readFileSync(".codex/verify", "utf8");
+  assert.match(gate, /--include=dev --audit-level=high/);
+});
+
+test("AI jobs install into a private environment and the local gate audits the MCP lock", () => {
+  assert.match(readWorkflow("ci.yml"), /python -m venv "\$ai_env"/);
+  assert.match(readWorkflow("ci.yml"), /echo "\$ai_env\/bin" >> "\$GITHUB_PATH"/);
+  assert.match(readFileSync("Makefile", "utf8"), /pip_audit .*--require-hashes --disable-pip/);
+});

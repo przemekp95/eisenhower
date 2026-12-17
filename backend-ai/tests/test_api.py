@@ -627,7 +627,7 @@ def test_v2_knowledge_answer_abstains_without_retrieval_when_canary_is_disabled(
   assert response.json()["answer"] is None
   assert response.json()["citations"] == []
   assert response.json()["no_answer_reason"] == "rag_response_disabled"
-  assert rag.answer_calls == []
+  assert not rag.answer_calls
 
 
 def test_v2_knowledge_search_reports_default_reranker_unavailable_without_dense_results(tmp_path: Path):

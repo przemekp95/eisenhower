@@ -1,8 +1,8 @@
 name: CI
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -136,25 +136,22 @@ jobs:
         if: ${{ always() }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Test deterministic CI impact rules
-        run: node --test .github/scripts/*.test.mjs
+      - name: Set up Node for repository checks
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version-file: .nvmrc
 
       - name: Setup Go for actionlint
-        if: ${{ needs.resolve-run-mode.outputs.full_ci == 'true' }}
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
           go-version: "1.25"
           cache: false
 
-      - name: Lint GitHub Actions workflows
-        if: ${{ needs.resolve-run-mode.outputs.full_ci == 'true' }}
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.11
+      - name: Install pinned actionlint
+        run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.11
 
-      - name: Setup Node.js for continuous dependency audits
-        if: ${{ needs.resolve-run-mode.outputs.dependency_audit == 'true' }}
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
+      - name: Verify workflows, ADRs and impact rules
+        run: .codex/verify --scope pipeline
 
       - name: Setup Python for continuous dependency audits
         if: ${{ needs.resolve-run-mode.outputs.dependency_audit == 'true' }}
@@ -184,6 +181,10 @@ jobs:
         if: ${{ needs.resolve-run-mode.outputs.dependency_audit == 'true' }}
         working-directory: mobile/eisenhower-matrix
         run: npm ci --omit=dev --ignore-scripts --no-audit
+
+      - name: Audit application and development lockfiles
+        if: ${{ needs.resolve-run-mode.outputs.dependency_audit == 'true' }}
+        run: .codex/verify --scope audit-node
 
       - name: Audit every production dependency surface
         if: ${{ needs.resolve-run-mode.outputs.dependency_audit == 'true' }}
@@ -705,8 +706,16 @@ jobs:
         if: ${{ needs.resolve-run-mode.outputs.backend_ai == 'true' }}
         working-directory: backend-ai
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+          # A shared tool-cache ancestor can fail NLTK's trusted-path check.
+          umask 077
+          ai_env="$(mktemp -d "$HOME/ai-ci.XXXXXXXX")"
+          python -m venv "$ai_env"
+          "$ai_env/bin/python" -m pip install --upgrade pip
+          "$ai_env/bin/python" -m pip install -r requirements-dev.txt
+          cache=$("$ai_env/bin/python" -c 'from importlib.metadata import distribution; print(distribution("llama-index-core").locate_file("llama_index/core/_static/nltk_cache"))')
+          test -s "$cache/corpora/stopwords/english"
+          chmod -R go-w "$cache"
+          echo "$ai_env/bin" >> "$GITHUB_PATH"
 
       - name: Cache immutable MiniLM snapshot
         if: ${{ needs.resolve-run-mode.outputs.backend_ai == 'true' }}
@@ -742,6 +751,7 @@ jobs:
         working-directory: backend-ai
         env:
           PYTHONPATH: ${{ github.workspace }}/backend-ai
+          RAG_TEST_MONGO_URI: mongodb://127.0.0.1:27017
         run: python -m pytest
 
       - name: Build immutable MLOps candidate
@@ -883,6 +893,8 @@ jobs:
       - name: Setup Android SDK
         if: ${{ needs.resolve-run-mode.outputs.mobile_native_android == 'true' }}
         uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4.0.1
+        with:
+          packages: platform-tools
 
       - name: Install Android SDK packages
         if: ${{ needs.resolve-run-mode.outputs.mobile_native_android == 'true' }}

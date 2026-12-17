@@ -1,9 +1,9 @@
 import { Controller, Get, Inject, Param, Req, Res } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { TaskQueryService } from '../../application/tasks/task-query.service';
+import { MAX_TASK_PAGE_LIMIT, TaskListQuery, TaskListResult, TaskQueryService } from '../../application/tasks/task-query.service';
 import { requestContextFor } from '../../platform/http/request-context';
 import { RequiredScopes } from '../security/security.decorators';
-import { parseDelegatedTaskQuery, parseTaskListQuery } from './task-query.dto';
+import { parseTaskListQuery } from './task-query.dto';
 
 @Controller(['tasks', 'api/tasks'])
 export class TaskQueryController {
@@ -11,10 +11,13 @@ export class TaskQueryController {
 
   @Get('delegated')
   @RequiredScopes('tasks:read')
-  listDelegated(@Req() request: FastifyRequest) {
-    return this.queries.listDelegated(
-      requestContextFor(request).principal!, parseDelegatedTaskQuery(request.url),
-    );
+  async listDelegated(
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const query = parseTaskListQuery(request.url, MAX_TASK_PAGE_LIMIT);
+    const result = await this.queries.listDelegated(requestContextFor(request).principal!, query);
+    return this.respond(reply, query, result);
   }
 
   @Get(':id')
@@ -37,6 +40,10 @@ export class TaskQueryController {
   ) {
     const query = parseTaskListQuery(request.url);
     const result = await this.queries.listOwned(requestContextFor(request).principal!, query);
+    return this.respond(reply, query, result);
+  }
+
+  private respond(reply: FastifyReply, query: TaskListQuery, result: TaskListResult) {
     if (result.nextCursor) {
       reply.header('X-Next-Cursor', result.nextCursor);
       const lifecycle = query.lifecycle === 'active' ? '' : `&lifecycle=${query.lifecycle}`;

@@ -175,6 +175,16 @@ server {
         proxy_pass http://$api_upstream/calendar/oauth/callback;
     }
 
+    location ~ ^/api/tasks(?:/delegated)?$ {
+        gzip on;
+        gzip_vary on;
+        gzip_min_length 1024;
+        gzip_types application/json;
+        gzip_proxied auth no-store private;
+        rewrite ^/api/(.*)$ /$1 break;
+        proxy_pass http://$api_upstream;
+    }
+
     location /api/ {
         rewrite ^/api/(.*)$ /$1 break;
         proxy_pass http://$api_upstream;

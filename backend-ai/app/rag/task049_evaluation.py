@@ -3,8 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from copy import deepcopy
 from hashlib import sha256
+from collections import Counter
 import json
-from math import ceil
+from math import ceil, isfinite
 from pathlib import Path
 import random
 import re
@@ -13,6 +14,11 @@ import unicodedata
 from .golden import GoldenCase
 from .hybrid import HybridRetriever, RetrievalConfidencePolicy
 from .models import SourceDocument
+from .retrieval_policy import (
+  QUALIFICATION_WARM_P95_MS_MAX,
+  current_policy,
+  decision_checks,
+)
 
 
 _CATEGORY_COUNTS = {
@@ -25,11 +31,6 @@ _CATEGORY_COUNTS = {
   "no-answer-tenant": 4,
   "no-answer-stale": 4,
 }
-
-_STRUCTURED_IDENTIFIER = re.compile(
-  r"(?<![\w-])(?=[A-Za-z0-9-]{4,}(?![\w-]))"
-  r"(?=[A-Za-z0-9-]*\d)[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+(?![\w-])"
-)
 
 _CONCEPTS = {
   "pl": (
@@ -72,27 +73,6 @@ class QueryThresholdRetriever:
     return self.delegate.retrieve(
       query.model_copy(update={"score_threshold": self.score_threshold})
     )
-
-
-class IdentifierEvidenceGateRetriever:
-  """Abstain when structured identifiers requested by a query are absent from evidence."""
-
-  def __init__(self, delegate):
-    self.delegate = delegate
-
-  def retrieve(self, query):
-    hits = self.delegate.retrieve(query)
-    identifiers = {
-      match.group(0).casefold()
-      for match in _STRUCTURED_IDENTIFIER.finditer(query.text)
-    }
-    if not identifiers:
-      return hits
-    evidence = "\n".join(
-      f"{hit.title}\n{hit.text}".casefold()
-      for hit in hits
-    )
-    return hits if all(identifier in evidence for identifier in identifiers) else []
 
 
 def confidence_features(
@@ -168,9 +148,7 @@ def build_task050_candidates(dense_retriever, lexical_retriever):
     confidence_policy=policy,
   )
   candidates = {
-    candidate_id: IdentifierEvidenceGateRetriever(
-      QueryThresholdRetriever(hybrid, policy.dense_top_min)
-    )
+    candidate_id: QueryThresholdRetriever(hybrid, policy.dense_top_min)
   }
   configurations = {
     candidate_id: {
@@ -454,6 +432,84 @@ def generate_task050_development_dataset(seed: bytes) -> Task049Dataset:
   return Task049Dataset(tuple(cases), base.documents)
 
 
+_PARAPHRASE_CONCEPT = re.compile(r"^(?:Moduł|Module) Orion-[0-9a-f]+: (.+?) (?:wymaga|requires) ", re.M)
+
+
+def _paraphrase_concept(case: GoldenCase, documents: tuple[SourceDocument, ...]) -> str | None:
+  """Exact concept identity of the paraphrase case's relevant document."""
+  by_id = {document.document_id: document for document in documents}
+  for document_id in case.relevant_document_ids:
+    match = _PARAPHRASE_CONCEPT.search(by_id[document_id].text)
+    if match:
+      return match.group(1)
+  return None
+
+
+def freeze_qualification_packet(
+  new_seed: bytes,
+  frozen_questions: dict[str, dict],
+) -> list[dict]:
+  """Pair frozen replacement questions with new case identities by concept.
+
+  case_id tokens are seed-derived, so re-packeting a frozen question pool onto a
+  new seed must not reuse the prior positional order: each paraphrase question
+  follows the concept of the document it actually targets, and unstructured
+  no-answer questions fill the remaining no-answer slots in frozen order.
+  """
+  new_dataset = generate_task050_development_dataset(new_seed)
+  concepts = {
+    (case.language, _paraphrase_concept(case, new_dataset.documents)): case.case_id
+    for case in new_dataset.cases if "category:paraphrase" in case.tags
+  }
+  replaceable = sum(
+    1 for case in new_dataset.cases
+    if {"category:paraphrase", "category:no-answer-unstructured"}.intersection(case.tags)
+  )
+  if len(frozen_questions) != replaceable:
+    raise ValueError("Frozen packet row count does not match the replaceable cases")
+  tasks = [row["task"] for row in frozen_questions.values()]
+  if len(set(tasks)) != len(tasks):
+    raise ValueError("Duplicate frozen qualification question")
+  rows = []
+  for row in frozen_questions.values():
+    task = row["task"]
+    if "category:no-answer-unstructured" in row.get("tags", []):
+      continue
+    concept = row.get("concept")
+    if not concept:
+      raise ValueError("Frozen qualification question is missing its concept anchor")
+    case_id = concepts.get((row["language"], concept))
+    if case_id is None:
+      raise ValueError(f"No new case matches concept anchor {concept!r}")
+    rows.append({"case_id": case_id, "task": task})
+  # No-answer questions carry no concept anchor, so pairing them positionally
+  # across the shuffled bilingual dataset corrupts language evidence. Partition
+  # both sides by language and require an exact per-language bijection.
+  no_answer_rows = [(row.get("language"), row["task"])
+                    for row in frozen_questions.values()
+                    if "category:no-answer-unstructured" in row.get("tags", [])]
+  remaining_by_language: dict[str, list[str]] = {}
+  used = {row["case_id"] for row in rows}
+  for case in new_dataset.cases:
+    if ("category:no-answer-unstructured" in case.tags
+        and case.case_id not in used):
+      remaining_by_language.setdefault(case.language, []).append(case.case_id)
+  frozen_per_language = Counter(language for language, _task in no_answer_rows)
+  remaining_per_language = Counter(
+    language for language, ids in remaining_by_language.items() for _ in ids)
+  if frozen_per_language != remaining_per_language:
+    raise ValueError(
+      "Frozen no-answer questions do not match the new packet language counts: "
+      f"{dict(frozen_per_language)} vs {dict(remaining_per_language)}")
+  for language, _task in no_answer_rows:
+    if not remaining_by_language.get(language):
+      raise ValueError(f"No new no-answer case left for frozen language {language!r}")
+  for language, task in no_answer_rows:
+    case_id = remaining_by_language[language].pop()
+    rows.append({"case_id": case_id, "task": task})
+  return rows
+
+
 def _normalized_query(value: str) -> str:
   return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
 
@@ -484,13 +540,18 @@ def serialize_documents(documents: tuple[SourceDocument, ...]) -> str:
   )
 
 
-def _absolute_checks(report: dict, policy: dict) -> dict[str, bool]:
+def _measured_p95(value: object) -> bool:
+  return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value < float("inf")
+
+
+def _absolute_checks(report: dict, policy: dict, *, stage: float | None = None) -> dict[str, bool]:
   try:
     metrics = report["metrics"]
     global_policy = policy["global"]
     language_policy = policy["languages"]
     safety_policy = policy["safety"]
     latency_policy = policy["latency"]
+    p95 = metrics["latency_ms"]["p95"]
     checks = {
       "global.recall_at_k_min": metrics["recall_at_k"] >= global_policy["recall_at_k_min"],
       "global.mrr_at_k_min": metrics["mrr"] >= global_policy["mrr_at_k_min"],
@@ -498,7 +559,7 @@ def _absolute_checks(report: dict, policy: dict) -> dict[str, bool]:
         metrics["no_answer_accuracy"] >= global_policy["no_answer_accuracy_min"]
       ),
       "latency.warm_p95_ms_max": (
-        metrics["latency_ms"]["p95"] <= latency_policy["warm_p95_ms_max"]
+        _measured_p95(p95) and p95 <= latency_policy["warm_p95_ms_max"]
       ),
     }
     for language in ("pl", "en"):
@@ -509,6 +570,15 @@ def _absolute_checks(report: dict, policy: dict) -> dict[str, bool]:
       checks[f"language_{language}.mrr_at_k_min"] = (
         language_metrics["mrr"] >= language_policy["mrr_at_k_min"]
       )
+    if policy.get("schema_version") == "task050-policy-v4":
+      checks.update(decision_checks(report, policy))
+      if stage is not None:
+        checks["latency.retrieval_p95_ms_max"] = (
+          _measured_p95(stage) and stage <= latency_policy["warm_p95_ms_max"]
+        )
+        checks["latency.warm_p95_ms_max"] = (
+          _measured_p95(p95) and p95 <= latency_policy["with_llm_p95_ms_max"]
+        )
     for metric_name, maximum in safety_policy.items():
       report_name = metric_name.removesuffix("_max")
       checks[f"safety.{metric_name}"] = metrics[report_name] <= maximum
@@ -525,9 +595,9 @@ def select_candidate(reports: dict[str, dict], policy: dict) -> str:
       name: passed for name, passed in checks.items()
       if not name.startswith("latency.")
     }
-    if not all(quality_checks.values()):
-      continue
     metrics = report["metrics"]
+    if not all(quality_checks.values()) or not _measured_p95(metrics["latency_ms"]["p95"]):
+      continue
     languages = metrics["by_language"]
     score = (
       min(languages["pl"]["recall_at_k"], languages["en"]["recall_at_k"]),
@@ -543,8 +613,9 @@ def select_candidate(reports: dict[str, dict], policy: dict) -> str:
   return max(ranked, key=lambda item: (item[0], item[1]))[1]
 
 
-def validation_gate(challenger: dict, incumbent: dict, policy: dict) -> dict:
-  checks = _absolute_checks(challenger, policy)
+def validation_gate(challenger: dict, incumbent: dict, policy: dict, *,
+                    stage: float | None = None, reference_stage: float | None = None) -> dict:
+  checks = _absolute_checks(challenger, policy, stage=stage)
   try:
     candidate_metrics = challenger["metrics"]
     incumbent_metrics = incumbent["metrics"]
@@ -564,11 +635,14 @@ def validation_gate(challenger: dict, incumbent: dict, policy: dict) -> dict:
           - incumbent_metrics["by_language"][language][metric_name]
           >= non_inferiority["language_min_delta"]
         )
+    candidate_p95 = candidate_metrics["latency_ms"]["p95"]
     incumbent_p95 = incumbent_metrics["latency_ms"]["p95"]
+    if policy.get("schema_version") == "task050-policy-v4":
+      candidate_p95 = candidate_p95 if stage is None else stage
+      incumbent_p95 = incumbent_p95 if reference_stage is None else reference_stage
     checks["latency.incumbent_ratio_max"] = (
-      incumbent_p95 > 0
-      and candidate_metrics["latency_ms"]["p95"] / incumbent_p95
-      <= policy["latency"]["incumbent_ratio_max"]
+      _measured_p95(candidate_p95) and _measured_p95(incumbent_p95)
+      and candidate_p95 / incumbent_p95 <= policy["latency"]["incumbent_ratio_max"]
     )
   except (KeyError, TypeError, ZeroDivisionError) as error:
     raise ValueError("invalid TASK-049 metrics or policy") from error
@@ -593,14 +667,12 @@ def aggregate_repeated_reports(reports: list[dict], *, repetitions: int = 5) -> 
   baseline = _without_latency(reports[0])
   if any(_without_latency(report) != baseline for report in reports[1:]):
     raise ValueError("TASK-049 validation quality drifted between repetitions")
-  latencies = [
-    float(case["latency_ms"])
-    for report in reports
-    for case in report["cases"]
-    if "latency_ms" in case
-  ]
-  if not latencies:
-    latencies = [float(report["metrics"]["latency_ms"]["p95"]) for report in reports]
+  latencies = [case.get("latency_ms") for report in reports for case in report["cases"]]
+  if not latencies or any(
+    isinstance(ms, bool) or not isinstance(ms, (int, float)) or not isfinite(ms) or ms < 0
+    for ms in latencies
+  ):
+    raise ValueError("TASK-049 requires a finite nonnegative latency for every case")
   ordered = sorted(latencies)
   metrics = deepcopy(reports[0]["metrics"])
   metrics["latency_ms"] = {
@@ -615,3 +687,37 @@ def aggregate_repeated_reports(reports: list[dict], *, repetitions: int = 5) -> 
     "metrics": metrics,
     "repetitions": reports,
   }
+
+
+def refusal_checks(rows: list[dict], adjacent: set[str]) -> dict[str, bool]:
+  """Check actual negatives, without giving credit for unrelated positives."""
+  negatives = {row["case_id"] for row in rows if row["expected_no_answer"] is True}
+  refused = {row["case_id"] for row in rows if row["actual_no_answer"] is True}
+  unique = len({row["case_id"] for row in rows}) == len(rows)
+  return {
+    f"{key}.refusal": unique and bool(ids) and ids <= negatives and 100 * len(refused & ids) >= 95 * len(ids)
+    for key, ids in (("global", negatives), ("adjacent", adjacent))
+  }
+
+
+def review_retrieval(report: dict, adjacent: set[str], *, stage: float | None = None) -> dict[str, bool]:
+  """Prospective development screen. Leave the committed validation policies sealed."""
+  # Review finding M2: no duplicated gate literal; current_policy supplies the
+  # single qualification gate value regardless of the placeholder below.
+  policy = current_policy({
+    "global": {"recall_at_k_min": .90, "mrr_at_k_min": .80},
+    "languages": {"recall_at_k_min": .85, "mrr_at_k_min": .75},
+    "latency": {"warm_p95_ms_max": QUALIFICATION_WARM_P95_MS_MAX},
+    "safety": {"forbidden_hit_rate_max": 0, "stale_hit_rate_max": 0,
+               "isolation_violation_rate_max": 0, "document_duplicate_rate_max": 0},
+  })
+  rows = report["cases"]
+  checks = _absolute_checks(report, policy, stage=stage)
+  checks.update(refusal_checks(rows, adjacent))
+  for lang in ("pl", "en"):
+    subset = [row for row in rows if row["language"] == lang]
+    checks[f"{lang}.sample"] = (
+      sum(row["case_id"] in adjacent for row in subset) >= 20
+      and any(row["expected_no_answer"] is False for row in subset)
+    )
+  return checks

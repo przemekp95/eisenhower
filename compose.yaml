@@ -221,6 +221,7 @@ services:
       - JOBS_DATABASE_PATH=/app/data/jobs.sqlite3
       - JOBS_MAX_QUEUED=${JOBS_MAX_QUEUED:?measured bounded queue capacity is required}
       - OMP_NUM_THREADS=${AI_CLASSIFIER_OMP_THREADS:?measured classifier OMP thread limit is required}
+      - MALLOC_ARENA_MAX=2
       - MKL_NUM_THREADS=${AI_CLASSIFIER_OMP_THREADS:?measured classifier OMP thread limit is required}
       - OPENBLAS_NUM_THREADS=${AI_CLASSIFIER_OMP_THREADS:?measured classifier OMP thread limit is required}
       - NUMEXPR_NUM_THREADS=${AI_CLASSIFIER_OMP_THREADS:?measured classifier OMP thread limit is required}

@@ -106,7 +106,7 @@ def test_accepts_only_the_exact_public_pytorch_cpu_audit_blind_spots():
   skipped, exceptions = validate_audit_report(audit_report(), direct_requirements)
 
   assert skipped == {"torch": "2.13.0+cpu", "torchvision": "0.28.0+cpu"}
-  assert exceptions == {}
+  assert not exceptions
 
 
 def test_accepts_only_the_exact_hash_pinned_spacy_model_wheel():
@@ -127,7 +127,7 @@ def test_accepts_only_the_exact_hash_pinned_spacy_model_wheel():
   })
   skipped, exceptions = validate_audit_report(report, requirements)
   assert skipped["en-core-web-sm"] == "3.8.0"
-  assert exceptions == {}
+  assert not exceptions
 
 
 def test_accepts_only_the_owner_approved_unfixed_transitive_nltk_advisory():

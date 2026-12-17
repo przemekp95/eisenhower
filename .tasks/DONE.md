@@ -1,5 +1,366 @@
 # Done
 
+## TASK-108b: Formal re-qualification run-v5 on the frozen packet
+**Priority:** P1 | **Tags:** ai, rag
+
+### Verification
+
+run-v5 PASSED at 2452437b on the frozen packet identical to run-v4 (seed aa556095, questions 970a7235, policy dcffc027, model cpu): all gates green — FA 0/40, no_answer_accuracy 0.9904, recall@5 0.9844, MRR@5 0.9583, complete hit PL 31/32 / EN 32/32, retrieval p95 117.28 ms vs 125.0, safety zeros; selected_candidate set. Paired with run-v4 (same packet/model/device): only the 3 known FA flipped to refusal. Not pushed, not deployed; human review + original sealed validation remain the next gates.
+
+## TASK-108: Fix the run-v4 false accepts via dense-lexical agreement
+**Priority:** P1 | **Tags:** ai, rag
+
+### Plan
+
+- Replay the 3 false accepts physically against the run-v4 isolated Mongo+Qdrant and confirm the failure mode before changing code.
+- Add the frozen RED test for the false-accept signature, then require dense-lexical top-k intersection on the weak lexical path in `app/rag/hybrid.py` (TDD).
+- Replay the full development panel on the v4 features and run the canonical `.codex/verify` gate without consuming the one-shot qual-seed.
+
+### Verification
+
+Physical replay: zero top-10 dense/lexical document overlap for all 3 FA; 7/7 weak-path positives share a top-5 document. TDD: RED on the FA signature, GREEN with 130 focused tests, REFACTOR for pylint R0916. Panel replay: false accepts 3 -> 0, positives lost 0, no_answer_accuracy 0.9615 -> 0.9904 (gate 0.98); backend-ai suite 1343 passed/15 skipped; `.codex/verify` exit 0. Commit ae42e128 on codex/evidence-sufficiency-check; not pushed, not deployed; qual-seed packet untouched, formal qualification rerun pending.
+
+## TASK-107: Adopt lemmatized BM25 lexical recall
+**Priority:** P1 | **Tags:** ai, rag
+
+### Plan
+
+- Add the frozen RED test for inflection recall in lexical BM25, then implement the Morfeusz2 lemmatized tokenizer with word-level fallback in `app/rag/hybrid.py`.
+- Pin `morfeusz2==1.99.16` (BSD-2, IPiS PAN) in the knowledge requirements and verify the production dependency policy accepts it.
+- Run focused lexical tests and the canonical `.codex/verify` gate; correct the GPL mislabel in the RAG-116 report.
+
+### Verification
+
+TDD: RED observed (`[] == ['morph-doc']`), then GREEN. Full d117 panel run-122: decision accuracy 0.9803->0.9868, PL completeness 30/32->31/32, false accepts 0, adjacent-* false accepts 0/48, p95 3478 ms. Full backend-ai suite 1370 passed/15 skipped, coverage 88.01%; production dependency audit passes with morfeusz2==1.99.16; `.codex/verify` passed fresh. Commit 4dac914a on codex/evidence-sufficiency-check; not pushed, not deployed.
+
+## TASK-106: Check sequence alignment and scoped conflicts in local evidence review
+**Priority:** P0 | **Tags:** ai, rag
+
+### Plan
+
+- Reproduce position errors and false conflict vetoes on development examples.
+- Check explicit opposing sequence boundaries at selection and answer time, and require a scoped decision for each competing passage.
+- Compare on paired Polish and English examples, keep release checks unchanged and run repository verification.
+
+### Verification
+
+Targeted review tests passed. A repeat on 48 open development questions selected the expected documents in all cases. Automatic application scoring reached 44/48 with no unsupported answers. Generation omissions, language matching and v4 latency still block qualification.
+
+## TASK-105: Check procedure record identity in local knowledge navigation
+**Priority:** P0 | **Tags:** ai, rag
+
+### Plan
+
+- Compare quote selection and document role classification on frozen synthetic Polish and English lookups.
+- Check scoped title, header, complete visible record and ambiguous evidence before accepting a role verdict.
+- Preserve factual question and answer review, test operational failures and measure selection errors and latency.
+
+### Verification
+
+The local search reviewer checks the main assertion against the visible record. A separate 80-case development probe passed, but earlier English misses, broader false accepts and latency prevent qualification.
+
+## TASK-104: Integrate local knowledge evidence review in the application factory
+**Priority:** P0 | **Tags:** ai, rag
+
+### Plan
+
+- Enable explicit local-only review on knowledge search and answer without altering task classification.
+- Validate the complete single-source answer against its visible citation and fail closed on reviewer errors.
+- Check counterexamples in both languages and document remaining qualification gaps.
+
+### Verification
+
+Added checks for conflicting evidence, malformed verdicts and MongoDB budgets. Local Qwen4 rejected 11 previously accepted incorrect answers in a controlled 16-case probe. Navigation remained at 36/48 exact. No production qualification.
+
+## TASK-103: Separate procedure navigation from factual evidence review
+**Priority:** P0 | **Tags:** ai, rag
+
+### Delivered
+
+- Narrowly normalize PL/EN procedure location requests for the opt-in search reviewer. Require a unique matching title, record header and code-bearing proof. Preserve the original query for retrieval and answer generation.
+- Saved evidence replay recovered 14 valid selections with 378 unchanged. Existing semantic and latency failures prevent qualification.
+
+## TASK-102: Bind requested identifiers to reviewed quotations
+**Priority:** P0 | **Tags:** ai, rag
+
+### Delivered
+
+- Bind whole requested codes to visible reviewer quotes. Prevent a nearby record or cropped code from authorizing search or generation.
+- Four regression cases reproduced the issue. Replaying 440 frozen development selections preserved the previous decisions, including known semantic failures.
+
+## TASK-101: Verify passage support before knowledge generation
+**Priority:** P0 | **Tags:** ai, rag
+
+### Delivered
+
+- Added an opt-in evidence retriever and a loopback development reviewer. Bind quotes and codes to scoped hit snapshots. Fail closed on invalid review.
+- Exercised search and answer paths. The local selection probe had a false acceptance and an incorrect refusal. No production activation.
+
+## TASK-100: Count chat input tokens across tokenizer formats
+**Priority:** P0 | **Tags:** ai, rag
+
+### Delivered
+
+- Count chat token IDs for both mapping and sequence tokenizer outputs. Protect whole-chunk removal at the context limit.
+- Replayed both prompt stages for 47 development queries with hits. All kept both passages. All 46 available historical execution IDs matched. One historical server error had no ID.
+- No change to model settings, release status or qualifying thresholds.
+
+## TASK-099: Preserve user intent across delayed and repeated operations
+**Priority:** P1 | **Tags:** reliability, mobile, web, calendar, ai
+
+### Delivered
+
+- Test delayed mobile saves, failed storage, partial OCR retries and withdrawn calendar schedules.
+- Protect newer drafts and reconcile stale operations. Verify final state and independent retries.
+- Require semantic review of every mechanically valid v5 answer. Runtime generation and promotion stay disabled.
+
+---
+
+## TASK-098: Preserve equivalent BM25 scores across hash seeds
+**Priority:** P0 | **Tags:** ai, rag, reliability
+
+### Delivered
+
+- Reproduced process-dependent ordering between symmetric procedure codes in the lexical stage.
+- Compute document frequencies once per term and use accurate per-chunk summation before the existing canonical tie breaker.
+- Covered symmetric terms and verified equal scores in sixteen separate Python interpreters. No changes to confidence thresholds or rollout.
+
+## TASK-097: Recover missing knowledge status on constrained retries
+**Priority:** P0 | **Tags:** ai, rag, reliability
+
+### Delivered
+
+- Reproduced a missing top-level status in the private knowledge response runtime on AMD.
+- Continue with only the JSON key on the next bounded attempt. Validate fresh values and account for the full input length.
+- Replayed 48 frozen development contexts on AMD. The failing case recovered with a valid citation. The remaining quality failures still block qualification.
+
+## TASK-096: Bind answer values to visible evidence
+**Priority:** P0 | **Tags:** ai, rag, reliability
+
+### Delivered
+
+- Anchor written numeric tokens and generated codes to one verbatim preview before returning the answer.
+- Cover decimals, signs, embedded digits, mismatched and distant anchors, and replay archived synthetic citations.
+- Reject the separate sentence selector experiment after measuring false accepts and excessive latency. Keep activation and formal gates unchanged.
+
+## TASK-095: Validate atomic knowledge answers at the provider boundary
+**Priority:** P0 | **Tags:** ai, rag, reliability
+
+### Delivered
+
+- Replayed a single-completion experiment on AMD. Rejected it after unsupported answers on negative controls. Retained the existing two-stage flow.
+- Reject blank and oversized answers during parsing, before constructing the single claim. Check the exact boundary and circuit breaker behavior.
+- Keep production generation disabled and existing qualification criteria unchanged.
+
+## TASK-094: Separate prospective RAG answer and search evaluation
+**Priority:** P0 | **Tags:** ai, rag, evaluation
+
+### Delivered
+
+- Froze a development-only v5 contract before measuring fresh PL/EN questions.
+- Evaluated repeated retrieval, visible grounded answers, latency and isolation on joined evidence.
+- Tested adverse evidence and verified that no result can authorize promotion or replace frozen policies.
+
+## TASK-093: Bind knowledge answers to rendered sources and visible evidence
+**Priority:** P1 | **Tags:** ai, rag
+
+### Delivered
+
+- Reject citations absent from the rendered generation context and require full query codes within the visible source excerpt.
+- Preserve original source text around a literal answer when present. Abstain when the required anchors cannot fit together. A paraphrase without a code retains the source preview and still requires semantic evaluation.
+- Covered late PL/EN evidence, qualifiers, number boundaries, multiple codes, context removal and oversized answers. Search, activation and qualification policies remain unchanged.
+
+## TASK-092: Require exact code evidence on standalone dense searches
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Restrict standalone dense hits to exact structured identifiers and recheck complete evidence after canonical validation. Hybrid fusion still sees unfiltered candidates.
+- Reproduced near-code and partial-result failures. Both MongoDB integration cases passed for small and larger scopes. Model qualification remains separate.
+
+## TASK-091: Reconcile classifier panel counts before admission
+**Priority:** P0 | **Tags:** ai, reliability
+
+### Delivered
+
+- Reconcile panel decisions and six-decimal rates for each language and input mode. Check combined context results against overall selective decisions and language sizes against frozen examples on admission.
+- Reproduced acceptance of four inconsistent copies of the 296-example report. The original still passes, the four copies fail, and 59 focused tests passed.
+
+## TASK-090: Measure the project-scoped context actually used for RAG analysis
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Full evaluation now measures the same project-scoped hits used by generation. Empty searches stay scoped.
+- Annotated cases require a supporting phrase in an approved citation excerpt. Retrieval-only reports stay unchanged.
+- Confirmed the duplicate lookup and missing evidence failures before the fix. All 110 focused tests passed afterwards.
+
+## TASK-089: Separate retrieval errors and semantic verification budgets
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Added v4 decision, refusal and language coverage checks while preserving frozen evaluations.
+- Compared raw retrieval timings independently of the combined LLM budget. Rechecked development evidence. Coverage and stability still block promotion.
+
+## TASK-088: Reject unusable retrieval timing evidence
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Require positive finite p95 measurements for candidate selection and both sides of the latency comparison. Keep slow measured candidates in quality selection and enforce the budget at validation.
+- Rechecked six saved development series with unchanged outcomes.
+
+## TASK-087: Report fresh retrieval qualification failures to callers
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Propagate failed selection, quality, safety and absolute latency checks through the fresh CLI exit status. Preserve reports and historical replay.
+
+## TASK-086: Recognize compound and destination-based record navigation
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Recognize PL/EN navigation to a destination and combined find-and-open requests. Test that conditions, requested facts, multiple codes and extra actions cannot trigger promotion.
+
+## TASK-085: Handle direct record requests with ID markers and polite phrasing
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Recognize polite PL/EN navigation requests and explicit ID markers in confidence-gated retrieval. Test qualifiers, factual requests and repeated identifiers.
+
+## TASK-084: Verify paired retrieval latency evidence
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Verify five complete series entries per retriever against the same development cases. Check pooled latency, non-inferiority and bilingual refusals without opening validation.
+
+## TASK-083: Rebuild a hybrid candidate from an exact training snapshot
+**Priority:** P0 | **Tags:** ai, reliability
+
+### Delivered
+
+- Accept a digest-bound complete training array for offline builds. Preserve groups and reject duplicate or pending rows. Reproduced the candidate weights and compared predictions against a verified copy of the serving MLP on 296 machine-reviewed tasks.
+
+## TASK-082: Require identifier coverage in single-source answers
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Limit single-citation generation to rendered passages with all requested codes. Skip empty inference and preserve provider failure counts on local refusal. Search remains multi-document.
+
+## TASK-081: Preserve direct document lookups in hybrid retrieval
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Preserve direct code lookups with a unique matching title before reranking. Test bounded ranking, ambiguity, factual qualifiers and final evidence checks.
+
+## TASK-080: Skip reranking when hybrid evidence cannot pass
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Check source confidence after scope and consistency validation. Reject pools missing required identifiers before calling the reranker and still verify final evidence after truncation.
+- Checked all 592 title and contextual requests with the production classifier settings and a local OIDC key fixture. Release approval and target identity infrastructure remain separate.
+
+## TASK-079: Require complete identifiers in final hybrid evidence
+**Priority:** P0 | **Tags:** ai, retrieval
+
+### Delivered
+
+- Require exact identifier coverage in final confidence-gated hybrid results. Exercise prefix collisions, multi-code questions and reranker truncation in regression tests.
+
+## TASK-078: Separate retrieval replay from fresh qualification
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Separated v2 historical replay from digest-bound replacement of 24 invariant questions. Added regression checks for input reuse and changed thresholds.
+- Compared indexed questions on a synthetic development packet. Quality still fails. Kept validation sealed and runtime unchanged.
+
+## TASK-077: Benchmark bounded local reranking for retrieval
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Compared CPU ranking and refusal tradeoffs on isolated stores. Bound development checks to ranked results and case metadata. Left the sealed evaluation and runtime unchanged.
+
+## TASK-076: Confirm title decisions and require evidence for document lookups
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Require 0.98 title confidence for machine-panel generations. Recheck title policy on load. Separate offline document lookup from fact requests and reject unsupported topic matches. Keep release qualification separate.
+
+## TASK-075: Stabilize reviewer votes and isolate document lookup
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Replay two additional full GPT-OSS permutations as one reviewer vote. Record first-pass agreement and instability. Keep all data and reviewer thresholds.
+- Test explicit document intent and scoped BM25 in synthetic replay. Retain the original path for comparison.
+- Keep production approval and deployment separate from this evaluation tooling.
+
+## TASK-074: Validate confidence on fresh tasks and retrieve unseen facts
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Bind the title confidence floor to the evaluated generation, reject stale panel thresholds and report weak reviewer pairs. Exclude earlier titles before voting.
+- Compare bilingual calibration groups, release thresholds and reference weights in isolation. Keep independent promotion in TASK-002.
+- Replay retrieval on 176 synthetic questions including missing details and paraphrases. Keep runtime retrieval unchanged.
+
+## TASK-073: Clarify ambiguous suggestions and measure evidence sufficiency
+**Priority:** P0 | **Tags:** ai, mobile, web
+
+### Delivered
+
+- Added optional description context, two ranked choices and manual fallback across clients.
+- Compared grouped conformal sets to ranked choices and tested local document sufficiency with one retry. Neither experiment changes runtime models or admission.
+- Retired mandatory manual annotation under ADR 0001. Production evaluation remains open in TASK-002.
+
+## TASK-072: Automate classifier evidence and check hard retrieval negatives
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Evaluate calibration and discard thresholds on grouped training predictions. Run local reviewers on a new bilingual pool.
+- Bind machine evidence to its source, reject weak slices and separate low-information titles from contextual use.
+- Measure fresh retrieval negatives, preserve isolation and verify policy regressions in CI.
+
+## TASK-071: Check machine suggestions on separate bilingual pools
+**Priority:** P0 | **Tags:** ai, evaluation
+
+### Delivered
+
+- Compare regularization and training variants offline. Recheck retrieval on adjacent topics.
+- Replay bound local reviews on two disjoint pools. Require both languages and the same model for a machine-only recommendation.
+- Verify the title-only path and allow a one-time mobile suggestion with description.
+- Verify decisions before rounding, preserve production admission, and rerun repository checks.
+
+## TASK-070: Screen machine candidates and preserve uncertain priorities
+**Priority:** P0 | **Tags:** ai, mobile, reliability
+
+### Delivered
+
+- Check selective decisions in training, local inference and mobile quick suggestions.
+- Screen the saved independent model votes with separate machine-only metrics and fail closed on dangerous accepted suggestions.
+- Measure retrieval and exercise isolated recovery without changing live services.
+
+## TASK-069: Improve task list performance and completeness
+**Priority:** P1 | **Tags:** api, web, performance
+
+### Delivered
+
+- Page delegated tasks in both stores and cover MongoDB command counts at the HTTP boundary.
+- Fetch 200 rows per request, render early, cancel stale reads and share active tasks with the calendar.
+- Compress JSON at the gateway and remeasure on isolated fixtures before updating PR 399 without deployment.
+
 ## TASK-067: Promote and deploy the NestJS/Fastify migration
 **Priority:** P1 | **Tags:** release, deployment, nestjs, fastify, fastapi
 

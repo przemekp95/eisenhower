@@ -230,6 +230,7 @@ def test_cli_writes_final_sha_receipt_and_commitment_without_echoing_private_fie
     cwd=Path(__file__).parents[1],
     text=True,
     capture_output=True,
+    check=False,
   )
 
   assert result.returncode == 0, result.stderr

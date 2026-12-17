@@ -137,3 +137,16 @@ def test_generic_deploy_has_manifest_bound_rollback_state():
   assert "rollback-release-manifest.json" in deploy_script
   assert "docker compose" in deploy_script
   assert "up -d --remove-orphans --wait" in deploy_script
+
+
+def test_one_application_stack_starts_without_profile_selection():
+  manifests = {
+    path for directory in (ROOT, ROOT / "deploy/local")
+    for pattern in ("*compose*.yaml", "*compose*.yml")
+    for path in directory.glob(pattern)
+  }
+  assert manifests == {ROOT / "compose.yaml"}
+  services = yaml.safe_load((ROOT / "compose.yaml").read_text())["services"]
+  assert {name: service["profiles"] for name, service in services.items() if service.get("profiles")} == {
+    "backup-volume-helper": ["maintenance"],
+  }

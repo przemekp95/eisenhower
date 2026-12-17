@@ -17,9 +17,11 @@ function operationId(prefix: string) {
   return `${prefix}:${crypto.randomUUID()}`;
 }
 
-export default function CalendarEventManager() {
+export default function CalendarEventManager({ activeTasks }: { activeTasks?: TaskDto[] }) {
   const { t } = useLanguage();
-  const [tasks, setTasks] = useState<TaskDto[]>([]);
+  const [fetchedTasks, setTasks] = useState<TaskDto[]>([]);
+  const tasks = activeTasks ?? fetchedTasks;
+  const needsTasks = activeTasks === undefined;
   const [events, setEvents] = useState<CalendarEventCandidateDto[]>([]);
   const [selected, setSelected] = useState(new Set<string>());
   const [taskId, setTaskId] = useState('');
@@ -38,16 +40,20 @@ export default function CalendarEventManager() {
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
     void Promise.all([
-      getTasks('active'),
+      needsTasks ? getTasks('active', { signal: controller.signal }) : [],
       getCalendarEvents(windowRange.timeMin, windowRange.timeMax),
     ])
       .then(([nextTasks, result]) => {
         setTasks(Array.isArray(nextTasks) ? nextTasks : []);
         setEvents(Array.isArray(result?.events) ? result.events : []);
       })
-      .catch(() => setMessage(t('calendar.error')));
-  }, [t, windowRange]);
+      .catch(() => {
+        if (!controller.signal.aborted) setMessage(t('calendar.error'));
+      });
+    return () => controller.abort();
+  }, [t, windowRange, needsTasks]);
 
   const toggle = (id: string) => {
     setSelected((current) => {

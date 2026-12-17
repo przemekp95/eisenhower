@@ -471,7 +471,7 @@ test('filters task lists by lifecycle and sends conflict-safe lifecycle transiti
 
   assert.equal(trashedTasks[0].lifecycleState, 'trashed');
   assert.equal(completedTask.lifecycleState, 'completed');
-  assert.equal(calls[0][0], 'https://api.example.com/tasks?lifecycle=trashed');
+  assert.equal(calls[0][0], 'https://api.example.com/tasks?lifecycle=trashed&limit=200');
   assert.equal(calls[1][0], 'https://api.example.com/tasks/task%2F1/lifecycle');
   assert.equal(calls[1][1].method, 'PUT');
   assert.equal(calls[1][1].headers['If-Match'], '"4"');
@@ -538,7 +538,7 @@ test('lists delegated work and sends revision-safe owner and assignee delegation
   await api.transitionTaskDelegation('task/1', 'accepted', 5);
 
   assert.equal(delegated[0].delegation.status, 'offered');
-  assert.equal(calls[0][0], 'https://api.example.com/tasks/delegated?lifecycle=completed');
+  assert.equal(calls[0][0], 'https://api.example.com/tasks/delegated?lifecycle=completed&limit=200');
   assert.equal(calls[1][0], 'https://api.example.com/tasks/task%2F1/delegation');
   assert.equal(calls[1][1].headers['If-Match'], '"4"');
   assert.deepEqual(JSON.parse(calls[1][1].body), {
@@ -730,8 +730,8 @@ test('listTasks follows encoded pagination cursors with bearer auth and aggregat
     tasks.map((task) => task._id),
     ['task-1', 'task-2']
   );
-  assert.equal(calls[0][0], 'https://api.example.com/tasks');
-  assert.equal(calls[1][0], 'https://api.example.com/tasks?cursor=next%20cursor%2F%2B%3F');
+  assert.equal(calls[0][0], 'https://api.example.com/tasks?limit=200');
+  assert.equal(calls[1][0], 'https://api.example.com/tasks?limit=200&cursor=next%20cursor%2F%2B%3F');
   assert.equal(calls[0][1].headers.Authorization, 'Bearer access-token');
   assert.equal(calls[1][1].headers.Authorization, 'Bearer access-token');
 });
@@ -1023,4 +1023,90 @@ test('accepts representative payloads for every declared public response contrac
   await aiApi.getExamplesByQuadrant(0);
 
   assert.equal(responses.length, 0);
+});
+
+for (const [method, path] of [['listTasks', 'tasks'], ['listDelegatedTasks', 'tasks/delegated']]) {
+  test(`${method} streams validated pages in order and preserves lifecycle, token and cancellation`, async () => {
+    const controller = new AbortController();
+    const seen = [];
+    let requests = 0;
+    const api = createTaskApi('https://api.example.com', {
+      accessToken: 'owned-token',
+      fetch: async (url, init) => {
+        assert.equal(seen.length, requests);
+        assert.equal(init.signal, controller.signal);
+        assert.equal(init.headers.Authorization, 'Bearer owned-token');
+        const next = requests === 0;
+        assert.equal(url, `https://api.example.com/${path}?lifecycle=trashed&limit=200${next ? '' : '&cursor=a%2Bb'}`);
+        requests++;
+        return jsonResponse([taskFixture({ _id: String(requests) })], {
+          headers: { get: () => next ? 'a+b' : null },
+        });
+      },
+    });
+    const all = await api[method]('trashed', {
+      signal: controller.signal,
+      onPage: (rows, more) => seen.push([rows[0]._id, more]),
+    });
+    assert.deepEqual(seen, [['1', true], ['2', false]]);
+    assert.deepEqual(all.map((row) => row._id), ['1', '2']);
+  });
+
+  test(`${method} discards late results even if fetch ignores cancellation`, async () => {
+    const controller = new AbortController();
+    let calls = 0;
+    const api = createTaskApi('', async () => {
+      calls++;
+      controller.abort();
+      return jsonResponse([taskFixture()]);
+    });
+    const options = { signal: controller.signal, onPage: () => assert.fail('stale page') };
+    await assert.rejects(api[method]('active', options), { name: 'AbortError' });
+    await assert.rejects(api[method]('active', options), { name: 'AbortError' });
+    assert.equal(calls, 1);
+  });
+}
+
+test('clarification follows the top two scores and asks about the distinguishing factor', () => {
+  const { priorityReview } = require('./index');
+  for (const [first, second, question] of [
+    [0, 1, 'owner'], [2, 0, 'deadline'], [1, 3, 'deadline'],
+    [3, 2, 'importance'], [1, 2, 'priority'], [0, 3, 'priority'],
+  ]) {
+    const scores = [0.04, 0.04, 0.04, 0.04];
+    scores[first] = .61;
+    scores[second] = .31;
+    const review = priorityReview({ quadrant: first, local_scores: { ...scores } });
+    assert.equal(review.question, question);
+    assert.deepEqual(review.options.map(item => item.value), [first, second]);
+  }
+});
+
+test('only clear contextual advice can skip review and metadata never changes the ranking', () => {
+  const { priorityReview } = require('./index');
+  const data = { quadrant: 2, confidence_status: 'accepted', local_scores: { 0: .1, 1: .03, 2: .86, 3: .01 } };
+  const ctx = { withDescription: true };
+  assert.equal(priorityReview(data, ctx), null);
+  assert.ok(priorityReview({ ...data, confidence_status: undefined }, ctx));
+  assert.ok(priorityReview({ ...data, local_scores: { 0: .255, 1: .245, 2: .26, 3: .24 } }, ctx));
+  assert.equal(priorityReview(data, { ...ctx, dueSoon: true }).question, 'deadline');
+  assert.equal(priorityReview(data, { ...ctx, delegated: true }).question, 'handoff');
+  assert.equal(priorityReview({ ...data, requires_confirmation: true }, ctx).question, 'deadline');
+  assert.equal(priorityReview({ ...data, confidence_status: 'low' }, ctx).question, 'deadline');
+  assert.equal(priorityReview({ quadrant: 3, local_scores: { 0: .001, 1: .002, 2: .007, 3: .99 } }, ctx).question, 'importance');
+  for (const scores of [{}, undefined, { 0: .1, 1: .1, 2: .7, 3: .1 },
+    { 0: NaN, 1: .1, 2: .7, 3: .2 }, { 0: .3, 1: .2, 2: .6, 3: .1 },
+    { 0: .6, 1: .2, 2: .1, 3: .1 }, { 0: .1, 1: .2, 2: .71, 3: -.01 }]) {
+    assert.deepEqual(priorityReview({ ...data, local_scores: scores }), { question: 'context', options: [] });
+  }
+});
+
+test('context is opt-in and respects the classifier limit in Unicode code points', () => {
+  const { suggestionContext } = require('./index');
+  assert.equal(suggestionContext('A', '   '), null);
+  assert.equal(suggestionContext('', 'private'), null);
+  assert.equal(suggestionContext('x'.repeat(490), 'private'), null);
+  assert.deepEqual(suggestionContext(' A ', ' text '), { text:'A\nContext: text', excerpt:false });
+  assert.deepEqual(suggestionContext('x'.repeat(489), '🌍🌍'),
+    { text:'x'.repeat(489)+'\nContext: 🌍', excerpt:true });
 });

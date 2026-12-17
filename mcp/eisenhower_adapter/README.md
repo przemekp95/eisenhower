@@ -69,7 +69,7 @@ module importable, for example with `PYTHONPATH=backend-ai`; a standalone packag
 package that same module rather than silently substituting a second audit format.
 
 The adapter uses the official MCP Python SDK v2 `MCPServer`, pinned to
-`mcp==2.0.0`, its `AuthSettings`/`TokenVerifier` resource-server boundary, and
+`mcp==2.2.0`, its `AuthSettings`/`TokenVerifier` resource-server boundary, and
 the SDK-provided RFC 9728 protected-resource metadata route. Keep the process
 behind a TLS reverse proxy with strict browser `Origin` validation and rate limits.
 Tool descriptions and

@@ -4,6 +4,28 @@ set -eu
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
+audit_node() {
+  for root in backend-node packages/api-client web mobile/eisenhower-matrix infra/aws; do
+    npm --prefix "$root" audit --include=dev --audit-level=high
+  done
+}
+
+if [ "$#" -eq 2 ] && [ "$1" = "--scope" ] && [ "$2" = audit-node ]; then
+  audit_node
+  exit 0
+fi
+
+pipeline() {
+  actionlint
+  python3 -B .codex/check-adrs.py
+  node --test .github/scripts/*.test.mjs .github/scripts/*.test.cjs
+}
+
+if [ "$#" -eq 2 ] && [ "$1" = "--scope" ] && [ "$2" = pipeline ]; then
+  pipeline
+  exit 0
+fi
+
 if [ "${1:-}" = "--scope" ] && [ "${2:-}" = "aws" ] && [ "$#" -eq 2 ]; then
   cd infra/aws
   npm test
@@ -23,8 +45,10 @@ if [ "${1:-}" = "--scope" ] && [ "${2:-}" = "aws" ] && [ "$#" -eq 2 ]; then
 fi
 
 if [ "$#" -ne 0 ]; then
-  echo "usage: .codex/verify [--scope aws]" >&2
+  echo "usage: .codex/verify [--scope aws|pipeline|audit-node]" >&2
   exit 2
 fi
 
+pipeline
+audit_node
 exec scripts/with-backend-test-stores.sh make verify

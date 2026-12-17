@@ -1,3 +1,9 @@
+import {
+  priorityReview,
+  suggestionContext,
+  type PriorityReview,
+  type Quadrant,
+} from '@eisenhower/api-client';
 import { FormEvent, useMemo, useRef, useState } from 'react';
 import { DropResult } from '@hello-pangea/dnd';
 import { classifyTask, OCRResult } from '../services/api';
@@ -26,13 +32,17 @@ export function useMatrixController({
   translate,
 }: UseMatrixControllerOptions) {
   const [newTask, setNewTask] = useState<TaskInput>(EMPTY_TASK);
+  const [review, setReview] = useState<PriorityReview | null>(null);
+  const context = suggestionContext(newTask.title, newTask.description);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [createPending, setCreatePending] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const suggestionId = useRef(0);
   const createPendingRef = useRef(false);
   const createOperationKeyRef = useRef<string | null>(null);
-  const ocrOperationKeysRef = useRef(new Map<string, string>());
+  // Group retries by the original scan, even when review edits create new payloads.
+  const ocrBatches = useRef(new WeakMap<OCRResult, Map<string, string | null>>());
 
   const newOperationKey = (source: string) =>
     `${source}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -63,11 +73,20 @@ export function useMatrixController({
     [translate]
   );
 
+  const invalidateSuggestion = () => {
+    suggestionId.current += 1;
+    setReview(null);
+    setAiLoading(false);
+    setAiError(null);
+  };
+
   const resetNewTask = () => {
+    invalidateSuggestion();
     setNewTask(EMPTY_TASK);
   };
 
   const updateNewTaskField = <Key extends keyof TaskInput>(key: Key, value: TaskInput[Key]) => {
+    invalidateSuggestion();
     createOperationKeyRef.current = null;
     setNewTask((current) => ({ ...current, [key]: value }));
   };
@@ -104,78 +123,74 @@ export function useMatrixController({
     }
   };
 
-  const handleSuggest = async () => {
+  const choosePriority = (choice: Quadrant) => {
+    invalidateSuggestion();
+    createOperationKeyRef.current = null;
+    setNewTask((current) => ({ ...current, ...quadrantToTaskState(choice) }));
+  };
+
+  const handleSuggest = async (text?: string) => {
     if (!newTask.title.trim()) {
       return;
     }
 
+    const requestId = ++suggestionId.current;
+    setReview(null);
     setAiLoading(true);
     setAiError(null);
     try {
-      const prediction = await classifyTask(newTask.title);
+      const prediction = await classifyTask(text ?? newTask.title.trim());
+      if (requestId !== suggestionId.current) return;
+      const next = priorityReview(prediction, { withDescription: Boolean(text) });
+      if (next) {
+        setReview(next);
+        return;
+      }
+      createOperationKeyRef.current = null;
       setNewTask((current) => ({
         ...current,
         urgent: prediction.urgent,
         important: prediction.important,
       }));
     } catch {
-      setAiError(translate('ai.analysis.failed'));
+      if (requestId === suggestionId.current) setAiError(translate('ai.analysis.failed'));
     } finally {
-      setAiLoading(false);
+      if (requestId === suggestionId.current) setAiLoading(false);
     }
   };
 
-  const handleOCRImport = async (result: OCRResult) => {
-    const importedTasks = result.classified_tasks.reduce<Array<{ text: string; quadrant: number }>>(
-      (collection, detectedTask) => {
-        const title = detectedTask.text.trim();
-
-        if (!title) {
-          return collection;
-        }
-
-        const duplicate = collection.some(
-          (task) => task.text === title && task.quadrant === detectedTask.quadrant
-        );
-
-        if (duplicate) {
-          return collection;
-        }
-
-        collection.push({
-          text: title,
-          quadrant: detectedTask.quadrant,
-        });
-        return collection;
-      },
-      []
-    );
-
-    const persistedTasks: Array<{ text: string; quadrant: number }> = [];
+  const handleOCRImport = async (result: OCRResult, scan = result) => {
+    const operations = ocrBatches.current.get(scan) ?? new Map<string, string | null>();
+    ocrBatches.current.set(scan, operations);
+    const attempted = new Set<string>();
+    const completed: number[] = [];
+    let imported = 0;
     let failed = 0;
 
-    for (const detectedTask of importedTasks) {
-      const operation = `${detectedTask.text}\u0000${detectedTask.quadrant}`;
-      const idempotencyKey =
-        ocrOperationKeysRef.current.get(operation) ?? newOperationKey('web-ocr-import');
-      ocrOperationKeysRef.current.set(operation, idempotencyKey);
+    for (const [index, row] of result.classified_tasks.entries()) {
+      const title = row.text.trim();
+      if (!title) continue;
+      const operation = JSON.stringify([title, row.quadrant]);
+      const previous = operations.get(operation);
+      if (previous === null) {
+        completed.push(index);
+        continue;
+      }
+      if (attempted.has(operation)) continue;
+      attempted.add(operation);
+      const key = previous ?? newOperationKey('web-ocr-import');
+      operations.set(operation, key);
       try {
-        await onAddTask(
-          {
-            title: detectedTask.text,
-            description: '',
-            ...quadrantToTaskState(detectedTask.quadrant),
-          },
-          idempotencyKey
-        );
-        ocrOperationKeysRef.current.delete(operation);
-        persistedTasks.push(detectedTask);
+        await onAddTask({ title, description: '', ...quadrantToTaskState(row.quadrant) }, key);
+        operations.set(operation, null);
+        completed.push(index);
+        imported += 1;
       } catch {
         failed += 1;
       }
     }
 
-    return { imported: persistedTasks.length, failed };
+    return { imported, failed, completed };
   };
 
   const handleDragEnd = async (result: DropResult) => {
@@ -190,6 +205,9 @@ export function useMatrixController({
   };
 
   return {
+    review,
+    context,
+    choosePriority,
     aiError,
     aiLoading,
     createError,

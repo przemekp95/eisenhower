@@ -170,7 +170,7 @@ def test_boundary_metrics_expose_the_exact_release_sha_without_probing_optional_
   assert response.status_code == 200
   assert f'eisenhower_release_info{{sha="{release_sha}"}} 1' in response.text
   assert "eisenhower_ai_boundary_info 1" in response.text
-  assert calls == []
+  assert not calls
 
 
 def test_boundary_rejects_untrusted_browser_mutation_before_proxying(tmp_path):
@@ -191,7 +191,7 @@ def test_boundary_rejects_untrusted_browser_mutation_before_proxying(tmp_path):
   )
 
   assert response.status_code == 403
-  assert calls == []
+  assert not calls
 
 
 def test_boundary_does_not_follow_or_return_upstream_redirects_with_bearer_credentials(tmp_path):

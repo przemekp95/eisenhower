@@ -1,3 +1,4 @@
+import { reconcileCreation } from './calendarTaskOutbox';
 import { createHash, randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import {
@@ -206,6 +207,12 @@ export class CalendarInternalService {
                 $unset: { providerDeletedAt: 1 },
               },
               { upsert: true, setDefaultsOnInsert: true, session },
+            );
+          }
+          if (event.type === 'event_create' && event.replacement) {
+            await reconcileCreation(
+              session, { tenantId: event.tenantId, ownerId: event.ownerId }, event.replacement,
+              !!(resolvedConnection && providerEventId && providerEtag),
             );
           }
         }

@@ -6,21 +6,23 @@ import {
 } from './uiState';
 
 describe('uiState helpers', () => {
-  it('replaces only the matching task id', () => {
-    const tasks = [
-      { _id: '1', title: 'First', description: '', urgent: false, important: false },
-      { _id: '2', title: 'Second', description: '', urgent: true, important: false },
-    ];
-    const updated = { _id: '2', title: 'Updated', description: '', urgent: true, important: true };
+  const first = {
+    lifecycleState: 'active' as const,
+    _id: '1',
+    title: 'First',
+    description: '',
+    urgent: false,
+    important: false,
+  };
+  const second = { ...first, _id: '2', title: 'Second', urgent: true };
+  const updated = { ...second, title: 'Updated', important: true };
 
-    expect(replaceTaskById(tasks, '2', updated)).toEqual([tasks[0], updated]);
+  it('replaces only the matching task id', () => {
+    expect(replaceTaskById([first, second], '2', updated)).toEqual([first, updated]);
   });
 
   it('returns the original tasks when no id matches', () => {
-    const tasks = [{ _id: '1', title: 'First', description: '', urgent: false, important: false }];
-    const updated = { _id: '2', title: 'Updated', description: '', urgent: true, important: true };
-
-    expect(replaceTaskById(tasks, '2', updated)).toEqual(tasks);
+    expect(replaceTaskById([first], '2', updated)).toEqual([first]);
   });
 
   it('restores ready state only when the component is still mounted', () => {
@@ -67,14 +69,14 @@ describe('uiState helpers', () => {
     const analysis = {
       task: 'roadmap',
       langchain_analysis: {
-        quadrant: 0,
+        quadrant: 0 as const,
         reasoning: 'Critical',
         confidence: 0.9,
         method: 'langchain',
       },
       rag_classification: {
-        quadrant: 0,
-        quadrant_name: 'Do Now',
+        quadrant: 0 as const,
+        quadrant_name: 'Do Now' as const,
         confidence: 0.8,
       },
       comparison: {

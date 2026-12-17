@@ -1,10 +1,13 @@
+from collections import UserDict
 import json
 
 import pytest
 
 from test_generation_contract import _prompt_spec
 
-from app.generation.renderer import PromptBudgetError, PromptRenderer, TaskTokenBudgetExceeded
+from app.generation.renderer import (
+  HuggingFaceTokenCounter, PromptBudgetError, PromptRenderer, TaskTokenBudgetExceeded,
+)
 from app.rag.models import GenerationRequest, RetrievalHit
 
 
@@ -99,3 +102,34 @@ def test_renderer_enforces_serialization_budget_for_delimiters_and_ids():
 
   with pytest.raises(PromptBudgetError, match="Serialization"):
     PromptRenderer(WordCounter()).render(spec, request)
+
+
+@pytest.mark.parametrize("mapping", [True, False])
+def test_chat_count_tracks_input_ids_including_generation_prompt(mapping):
+  class Tokenizer:
+    def apply_chat_template(self, messages, *, tokenize, add_generation_prompt):
+      ids = list(range(len(messages[0]["content"].split()) + int(add_generation_prompt)))
+      return UserDict(input_ids=ids, attention_mask=[1] * len(ids)) if mapping else ids
+
+  counter = HuggingFaceTokenCounter(Tokenizer())
+  for n in (1, 100, 1000):
+    assert counter.count_messages([{"role": "user", "content": "word " * n}]) == n + 1
+
+
+def test_mapping_tokenizer_drops_only_evidence_that_would_overflow():
+  class Tokenizer:
+    def encode(self, text, **kwargs):
+      return text.split()
+
+    def apply_chat_template(self, messages, **kwargs):
+      size = 7000 if "low evidence" in messages[1]["content"] else 100
+      return UserDict(input_ids=range(size))
+
+  request = GenerationRequest(
+    task="roadmap", language="pl", retrieval_version="r1", index_version="i1",
+    context=[_hit("high", "high evidence", 0.9), _hit("low", "low evidence", 0.1)],
+  )
+  rendered = PromptRenderer(HuggingFaceTokenCounter(Tokenizer())).render(_prompt_spec(), request)
+  assert rendered.allowed_chunk_ids == ("high",)
+  assert "low evidence" not in rendered.messages[1]["content"]
+  assert "high evidence" in rendered.messages[1]["content"]

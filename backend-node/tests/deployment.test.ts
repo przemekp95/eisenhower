@@ -58,6 +58,19 @@ describe('host-neutral deployment and release boundaries', () => {
     expect(release.toLowerCase()).not.toContain('mikrus');
   });
 
+  it('limits JSON compression to the task collections and varies by encoding', () => {
+    const gateway = fs.readFileSync(
+      path.join(repositoryRoot, 'deploy/local/access-gateway.conf.template'), 'utf8',
+    );
+    const location = gateway.split('location ~ ^/api/tasks(?:/delegated)?$ {')[1]?.split('}')[0];
+    expect(location).toContain('gzip on;');
+    expect(location).toContain('gzip_vary on;');
+    expect(location).toContain('gzip_min_length 1024;');
+    expect(location).toContain('gzip_types application/json;');
+    expect(location).toContain('proxy_pass http://$api_upstream;');
+    expect(gateway.match(/gzip on;/g)).toHaveLength(1);
+  });
+
   it('builds production runtimes from digest-pinned scanner-visible packages', () => {
     const ai = fs.readFileSync(path.join(repositoryRoot, 'backend-ai/Dockerfile'), 'utf8');
     const node = fs.readFileSync(path.join(repositoryRoot, 'backend-node/Dockerfile'), 'utf8');
@@ -65,8 +78,17 @@ describe('host-neutral deployment and release boundaries', () => {
     const mcp = fs.readFileSync(path.join(repositoryRoot, 'mcp/eisenhower_adapter/Dockerfile'), 'utf8');
     const wolfi = 'cgr.dev/chainguard/wolfi-base@sha256:a31344ab2cb8618db84f535eec56f76f6178b142cb92cb2e48676cc2dcebea72';
 
-    expect(ai).toContain(`FROM ${wolfi} AS python-builder`);
-    expect(ai).toContain(`FROM ${wolfi} AS runtime-base`);
+    const aiWolfi = 'cgr.dev/chainguard/wolfi-base@sha256:4e576f566f8cc4dba371eeb9fc83e919c39287a4ef70262ae1ecf02067db224d';
+    expect(ai).toContain(`FROM ${aiWolfi} AS python-builder`);
+    expect(ai).toContain(`FROM ${aiWolfi} AS runtime-base`);
+    const tessdata = 'https://raw.githubusercontent.com/tesseract-ocr/tessdata/ced78752cc61322fb554c280d13360b35b8684e4';
+    const weights = {
+      pol: '179e91afb3232949288a4e186de44eb0beffb6a295283bebf4af35a36b380b3c',
+      osd: 'e19f2ae860792fdf372cf48d8ce70ae5da3c4052962fe22e9de1f680c374bb0e',
+    };
+    for (const [name, digest] of Object.entries(weights)) {
+      expect(ai).toContain(`ADD --checksum=sha256:${digest} ${tessdata}/${name}.traineddata /${name}.traineddata`);
+    }
     for (const target of ['boundary', 'classifier', 'knowledge', 'ingest']) {
       expect(ai).toContain(`FROM runtime-base AS ${target}`);
     }

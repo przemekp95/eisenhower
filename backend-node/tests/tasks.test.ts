@@ -458,6 +458,24 @@ describe('task routes', () => {
     expect(types).toEqual(['event_update', 'event_update', 'event_delete', 'event_update']);
   });
 
+  it('reinstates a scheduled task restored after cancelling an unclaimed create', async () => {
+    const repository = new MongooseTaskRepository();
+    const scope = { tenantId: 'local', ownerId: 'local-user' };
+    await CalendarConnectionModel.create({
+      ...scope, provider: 'google', calendarId: 'work', status: 'active',
+      credentialRef: `oauth-grant:${new mongoose.Types.ObjectId()}`,
+    });
+    const task = await TaskModel.create({ ...scope, title: 'Restore before dispatch' });
+    const schedule = { dueAt: new Date('2027-01-03T11:00:00Z'), timeZone: 'Europe/Warsaw' };
+    await repository.updateSchedule(scope, task.id, 0, schedule);
+    await repository.transitionLifecycle(scope, task.id, 1, 'archive');
+    expect(await CalendarOutboxModel.countDocuments()).toBe(0);
+    await repository.transitionLifecycle(scope, task.id, 2, 'restore');
+    expect(await CalendarOutboxModel.find().lean()).toMatchObject([
+      { type: 'event_create', aggregateRevision: 3, payload: { schedule } },
+    ]);
+  });
+
   it('only enqueues schedule creates for connected owners and deletes for bound tasks', async () => {
     const repository = new MongooseTaskRepository();
     const scope = { tenantId: 'local', ownerId: 'local-user' };
@@ -485,9 +503,7 @@ describe('task routes', () => {
       durationMinutes: 45,
     });
     await repository.updateSchedule(scope, connectedTask.id, 1, null);
-    expect((await CalendarOutboxModel.find().lean()).map((event) => event.type)).toEqual([
-      'event_create',
-    ]);
+    expect(await CalendarOutboxModel.countDocuments()).toBe(0);
 
     await CalendarBindingModel.create({
       ...scope,
@@ -505,7 +521,6 @@ describe('task routes', () => {
     });
     await repository.updateSchedule(scope, connectedTask.id, 3, null);
     expect((await CalendarOutboxModel.find().sort({ createdAt: 1 }).lean()).map((event) => event.type)).toEqual([
-      'event_create',
       'event_update',
       'event_delete',
     ]);
@@ -1036,15 +1051,7 @@ describe('task routes', () => {
   });
 
   it('returns 500 when listing tasks fails', async () => {
-    jest.spyOn(TaskModel, 'find').mockReturnValue({
-      sort: () => ({
-        limit: () => ({
-          lean: async () => {
-            throw 'list failure';
-          },
-        }),
-      }),
-    } as never);
+    jest.spyOn(MongooseTaskRepository.prototype, 'listPage').mockRejectedValueOnce('list failure');
 
     const response = await api.get('/tasks');
 

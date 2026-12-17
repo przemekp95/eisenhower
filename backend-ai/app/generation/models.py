@@ -300,8 +300,11 @@ class ClassificationOutput(StrictFrozenModel):
     return self
 
 
+KNOWLEDGE_CLAIM_MAX_LENGTH = 1000
+
+
 class KnowledgeAnswerClaim(StrictFrozenModel):
-  statement: str = Field(..., min_length=1, max_length=1000)
+  statement: str = Field(..., min_length=1, max_length=KNOWLEDGE_CLAIM_MAX_LENGTH)
   citation_ids: list[str] = Field(..., min_length=1, max_length=12)
 
   @model_validator(mode="after")
@@ -354,7 +357,8 @@ class KnowledgeAnswerDecision(StrictFrozenModel):
 
 class KnowledgeGroundedAnswer(StrictFrozenModel):
   status: Literal["answered"]
-  answer: str = Field(..., min_length=1, max_length=4000)
+  # The entire provider answer becomes one claim. Reject invalid content at parse time.
+  answer: str = Field(..., min_length=1, max_length=KNOWLEDGE_CLAIM_MAX_LENGTH, pattern=r"\S")
   citation_id: str = Field(..., min_length=1, max_length=256)
   no_answer_reason: Literal["none"]
 

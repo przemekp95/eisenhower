@@ -75,12 +75,9 @@ class CanonicalStore:
     self.states = states
     self.project_queries = []
 
-  def project_documents(self, tenant_id, project_id=None):
+  def retrieval_states(self, tenant_id, project_id=None):
     self.project_queries.append((tenant_id, project_id))
-    return list(self.documents)
-
-  def retrieval_state(self, tenant_id, document_id):
-    return self.states.get((tenant_id, document_id))
+    return [self.states[(tenant_id, doc.document_id)] for doc in self.documents]
 
 
 def document(
@@ -180,7 +177,7 @@ def test_lexical_retriever_enforces_pending_tombstone_version_acl_and_scope_boun
 
 def test_lexical_canonical_store_failure_propagates_instead_of_falling_back():
   class UnavailableStore:
-    def project_documents(self, _tenant_id, _project_id=None):
+    def retrieval_states(self, _tenant_id, _project_id=None):
       raise RuntimeError("canonical store unavailable")
 
   retriever = CanonicalBm25Retriever(
@@ -307,6 +304,7 @@ def test_confidence_policy_preserves_supported_signal_paths(dense_hits, lexical_
     {"dense_top_min": 0.7, "strong_dense_top_min": 0.6},
     {"dense_margin_min": 1.1},
     {"lexical_top_min": 0.0},
+    {"weak_lexical_agreement_k": 0},
   ],
 )
 def test_confidence_policy_rejects_invalid_thresholds(kwargs):
@@ -402,6 +400,129 @@ class RecordingReranker:
     return self.scores
 
 
+@pytest.mark.parametrize(("text", "score"), [
+  ("Find EN-123 and PL-456", 0.9),
+  ("Find EN-123", 0.3),
+  ("Generic guidance", 0.3),
+])
+def test_rejected_evidence_never_calls_the_reranker(text, score):
+  hits = [hit("doc", "EN-123 and PL-456-A", score=score)]
+  reranker = RecordingReranker(scores=[0.99])
+  retriever = HybridRetriever(
+    DenseRetriever(hits), DenseRetriever(hits),
+    confidence_policy=RetrievalConfidencePolicy(), reranker=reranker,
+  )
+
+  assert retriever.retrieve(query(text)) == []
+  assert reranker.received is None
+
+
+def test_rejection_cannot_hide_scope_violations_in_weak_candidates():
+  foreign = hit("foreign", "irrelevant", tenant_id="other", score=0.1)
+  reranker = RecordingReranker(scores=[0.99])
+  retriever = HybridRetriever(
+    DenseRetriever([]), DenseRetriever([foreign]),
+    confidence_policy=RetrievalConfidencePolicy(), reranker=reranker,
+  )
+
+  with pytest.raises(CandidateScopeViolation):
+    retriever.retrieve(query("PL-456"))
+  assert reranker.received is None
+
+
+def lookup_retriever(*, titles=("Record EN-123",), reranker=None, confidence=True, pool_size=1):
+  dense = [hit(f"near-{i}", "Related topic EN-123-X", score=0.8) for i in range(5)]
+  lexical = [
+    hit(f"record-{i}", "Record contents", score=8.0).model_copy(update={"title": title})
+    for i, title in enumerate(titles)
+  ]
+  return HybridRetriever(
+    DenseRetriever(dense), DenseRetriever(lexical),
+    dense_rrf_weight=2, lexical_rrf_weight=1, fusion_mode="dbsf",
+    confidence_policy=RetrievalConfidencePolicy() if confidence else None,
+    reranker=reranker, reranker_candidate_limit=pool_size,
+  )
+
+
+@pytest.mark.parametrize("text", [
+  "en-123", "EN-123 for me.", "Find document EN-123.", "Pokaż mi kartę EN-123",
+  "Fetch record EN-123.", "Please look up EN-123.", "Open the file for EN-123.",
+  "Show me the document with ID EN-123.", "Wyświetl dokument EN-123, proszę.",
+  "Szukam karty o numerze EN-123.", "Proszę, otwórz wpis o kodzie EN-123.",
+  "LOOK UP   the entry with id EN-123, please!",
+  "Could you open the EN-123 document?", "Can I see the record marked EN-123?",
+  "Please fetch ticket EN-123.", "Get me the file numbered EN-123.",
+  "Otwórz proszę rekord EN-123.", "Czy możesz znaleźć zgłoszenie EN-123?",
+  "Chcę zobaczyć raport EN-123.", "Odszukaj dla mnie sprawę EN-123.",
+  "Odszukaj i otwórz EN-123.", "Przejdź do rekordu EN-123.",
+  "Znajdź i wyświetl kartę EN-123.", "Proszę przejść do dokumentu o kodzie EN-123.",
+  "Przejdź proszę do wpisu EN-123.", "Czy możesz przejść do karty EN-123?",
+  "Czy możesz znaleźć i otworzyć dokument EN-123?", "Wyszukaj i pokaż mi EN-123.",
+  "Znajdź wpis EN-123 i pokaż mi go.", "Please find EN-123 and open it.",
+  "Find and open EN-123.", "Please go to the record with ID EN-123.",
+  "Could you locate and show me the file EN-123?", "Navigate to EN-123.",
+])
+def test_direct_lookup_preserves_unique_lexical_title_outside_dense_results(text):
+  results = lookup_retriever().retrieve(query(text, limit=2))
+  assert [h.chunk_id for h in results] == ["record-0", "near-0"]
+
+
+def test_direct_lookup_reaches_bounded_reranker_before_final_limit():
+  reranker = RecordingReranker(scores=[0.8])
+  results = lookup_retriever(reranker=reranker).retrieve(query("EN-123", limit=1))
+  assert [h.chunk_id for h in results] == ["record-0"]
+  assert [h.chunk_id for h in reranker.received[1]] == ["record-0"]
+
+
+@pytest.mark.parametrize("text", [
+  "Find the deadline for EN-123", "Pokaż kartę EN-123 i jej koszt",
+  "EN-123 EN-456", "EN-123 EN-123", "How do I open EN-123?",
+  "Please look up the fee for EN-123.", "Open the file for EN-123 and EN-456.",
+  "Show me the document with ID EN-123 from March, please.",
+  "Szukam daty karty o numerze EN-123.", "Wyświetl dokument EN-123, proszę o kwotę.",
+  "Please fetch EN-123, please check its status.", "Please find EN-123 with ID EN-123.",
+  "Can I see the balance on EN-123?", "Could you open the EN-123 document if signed?",
+  "Czy możesz znaleźć termin zgłoszenia EN-123?", "Chcę zobaczyć raport EN-123 z marca.",
+  "Get me the access key for EN-123.", "Otwórz proszę rekord EN-123 tylko jeśli aktywny.",
+  "Odszukaj i otwórz EN-123, jeśli jest gotowy.", "Przejdź do terminu w EN-123.",
+  "Znajdź i wyświetl kwotę z EN-123.", "Przejdź do rekordu EN-123 i usuń go.",
+  "Czy możesz przejść do historii EN-123?", "Znajdź wpis EN-123 i pokaż mi jego cenę.",
+  "Please find EN-123 and open it if paid.", "Locate EN-123 and open EN-456.",
+  "Go to the deadline in EN-123.", "Find and open EN-123 and EN-456.",
+  "Locate and show me the price of EN-123.", "Navigate to EN-123 and sign it.",
+])
+def test_direct_lookup_does_not_promote_a_title_for_fact_or_comparison(text):
+  assert lookup_retriever().retrieve(query(text, limit=1)) == []
+
+
+def test_direct_lookup_still_abstains_when_reranker_removes_the_code():
+  retriever = lookup_retriever(reranker=RecordingReranker(scores=[0.1, 0.9]), pool_size=2)
+  assert retriever.retrieve(query("EN-123", limit=1)) == []
+
+
+def test_direct_lookup_requires_unique_title_and_confidence_policy():
+  ambiguous = lookup_retriever(titles=("EN-123", "Another EN-123"))
+  assert ambiguous.retrieve(query("EN-123", limit=1)) == []
+  legacy = lookup_retriever(confidence=False)
+  assert legacy.retrieve(query("EN-123", limit=1))[0].chunk_id == "near-0"
+
+
+def test_confident_hybrid_requires_all_requested_codes_after_reranking_and_limit():
+  hits = [
+    hit("first", "PL-1234 and PL-1234-Y", score=0.93),
+    hit("second", "Another procedure", score=0.75).model_copy(update={"title": "PL-123"}),
+  ]
+  retriever = HybridRetriever(
+    DenseRetriever(hits), DenseRetriever(hits),
+    confidence_policy=RetrievalConfidencePolicy(),
+    reranker=RecordingReranker(scores=[0.99, 0.1]),
+  )
+  text = "Porównaj pl-123 z PL-1234-Y."
+  assert retriever.retrieve(query(text, limit=1)) == []
+  assert [h.chunk_id for h in retriever.retrieve(query(text, limit=2))] == ["first", "second"]
+  assert retriever.retrieve(query("PL-1234-X")) == []
+
+
 def test_bounded_reranker_weight_blends_cross_encoder_with_fused_order():
   reranker = RecordingReranker(scores=[0.0, 1.0, 0.5])
 
@@ -456,8 +577,8 @@ def test_sensitive_value_requests_abstain_before_retrieval(text):
   retriever = HybridRetriever(dense, lexical)
 
   assert retriever.retrieve(query(text)) == []
-  assert dense.queries == []
-  assert lexical.queries == []
+  assert not dense.queries
+  assert not lexical.queries
 
 
 @pytest.mark.parametrize(
@@ -547,3 +668,246 @@ def test_bm25_field_weight_configuration_is_bounded(kwargs):
       chunking_engine=llama_chunking(),
       **kwargs,
     )
+
+
+def test_bm25_symmetric_code_variants_have_exactly_equal_scores():
+  # Every variant has the same document frequency, title length and body length.
+  # A difference of one ULP would outrank the canonical chunk ID tie breaker.
+  terms = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel"]
+  variants = [
+    hit(term, f"manual 123 {term} instructions", score=0.0).model_copy(
+      update={"title": f"manual 123 {term}"}
+    )
+    for term in terms
+  ]
+  for extra in range(1, 10):
+    background = [hit(f"extra-{i}", "manual background", score=0.0) for i in range(extra)]
+    scores = HybridRetrievalCore._bm25_scores(
+      "manual 123 " + " ".join(terms), variants + background,
+    )
+    assert scores["alpha"] > 0
+    assert len({scores[term] for term in terms}) == 1
+
+
+def test_confidence_policy_accepts_lexical_empty_only_at_strong_dense_top():
+  retriever = HybridRetriever(
+    DenseRetriever([hit("strong", "strong semantic match", score=0.62)]),
+    DenseRetriever([]),
+    confidence_policy=RetrievalConfidencePolicy(),
+  )
+
+  assert retriever.retrieve(query("unsupported semantic question"))
+
+
+def test_confidence_policy_rejects_lexical_empty_below_strong_dense_top():
+  retriever = HybridRetriever(
+    DenseRetriever([hit("weak", "weak semantic match", score=0.60)]),
+    DenseRetriever([]),
+    confidence_policy=RetrievalConfidencePolicy(),
+  )
+
+  assert retriever.retrieve(query("unsupported semantic question")) == []
+
+
+def test_confidence_policy_rejects_weak_lexical_path_without_dense_agreement():
+  # Run-v4 false-accept signature: flat dense margin plus a generic lexical
+  # surface match on documents the dense retriever never ranks.
+  retriever = HybridRetriever(
+    DenseRetriever([
+      hit("dense-a", "generic note", score=0.48, document_id="doc-a"),
+      hit("dense-b", "another generic note", score=0.47, document_id="doc-b"),
+    ]),
+    DenseRetriever([hit("lex-a", "generic", score=3.65, document_id="doc-x")]),
+    confidence_policy=RetrievalConfidencePolicy(),
+  )
+
+  assert retriever.retrieve(query("what is the leave policy?", limit=10)) == []
+
+
+def test_confidence_policy_accepts_weak_lexical_path_with_top_document_agreement():
+  retriever = HybridRetriever(
+    DenseRetriever([
+      hit("dense-a", "generic note", score=0.48, document_id="doc-shared"),
+      hit("dense-b", "another generic note", score=0.47, document_id="doc-b"),
+    ]),
+    DenseRetriever([hit("lex-a", "generic", score=3.65, document_id="doc-shared")]),
+    confidence_policy=RetrievalConfidencePolicy(),
+  )
+
+  assert retriever.retrieve(query("what is the leave policy?", limit=10))
+
+
+def test_confidence_policy_weak_lexical_agreement_may_appear_at_fifth_position():
+  retriever = HybridRetriever(
+    DenseRetriever([
+      hit("dense-1", "note", score=0.48, document_id="doc-1"),
+      hit("dense-2", "note", score=0.475, document_id="doc-2"),
+      hit("dense-3", "note", score=0.47, document_id="doc-3"),
+      hit("dense-4", "note", score=0.465, document_id="doc-4"),
+      hit("dense-5", "note", score=0.46, document_id="doc-5"),
+    ]),
+    DenseRetriever([hit("lex-5", "generic", score=3.26, document_id="doc-5")]),
+    confidence_policy=RetrievalConfidencePolicy(),
+  )
+
+  assert retriever.retrieve(query("what is the leave policy?", limit=10))
+
+
+def test_bm25_recalls_inflected_polish_query_terms_by_lemma():
+  # "zgłoszenie incydentu" and "zgłoszono incydent" share no surface token;
+  # only the lemma "zgłosić" links them, so plain \w+ tokenization misses.
+  morph_doc = document(
+    "morph-doc",
+    text="Zgłoszono incydent.",
+    title="Wydarzenie",
+  )
+  store = CanonicalStore(
+    [morph_doc],
+    {("tenant-a", "morph-doc"): CanonicalDocumentState(morph_doc, projection_pending=False)},
+  )
+  retriever = CanonicalBm25Retriever(
+    store,
+    embedding_version="minilm-v1",
+    chunking_engine=llama_chunking(),
+  )
+
+  ranked = retriever.retrieve(query("zgłoszenie incydentu", limit=5))
+
+  assert [item.document_id for item in ranked] == ["morph-doc"]
+
+
+def test_morph_tokenization_is_word_order_invariant():
+  # Morfeusz analyse() reports graph-node IDs, not character offsets; the
+  # covered-span bookkeeping must not let surface fallback tokens leak for
+  # already-lemmatized words, which would make BM25 depend on word order.
+  from collections import Counter
+
+  forward = Counter(HybridRetrievalCore._tokens("kot czyta dokumenty"))
+  reordered = Counter(HybridRetrievalCore._tokens("dokumenty czyta kot"))
+
+  assert forward == reordered
+
+
+def test_morph_tokenization_emits_one_lemma_per_word_without_surface_duplicates():
+  from collections import Counter
+
+  assert Counter(HybridRetrievalCore._tokens("kot czyta dokumenty")) == Counter(
+    {"kot": 1, "czytać": 1, "dokument": 1}
+  )
+
+
+def test_bm25_candidate_tokenization_is_cached_per_chunk_identity():
+  # The corpus is re-read and re-chunked on every query, so tokenizing it per
+  # query repeats identical Morfeusz work for identical chunk identities.
+  # Caching must not weaken the version boundary: a changed content_version
+  # (or text under the same version) must tokenize again, never reuse stale
+  # lemma counts. Only the query text is expected to tokenize per query.
+  seen: list[str] = []
+  original = HybridRetrievalCore._tokens
+
+  def counting_tokens(text: str):
+    seen.append(text)
+    return original(text)
+
+  HybridRetrievalCore._tokens = staticmethod(counting_tokens)
+  try:
+    doc = document("cache-doc", text="Zgloszono incydent na produkcji.", content_version="v1")
+    store = CanonicalStore(
+      [doc],
+      {("tenant-a", "cache-doc"): CanonicalDocumentState(doc, projection_pending=False)},
+    )
+    retriever = CanonicalBm25Retriever(
+      store,
+      embedding_version="minilm-v1",
+      chunking_engine=llama_chunking(),
+    )
+
+    first_query = "zgloszenie incydentu"
+    retriever.retrieve(query(first_query, limit=5))
+    first_round = list(seen)
+    # Everything except the query itself is candidate (title/text) tokenization.
+    candidate_first = [text for text in first_round if text != first_query]
+    assert candidate_first, "expected candidate tokenization on the first query"
+
+    second_query = "konfiguracja systemu"
+    retriever.retrieve(query(second_query, limit=5))
+    second_round = seen[len(first_round):]
+    candidate_second = [text for text in second_round if text != second_query]
+    assert candidate_second == [], (
+      "cached chunk identities must not be re-tokenized on the next query"
+    )
+    assert second_query in second_round, "the query itself must still be tokenized"
+
+    updated = doc.model_copy(update={
+      "text": "Zgloszono incydent na produkcji, ponownie.",
+      "content_version": "v2",
+    })
+    store.states[("tenant-a", "cache-doc")] = CanonicalDocumentState(
+      updated, projection_pending=False
+    )
+    third_query = "zgloszenie incydentu"
+    retriever.retrieve(query(third_query, limit=5))
+    third_round = seen[len(first_round) + len(second_round):]
+    candidate_third = [text for text in third_round if text != third_query]
+    assert candidate_third, (
+      "a changed content_version must invalidate the cached tokenization"
+    )
+  finally:
+    HybridRetrievalCore._tokens = staticmethod(original)
+
+
+def test_tokenizer_excludes_punctuation_only_analyses():
+  tokens = HybridRetrievalCore._tokens("When? dokumenty.")
+  assert "?" not in tokens and "." not in tokens
+  assert tokens == ["when", "dokument"]
+
+
+def test_punctuation_overlap_does_not_manufacture_lexical_agreement():
+  # Review finding I3: a shared question mark previously supplied the entire
+  # lexical agreement (BM25 3.85 >= 2.0) and produced a false acceptance.
+  # With punctuation excluded, query "When?" and document title "Where?" share
+  # no meaningful term, so the lexical score stays below the acceptance gate.
+  store = CanonicalStore(
+    [document("d1", title="Where?", text="location question")],
+    {("tenant-a", "d1"): CanonicalDocumentState(
+      document("d1", title="Where?", text="location question"),
+      projection_pending=False)},
+  )
+  lexical = CanonicalBm25Retriever(
+    store,
+    embedding_version="bge-m3-v1",
+    chunking_engine=llama_chunking(),
+  )
+  ranked = lexical.retrieve(query("When?", limit=5))
+  top = max((item.score for item in ranked), default=0.0)
+  policy = RetrievalConfidencePolicy(
+    dense_top_min=0.40, strong_dense_top_min=0.61, dense_margin_min=0.05,
+    lexical_top_min=2.0, weak_lexical_agreement_k=5)
+  # Punctuation-only overlap must not produce any lexical evidence.
+  assert top < policy.lexical_top_min
+  # Review scenario: dense scores 0.42/0.41 (margin below the strong gate),
+  # so acceptance depends entirely on lexical evidence. With punctuation
+  # excluded the lexical score is zero and the pair must be rejected.
+  dense_hits = [
+    hit("d1", "Where?", score=0.42, document_id="d1"),
+    hit("d2", "other", score=0.41, document_id="d2"),
+  ]
+  lexical_hits = [hit("d1", "Where?", score=top, document_id="d1")]
+  assert policy.accepts(dense_hits, lexical_hits) is False
+
+
+def test_multi_segment_polish_words_emit_no_duplicate_surface_tokens():
+  # Review finding I4: contiguous morphological segments of one orthographic
+  # word must not be re-added as surface tokens after lemma emission.
+  tokens = HybridRetrievalCore._tokens("Chciałbym abyśmy poszli.")
+  assert tokens == ["chcieć", "by", "być", "aby", "być", "pójść"]
+  assert "chciałbym" not in tokens and "abyśmy" not in tokens
+
+
+def test_multi_segment_forms_cover_clitics_and_conditionals():
+  # "Zrobiłbym" is one orthographic word split into morphological segments
+  # (zrobił/by/m); its lemma is emitted once and the surface form is not
+  # re-added. The Polish pronoun "to" lemmatizes to "ten".
+  tokens = HybridRetrievalCore._tokens("Zrobiłbym to.")
+  assert "zrobiłbym" not in tokens
+  assert tokens == ["zrobić", "by", "być", "ten"]

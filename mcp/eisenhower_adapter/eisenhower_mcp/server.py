@@ -10,9 +10,10 @@ from mcp.server import MCPServer
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from .http_client import EisenhowerApiClient
+from .http_client import ApiClientError, EisenhowerApiClient
 from .oidc import KeycloakJwtVerifier
 from .service import EisenhowerMcpService
 from .token_exchange import KeycloakTokenExchange
@@ -257,11 +258,16 @@ def _invoke_tool(tool_name: str, operation: Callable[[], ResultT]) -> ResultT:
     )
     try:
         result = operation()
-    except Exception:
+    except Exception as error:
         _record_tool(
             recorder, access_token, tool_name, "result", "error", request_id,
             tenant_id, actor_id,
         )
+        if isinstance(error, ApiClientError):
+            for status in (401, 403):
+                if str(error) == f"The Eisenhower API returned HTTP {status}":
+                    raise ToolError(f"HTTP {status}") from error
+            raise ToolError("Eisenhower API unavailable") from error
         raise
     _record_tool(
         recorder, access_token, tool_name, "result", "success", request_id,
@@ -517,6 +523,8 @@ def _remote_server_from_environment() -> MCPServer:
         auth=AuthSettings(
             issuer_url=values["MCP_OIDC_ISSUER"],
             resource_server_url=values["MCP_RESOURCE_SERVER_URL"],
+            # KeycloakJwtVerifier always validates aud. Also enforce the SDK resource check for URI audiences.
+            validate_token_resource=values["MCP_OIDC_AUDIENCE"] == values["MCP_RESOURCE_SERVER_URL"],
             required_scopes=["mcp:tools"],
         ),
     )

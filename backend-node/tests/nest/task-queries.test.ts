@@ -13,7 +13,7 @@ describe('Nest Fastify task queries', () => {
     process.env.OIDC_ISSUER = 'https://identity.example.com';
     process.env.OIDC_AUDIENCE = 'eisenhower-api';
     process.env.OIDC_JWKS_URL = 'https://identity.example.com/.well-known/jwks.json';
-    await startMongo();
+    await startMongo({ monitorCommands: true });
     app = await createNestApp({
       auditSink: { record: () => undefined },
       aiHealthChecker: async () => 'healthy',
@@ -187,4 +187,87 @@ describe('Nest Fastify task queries', () => {
       'other tenant delegation',
     ]);
   });
+
+  async function singleRead(path: string) {
+    const client = mongoose.connection.getClient();
+    const commands: string[] = [];
+    const record = (event: mongoose.mongo.CommandStartedEvent) => commands.push(event.commandName);
+    client.on('commandStarted', record);
+    try {
+      const response = await get(path);
+      expect(response.statusCode).toBe(200);
+      expect(commands).toEqual(['find']);
+      return response;
+    } finally {
+      client.off('commandStarted', record);
+    }
+  }
+
+  it.each(['/tasks', '/api/tasks/delegated'])(
+    'reads five and 200 visible tasks at %s in one MongoDB command per page',
+    async (path) => {
+      const when = new Date('2026-09-10T12:00:00Z');
+      const docs = Array.from({ length: 250 }, (_, i) => ({
+        _id: new mongoose.Types.ObjectId(i.toString(16).padStart(24, '0')),
+        title: String(i), tenantId: 'tenant-a', ownerId: 'owner-a',
+        lifecycleState: 'active', createdAt: when,
+        delegation: {
+          assigneeUserId: 'owner-a', displayLabel: 'Pat', handoffNote: '', status: 'offered',
+          offeredAt: when, statusUpdatedAt: when,
+        },
+      }));
+      await TaskModel.insertMany(docs.slice(0, 5));
+      const firstUrl = path === '/tasks' ? path + '?limit=200' : path;
+      const small = await singleRead(firstUrl);
+      expect(small.json().map((t: { title: string }) => t.title)).toEqual(['4', '3', '2', '1', '0']);
+      expect(small.headers['x-next-cursor']).toBeUndefined();
+
+      await TaskModel.insertMany(docs.slice(5));
+      const first = await singleRead(firstUrl);
+      const cursor = first.headers['x-next-cursor'];
+      expect(first.json()).toHaveLength(200);
+      expect(cursor).toMatch(/^[A-Za-z0-9_-]+$/);
+      expect(first.headers.link).toBe(`<?limit=200&cursor=${cursor}>; rel="next"`);
+      const second = await singleRead(path + '?limit=200&cursor=' + cursor);
+      expect(second.headers['x-next-cursor']).toBeUndefined();
+      expect(second.json()).toHaveLength(50);
+      expect([...first.json(), ...second.json()].map(t => t.title)).toEqual(docs.map(t => t.title).reverse());
+    },
+  );
+
+  it('resumes delegated work on status time across owners, enforcing tenant and lifecycle on continuation', async () => {
+    const earlier = new Date('2026-09-10T12:00:00Z');
+    const later = new Date('2026-09-11T12:00:00Z');
+    const delegated = {
+      tenantId: 'tenant-a', ownerId: 'owner-c', title: 'older', lifecycleState: 'completed',
+      delegation: {
+        assigneeUserId: 'owner-a', displayLabel: 'Pat', status: 'completed',
+        offeredAt: earlier, statusUpdatedAt: earlier,
+      },
+    };
+    await TaskModel.insertMany([
+      { ...delegated, ownerId: 'owner-b', title: 'newer', delegation: { ...delegated.delegation, statusUpdatedAt: later } },
+      delegated,
+      { ...delegated, tenantId: 'tenant-b' },
+      { ...delegated, deletedAt: earlier },
+      { ...delegated, lifecycleState: 'active' },
+      { ...delegated, delegation: { ...delegated.delegation, assigneeUserId: 'other' } },
+    ]);
+    const path = '/tasks/delegated?limit=1&lifecycle=completed';
+    const first = await singleRead(path);
+    expect(first.json().map((t: { title: string }) => t.title)).toEqual(['newer']);
+    const cursor = first.headers['x-next-cursor'];
+    expect(first.headers.link).toBe(`<?limit=1&lifecycle=completed&cursor=${cursor}>; rel="next"`);
+    const second = await singleRead(path + '&cursor=' + cursor);
+    expect(second.json().map((t: { title: string }) => t.title)).toEqual(['older']);
+    expect(second.headers.link).toBeUndefined();
+    expect((await get('/tasks?cursor=' + cursor)).statusCode).toBe(400);
+  });
+
+  it.each(['limit=0', 'limit=201', 'cursor=broken', 'cursor=a&cursor=b'])(
+    'rejects invalid delegated page parameters %s',
+    async query => {
+      expect((await get('/tasks/delegated?' + query)).statusCode).toBe(400);
+    },
+  );
 });

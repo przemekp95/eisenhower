@@ -24,6 +24,7 @@ from .errors import (
   GenerationProviderUnavailable,
   InvalidGenerationOutput,
 )
+from .identifiers import identifiers
 from .models import (
   GenerationRequest,
   KnowledgeAnswerRequest,
@@ -222,8 +223,19 @@ class OpenAICompatibleGenerationProvider:
       self.knowledge_prompt_version,
       request.language,
     )
+    # The single-citation prompt sees passage text, not the document title.
+    required = identifiers(request.task)
+    if required:
+      request = request.model_copy(update={
+        "context": [hit for hit in request.context if required <= identifiers(hit.text)],
+      })
     decision, rendered = self._complete(request, spec, KnowledgeAnswerDecision)
-    if decision.status == "insufficient_evidence":
+    grounded = None
+    if decision is not None and decision.status == "answered":
+      grounded, answer_prompt = self._complete(request, spec, KnowledgeGroundedAnswer)
+      if grounded is not None:
+        rendered = answer_prompt
+    if grounded is None:
       output = KnowledgeAnswerOutput(
         status="insufficient_evidence",
         answer=None,
@@ -232,9 +244,6 @@ class OpenAICompatibleGenerationProvider:
         no_answer_reason="insufficient_context",
       )
     else:
-      grounded, rendered = self._complete(
-        request, spec, KnowledgeGroundedAnswer
-      )
       output = KnowledgeAnswerOutput(
         status="answered",
         answer=grounded.answer,
@@ -254,12 +263,14 @@ class OpenAICompatibleGenerationProvider:
       model_id=spec.model_id,
       model_revision=spec.model_revision,
       schema_version=spec.output_schema_version,
-      input_tokens=rendered.input_tokens,
+      input_tokens=rendered.input_tokens if decision is not None else 0,
       context_chunk_ids=list(rendered.allowed_chunk_ids),
     )
 
   def _complete(self, request, spec, output_model):
     rendered = self.prompt_renderer.render(spec, request, output_model=output_model)
+    if isinstance(request, KnowledgeAnswerRequest) and not rendered.allowed_chunk_ids:
+      return None, rendered
     generation = spec.generation_config
     output_schema = deepcopy(output_model.model_json_schema())
     delta_requested = (
@@ -352,7 +363,9 @@ class OpenAICompatibleGenerationProvider:
       raise InvalidGenerationOutput("Inference provider rejected the generation contract") from error
     try:
       body = response.json()
-      content = body["choices"][0]["message"]["content"]
+      choice = body["choices"][0]
+      content = choice["message"]["content"]
+      finish_reason = choice.get("finish_reason")
       output = output_model.model_validate_json(content)
       allowed = set(rendered.allowed_chunk_ids)
       if output_model in {ClassificationOutput, KnowledgeAnswerOutput} and any(
@@ -376,7 +389,15 @@ class OpenAICompatibleGenerationProvider:
         raise ValueError("Generated answer citation is outside the rendered context")
       return output, rendered
     except (KeyError, IndexError, TypeError, ValueError) as error:
-      raise InvalidGenerationOutput("invalid inference provider output") from error
+      raise InvalidGenerationOutput(
+        "invalid inference provider output",
+        detail={
+          "stage": ("decision" if output_model is KnowledgeAnswerDecision
+                    else "grounded_answer"),
+          "finish_reason": finish_reason,
+          "reason": type(error).__name__,
+        },
+      ) from error
 
 # Compatibility import for existing opt-in live-vLLM checks. Application code uses
 # the vendor-neutral name above; vLLM remains one OpenAI-compatible implementation.
@@ -418,8 +439,10 @@ class CircuitBreakerGenerationProvider:
     try:
       result = getattr(self.provider, method)(request)
       with self._lock:
-        self.failures = 0
-        self.opened_at = None
+        # A local refusal gives no evidence that the remote provider recovered.
+        if not (isinstance(result, KnowledgeAnswerResult) and result.input_tokens == 0):
+          self.failures = 0
+          self.opened_at = None
         self._half_open_probe = False
       return result
     except GenerationProviderError:

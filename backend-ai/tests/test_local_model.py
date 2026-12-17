@@ -1,3 +1,5 @@
+import pytest
+import json
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -215,8 +217,9 @@ def test_production_startup_verifies_the_approved_pointer_digest(tmp_path: Path)
     local_model_approved_artifact_sha256=pointer_digest,
   )
   loader = LocalMiniLMClassifier(settings=approved_settings, encoder=FakeEncoder())
-  loader.ensure_ready(records())
-  assert loader.status()["ready"] is True
+  with pytest.raises(ModelNotReadyError, match="production evaluation"):
+    loader.ensure_ready(records())
+  assert not loader.status()["ready"]
 
   rejected_settings = Settings(
     training_data_path=training_settings.training_data_path,
@@ -516,7 +519,6 @@ def test_rejected_candidate_preserves_incumbent_artifact(tmp_path: Path):
     {"id": f"pl-{quadrant}", "language": "pl", "text": f"zadanie oceny {quadrant}", "quadrant": quadrant}
     for quadrant in range(4)
   ]
-  import json
   evaluation_path.write_text(json.dumps({"name": "strict-eval", "examples": evaluation_examples}), encoding="utf-8")
   gated_settings = Settings(
     training_data_path=initial_settings.training_data_path,
@@ -629,7 +631,6 @@ def test_expired_owner_approval_blocks_classifier_at_request_time(tmp_path: Path
 
 def test_production_profile_rejects_self_declared_development_evaluation(tmp_path: Path):
   evaluation_path = tmp_path / "evaluation.json"
-  import json
   evaluation_path.write_text(
     json.dumps(
       {
@@ -666,3 +667,160 @@ def test_production_profile_rejects_self_declared_development_evaluation(tmp_pat
     assert "quality gate" in str(issue)
   else:
     raise AssertionError("Development evaluation must not promote production artifacts")
+
+
+def test_production_loader_requires_bound_independent_evidence(tmp_path, monkeypatch):
+  from dataclasses import replace
+  path = tmp_path / "approved.json"
+  examples = [
+    dict(id=str(i), text=f"independent task {i}", quadrant=i % 4, language=("pl" if i < 120 else "en"))
+    for i in range(240)
+  ]
+  evidence = dict(annotator_a_sha256="a"*64, annotator_b_sha256="b"*64,
+                  pool_sha256="c"*64, evidence_manifest_sha256="d"*64,
+                  sample_count=240, cohen_kappa=0.9, raw_agreement=0.93)
+  governance = dict(status="approved", independent_from_training=True, frozen=True,
+                    independent_annotators=2, inter_annotator_agreement=0.9, annotation_evidence=evidence)
+  path.write_text(json.dumps(dict(examples=examples, governance=governance)))
+  digest = sha256(path.read_bytes()).hexdigest()
+  settings = build_settings(tmp_path)
+  trainer = LocalMiniLMClassifier(settings=settings, encoder=FakeEncoder())
+  candidate = dict(sample_count=240, macro_f1=0.92,
+                   calibration=dict(ece=0.03, brier=0.12, nll=0.21),
+                   per_class={str(i): dict(f1=0.92) for i in range(4)},
+                   by_language={lang: dict(macro_f1=0.92) for lang in ("pl", "en")})
+  report = dict(gate=dict(passed=True, reasons=[]), evaluation_profile="production",
+                evaluation_sha256=digest, governance_issues=[], candidate=candidate,
+                centroid_baseline=dict(macro_f1=0.8), incumbent=None,
+                semantic_leakage=dict(pairs_above_threshold=0, threshold=settings.local_model_semantic_leakage_threshold),
+                selective=dict(accepted_urgent_discards=0, discard_threshold=0.98, coverage=0.9, accepted_accuracy=0.95, threshold=settings.local_model_confidence_threshold))
+  monkeypatch.setattr(trainer, "_evaluate_candidate", lambda *args, **kwargs: report)
+  trainer.train(records())
+  production = replace(settings, app_env="production", auth_mode="oidc",
+                       local_model_evaluation_profile="production", evaluation_data_path=path,
+                       local_model_approved_evaluation_sha256=digest,
+                       local_model_approved_artifact_sha256=sha256(trainer.current_pointer_path.read_bytes()).hexdigest())
+  LocalMiniLMClassifier(settings=production, encoder=FakeEncoder()).ensure_ready(records())
+  from app.classifier_gate import production_metrics_pass
+  for invalid in (
+    {"semantic_leakage": {**report["semantic_leakage"], "pairs_above_threshold": -1}},
+    {"semantic_leakage": {**report["semantic_leakage"], "pairs_above_threshold": math.nan}},
+    {"selective": {**report["selective"], "threshold": 0.001}},
+    {"selective": {**report["selective"], "discard_threshold": 0.55}},
+    {"selective": {**report["selective"], "accepted_urgent_discards": 1}},
+    {"candidate": {**candidate, "macro_f1": math.nan}},
+    {"candidate": {**candidate, "by_language": {}}},
+    {"candidate": {**candidate, "per_class": {}}},
+    {"centroid_baseline": None},
+  ):
+    assert not production_metrics_pass(production, {**report, **invalid}, 240)
+  stricter = replace(production, local_model_minimum_macro_f1=0.95)
+  with pytest.raises(ModelNotReadyError, match="production evaluation"):
+    LocalMiniLMClassifier(settings=stricter, encoder=FakeEncoder()).ensure_ready(records())
+  path.write_text("{}")
+  with pytest.raises(ModelNotReadyError, match="production evaluation"):
+    LocalMiniLMClassifier(settings=production, encoder=FakeEncoder()).ensure_ready(records())
+
+
+def test_startup_does_not_report_ready_before_inference(tmp_path):
+  settings = build_settings(tmp_path)
+  LocalMiniLMClassifier(settings=settings, encoder=FakeEncoder()).train(records())
+
+  class UnavailableEncoder(FakeEncoder):
+    def encode(self, *args, **kwargs):
+      raise RuntimeError("encoder unavailable")
+
+  model = LocalMiniLMClassifier(settings=settings, encoder=UnavailableEncoder())
+  with pytest.raises(ModelNotReadyError, match="encoder unavailable"):
+    model.ensure_ready(records())
+  assert not model.status()["ready"]
+
+
+def test_hybrid_round_trip_and_encoder_integrity(tmp_path, monkeypatch):
+  from app.onnx_minilm import OnnxMiniLM
+
+  monkeypatch.setattr(OnnxMiniLM, "_load", lambda self: None)
+  monkeypatch.setattr(OnnxMiniLM, "encode", FakeEncoder().encode)
+  encoder_dir = tmp_path / "encoder"
+  encoder_dir.mkdir()
+  for name in ("encoder.onnx", "tokenizer.json"):
+    (encoder_dir / name).write_bytes(b"fixture")
+  settings = build_settings(tmp_path)
+  data = [
+    dict(row, text=f"{row['text']} example {i}", semantic_group_id=f"{j}-{i}")
+    for j, row in enumerate(records()) for i in range(3)
+  ]
+  trainer = LocalMiniLMClassifier(settings=settings, encoder=OnnxMiniLM(encoder_dir))
+  supplement = json.loads((Path(__file__).resolve().parents[1] / "benchmarks/context_training.json").read_text())
+  trainer.train(data + supplement)
+  current = LocalMiniLMClassifier(settings=settings)
+  current.ensure_ready(data)
+  assert not current.status()["data_stale"]
+  current._load_artifacts(expected_records=data)
+  with pytest.raises(ModelNotReadyError, match="different data"):
+    current._load_artifacts(expected_records=data[1:])
+  changed = LocalMiniLMClassifier(settings=settings)
+  changed.ensure_ready(data[1:])
+  assert changed.status()["data_stale"]
+  trainer.train(data)
+  tasks = [row["text"] for row in data[:5]]
+  expected = trainer.predict_many(tasks)
+  assert trainer.head_path.suffix == ".json"
+  loader = LocalMiniLMClassifier(settings=settings)
+  loader.ensure_ready(data)
+  assert loader.predict_many(tasks) == expected
+  assert [loader.predict(t) for t in tasks] == expected
+  assert loader.status()["name"] == "local-minilm-hybrid-int8"
+  assert loader._torch is None
+  import sys
+  from app.http.factory import create_app
+  from fastapi.testclient import TestClient
+  from app.store import TrainingStore
+
+  TrainingStore(settings.training_data_path).save(data)
+  monkeypatch.setenv("TORCH_NUM_THREADS", "2")
+  monkeypatch.setitem(sys.modules, "torch", None)
+  with TestClient(create_app(settings=settings)) as client:
+    assert client.get("/health/ready").status_code == 200
+    reply = client.post("/classify", json={"title": tasks[0]}, headers={"Authorization": "Bearer test-api-token"})
+    assert reply.status_code == 200
+    assert reply.json()["quadrant"] == expected[0].quadrant
+  for name in ("encoder.onnx", "tokenizer.json"):
+    path = loader.head_path.parent / name
+    saved = path.read_bytes()
+    path.write_bytes(b"corrupt")
+    with pytest.raises(ModelNotReadyError, match="checksum"):
+      LocalMiniLMClassifier(settings=settings).ensure_ready(data)
+    path.write_bytes(saved)
+
+
+def test_discard_requires_stronger_evidence_in_inference_and_evaluation(tmp_path, monkeypatch):
+  from app.evaluation import selective_classification_metrics
+  model = LocalMiniLMClassifier(settings=build_settings(tmp_path), encoder=FakeEncoder())
+  model.train(records())
+  rows = [[0.1, 0.1, 0.1, 0.7], [0.7, 0.1, 0.1, 0.1], [0.01, 0.005, 0.005, 0.98]]
+  monkeypatch.setattr("app.local_model.softmax_rows", lambda *_: rows)
+  outputs = model.predict_many(["one", "two", "three"])
+  assert [o.requires_confirmation for o in outputs] == [True, False, False]
+  metrics = selective_classification_metrics([0, 0, 3], [3, 0, 3], rows, threshold=0.55)
+  assert metrics["accepted_count"] == 2
+  assert metrics["accepted_accuracy"] == 1
+  assert metrics["discard_threshold"] == 0.98
+  assert selective_classification_metrics([3], [3], rows[-1:], threshold=0.99)["accepted_count"] == 0
+
+
+def test_active_panel_title_policy_survives_reload_and_rejected_retraining(tmp_path, monkeypatch):
+  settings = build_settings(tmp_path)
+  trainer = LocalMiniLMClassifier(settings=settings, encoder=FakeEncoder())
+  monkeypatch.setattr(trainer, "_evaluate_candidate", lambda *_: {"gate": {"passed": True}, "panel_slices": {}})
+  trainer.train(records())
+  reloaded = LocalMiniLMClassifier(settings=settings, encoder=FakeEncoder())
+  reloaded.ensure_ready(records())
+  monkeypatch.setattr(trainer, "_evaluate_candidate", lambda *_: {"gate": {"passed": False}})
+  assert trainer.train(records())["promoted"] is False
+  tasks = ["a", "a\nContext: ", "a\nContext: due now", "b", "c", "d\nContext: optional"]
+  rows = [[.97999, .02001, 0, 0]] * 3 + [[.98, .02, 0, 0], [0, 0, .03, .97], [0, 0, .03, .97]]
+  monkeypatch.setattr("app.local_model.softmax_rows", lambda *_: rows)
+  for model in (trainer, reloaded):
+    out = model.predict_many(tasks, limit=0)
+    assert [o.requires_confirmation for o in out] == [True, True, False, False, True, True]

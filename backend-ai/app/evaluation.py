@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections import Counter
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 from copy import deepcopy
@@ -211,6 +212,8 @@ def load_evaluation_dataset(path: Path, *, training_texts: list[str]) -> dict[st
     raise ValueError("Evaluation dataset must contain a non-empty examples list.")
 
   training_keys = {normalize_text(text) for text in training_texts if text.strip()}
+  panel = (payload.get("governance") or {}).get("approval_kind") == "machine-panel-v1"
+  training_titles = {normalize_text(text.split("\nContext: ", 1)[0]) for text in training_texts} if panel else set()
   seen_ids: set[str] = set()
   seen_texts: set[str] = set()
   normalized_examples: list[dict[str, Any]] = []
@@ -228,7 +231,7 @@ def load_evaluation_dataset(path: Path, *, training_texts: list[str]) -> dict[st
       raise ValueError("Evaluation texts must be present and unique.")
     if quadrant not in CLASS_IDS:
       raise ValueError("Evaluation quadrants must be in range 0..3.")
-    if text_key in training_keys:
+    if text_key in training_keys or normalize_text(text.split("\nContext: ", 1)[0]) in training_titles:
       raise ValueError(f"Evaluation example {example_id} overlaps training data.")
     seen_ids.add(example_id)
     seen_texts.add(text_key)
@@ -256,6 +259,110 @@ def load_evaluation_dataset(path: Path, *, training_texts: list[str]) -> dict[st
   }
 
 
+PANEL_MODELS = ("Gemma4-26B", "Qwen3.5-27B-GGUF", "gpt-oss-20b-mxfp4-GGUF")
+
+
+def stable_ballots(votes, repeats):
+  """Combine three permutations of the same reviewer without increasing its weight."""
+  reviewer = PANEL_MODELS[2]
+  first = votes[reviewer]
+  if not isinstance(repeats, list) or len(repeats) != 2 or not first:
+    raise ValueError("Expected two additional full reviewer passes.")
+  for ballot in [first, *repeats]:
+    if (not isinstance(ballot, dict) or set(ballot) != set(first)
+        or any(not isinstance(v, int) or isinstance(v, bool) or v not in CLASS_IDS for v in ballot.values())):
+      raise ValueError("Invalid repeat ballot.")
+  left, right = repeats
+  splits = sum(len({v, left[k], right[k]}) == 3 for k, v in first.items())
+  if splits * 20 > len(first):
+    raise ValueError("Repeated reviewer is unstable on more than 5% of tasks.")
+  # Retain the first vote on three-way splits. Never omit difficult examples.
+  combined = {k: left[k] if left[k] == right[k] else v for k, v in first.items()}
+  return {**votes, reviewer: combined}
+
+
+def _repeat_audit(original, effective, repeats):
+  reviewer = PANEL_MODELS[2]
+  first, second, third = original[reviewer], *repeats
+  agreements = []
+  for other in PANEL_MODELS[:2]:
+    pair = annotation_agreement(original[other], first)
+    pair.pop("disagreement_ids")
+    agreements.append(pair)
+  counts = Counter(len({v, second[k], third[k]}) for k, v in first.items())
+  return {
+    "reviewer": reviewer, "first_pass_agreement": agreements,
+    "unanimous": counts[1], "three_way_splits": counts[3],
+    "changed": sum(v != effective[reviewer][k] for k, v in first.items()),
+  }
+
+
+def freeze_panel(rows, votes, generator, *, repeats=None):
+  """Rebuild machine evidence from the full blind pool, including abstentions."""
+  if (not isinstance(generator, str) or not generator.strip()
+      or generator.strip().casefold() in {model.casefold() for model in PANEL_MODELS}
+      or set(votes) != set(PANEL_MODELS)):
+    raise ValueError("A separate generator and three distinct panel models are required.")
+  ids = {row["id"] for row in rows}
+  if len(ids) != len(rows) or any(set(ballot) != ids for ballot in votes.values()):
+    raise ValueError("Every reviewer must cover the same unique pool.")
+  panel = {"rows": rows, "votes": votes, "generator": generator}
+  if repeats is not None:
+    panel["repeats"] = repeats
+    votes = stable_ballots(votes, repeats)
+  audit = {} if repeats is None else {"repeat_audit": _repeat_audit(panel["votes"], votes, repeats)}
+  agreements = []
+  weak = []
+  for left, right in combinations(PANEL_MODELS, 2):
+    pair = annotation_agreement(votes[left], votes[right])
+    agreements.append(pair)
+    if min(pair["raw_agreement"], pair["cohen_kappa"]) < 0.80:
+      weak.append(f"{left} / {right} (raw={pair['raw_agreement']}, kappa={pair['cohen_kappa']})")
+  if weak:
+    raise ValueError("Weak pairwise reviewer agreement. " + ", ".join(weak))
+  if len({normalize_text(row["context"]) for row in rows}) < 240:
+    raise ValueError("Require at least 240 distinct contexts to exclude template repetition.")
+  examples = []
+  seen = set()
+  for row in rows:
+    key = row["id"]
+    task, context = row["task"].strip(), row["context"].strip()
+    text = f"{task}\nContext: {context}"
+    normalized = normalize_text(text)
+    if not key.strip() or not task or not context or "\nContext: " in task:
+      raise ValueError("Invalid panel identifier, title or description.")
+    if normalized in seen or row["language"] not in {"pl", "en"} or len(text) > 500:
+      raise ValueError("Invalid or duplicate panel example.")
+    seen.add(normalized)
+    label, count = Counter(ballot[key] for ballot in votes.values()).most_common(1)[0]
+    if count >= 2:
+      examples.append({"id": key, "language": row["language"], "text": text,
+                       "quadrant": label, "semantic_group_id": key})
+  counts = Counter((item["language"], item["quadrant"]) for item in examples)
+  if (len(examples) < max(240, len(rows) * 0.95)
+      or any(counts[lang, q] < 30 for lang in ("pl", "en") for q in CLASS_IDS)):
+    raise ValueError("Insufficient majority support or language/class representation.")
+  return {
+    "name": "local-panel-v1",
+    "governance": {
+      "approval_kind": "machine-panel-v1", "frozen": True,
+      "panel": panel, **audit,
+      "pairwise_agreement": agreements,
+    },
+    "examples": examples,
+  }
+
+
+def _panel_issues(dataset):
+  try:
+    rebuilt = freeze_panel(**dataset["governance"]["panel"])
+    if all(dataset[key] == value for key, value in rebuilt.items()):
+      return []
+  except (KeyError, ValueError, TypeError, AttributeError):
+    pass
+  return [{"code": "invalid_machine_panel_evidence"}]
+
+
 def evaluation_governance_issues(
   dataset: dict[str, Any],
   *,
@@ -270,6 +377,8 @@ def evaluation_governance_issues(
     return []
 
   governance = dataset.get("governance") or {}
+  if "panel" in governance or governance.get("approval_kind") == "machine-panel-v1":
+    return _panel_issues(dataset)
   examples = dataset.get("examples") or []
   issues: list[dict[str, Any]] = []
   if governance.get("status") != "approved":
@@ -391,6 +500,16 @@ def semantic_leakage_report(
   }
 
 
+def panel_threshold(threshold: float, *, title: bool) -> float:
+  """Require stronger evidence for a panel model without task context."""
+  return max(threshold, .98) if title else threshold
+
+
+def decision_threshold(quadrant: int, threshold: float) -> float:
+  """Require stronger evidence before suggesting that a task can be discarded."""
+  return max(threshold, 0.98) if quadrant == 3 else threshold
+
+
 def selective_classification_metrics(
   labels: list[int],
   predictions: list[int],
@@ -401,8 +520,21 @@ def selective_classification_metrics(
   if not (len(labels) == len(predictions) == len(probabilities)) or not labels:
     raise ValueError("Selective metrics require matching non-empty inputs.")
   accepted_indices = [
-    index for index, row in enumerate(probabilities) if max(float(value) for value in row) >= threshold
+    index for index, (prediction, row) in enumerate(zip(predictions, probabilities))
+    if float(row[prediction]) >= decision_threshold(prediction, threshold)
   ]
+  return selective_decision_metrics(labels, predictions, probabilities, accepted_indices, threshold=threshold)
+
+
+def selective_decision_metrics(
+  labels: list[int],
+  predictions: list[int],
+  probabilities: list[list[float]],
+  accepted_indices: list[int],
+  *,
+  threshold: float,
+) -> dict[str, Any]:
+  """Summarize actual decisions, including decisions made before rounding scores."""
   rejected_count = len(labels) - len(accepted_indices)
   accepted_accuracy = None
   accepted_macro_f1 = None
@@ -415,6 +547,10 @@ def selective_classification_metrics(
     accepted_macro_f1 = metrics["macro_f1"]
   return {
     "threshold": threshold,
+    "discard_threshold": decision_threshold(3, threshold),
+    "accepted_urgent_discards": sum(
+      labels[i] == 0 and predictions[i] == 3 for i in accepted_indices
+    ),
     "coverage": round(len(accepted_indices) / len(labels), 6),
     "confirmation_rate": round(rejected_count / len(labels), 6),
     "accepted_count": len(accepted_indices),
@@ -714,3 +850,20 @@ def _expected_calibration_error(
     accuracy = sum(1 for item in bucket if item[1]) / len(bucket)
     ece += (len(bucket) / len(labels)) * abs(accuracy - average_confidence)
   return ece
+
+
+def conservative_training_group_ids(records: list[dict[str, Any]]) -> list[str]:
+  """Pair same-position PL/EN examples so likely translations never cross CV folds."""
+  positions: dict[tuple[int, str], int] = {}
+  result: list[str] = []
+  for index, record in enumerate(records):
+    explicit = str(record.get("semantic_group_id", "")).strip()
+    if explicit:
+      result.append(explicit)
+      continue
+    language = str(record.get("language", "unknown"))
+    key = (int(record["quadrant"]), language)
+    position = positions.get(key, 0)
+    positions[key] = position + 1
+    result.append(f"paired-{record['quadrant']}-{position}" if language in {"en", "pl"} else f"item-{index}")
+  return result
