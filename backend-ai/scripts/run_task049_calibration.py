@@ -27,7 +27,7 @@ from app.rag.adapters import SentenceTransformerEmbeddingProvider
 from app.rag.canonical import CanonicalIngestionApplication, CanonicalRetriever
 from app.rag.collections import QdrantCollectionManager
 from app.rag.golden_runner import RetrievalGoldenRunner
-from app.rag.llm_verification import pair_retrieval_and_answer
+from app.rag.llm_verification import apply_paired_evidence, pair_retrieval_and_answer
 from app.rag.hybrid import CanonicalBm25Retriever
 from app.rag.llamaindex_engine import LlamaIndexChunkingEngine
 from app.rag.mongo_document_store import MongoCanonicalDocumentStore
@@ -259,7 +259,7 @@ def run_calibration(
         list(dataset.cases), candidates[selected_candidate], generator, k=5,
       )
       selected_report = reports[selected_candidate]
-      selected_report.update(paired)
+      apply_paired_evidence(selected_report, paired)
       selected_report["metrics"]["latency_ms"]["p95"] = _paired_p95(
         paired["total_latencies_ms"].values())
       selected_report["mode"] = "retrieval_plus_llm"

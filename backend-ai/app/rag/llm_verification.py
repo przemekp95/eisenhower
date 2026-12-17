@@ -16,6 +16,21 @@ from .models import AccessScope, KnowledgeAnswerRequest, RetrievalQuery
 from .ports import Retriever
 
 
+def apply_paired_evidence(report: dict, paired: dict) -> dict:
+  """Bind paired evidence onto a golden-run report as one evidence source.
+
+  The paired phase re-measures retrieval under LLM load, so its per-case
+  retrieval time can exceed the retrieval-only golden-run ``latency_ms``.
+  retrieval_stage_p95 requires ``0 < retrieval <= row latency``; binding each
+  row's latency to the paired total keeps both stage budgets on identical,
+  self-consistent evidence instead of two contradictory measurements.
+  """
+  report.update(paired)
+  for row in report["cases"]:
+    row["latency_ms"] = paired["total_latencies_ms"][row["case_id"]]
+  return report
+
+
 def pair_retrieval_and_answer(
   cases, retriever: Retriever, generator, *, k: int = 5,
   clock: Callable[[], float] = perf_counter,

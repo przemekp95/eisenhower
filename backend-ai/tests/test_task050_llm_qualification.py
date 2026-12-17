@@ -484,3 +484,28 @@ def test_build_generator_passes_explicit_timeouts():
   finally:
     cli.OpenAICompatibleGenerationProvider = original
   assert captured.get("read_timeout_seconds", 15.0) >= 60.0
+
+
+def test_apply_paired_evidence_binds_rows_to_paired_totals():
+  """Golden-run row latencies must not contradict the paired re-measurement.
+
+  The paired phase re-measures retrieval under LLM load, so its per-case
+  retrieval time can exceed the retrieval-only golden-run latency. Binding
+  each row's latency to the paired total makes retrieval_stage_p95's
+  0 < retrieval <= row invariant hold on a single evidence source.
+  """
+  from app.rag.llm_verification import apply_paired_evidence, pair_retrieval_and_answer
+  cases = make_cases(4)
+  paired = pair_retrieval_and_answer(
+    cases, FakeRetriever([_hit()]), FakeGenerator(), k=5,
+    clock=FixedClock(step=0.01))
+  report = {"cases": [
+    {"case_id": c.case_id, "latency_ms": 1.0}  # stale golden-run timings
+    for c in cases]}
+  report.update(paired)
+  apply_paired_evidence(report, paired)
+  for row in report["cases"]:
+    assert row["latency_ms"] == paired["total_latencies_ms"][row["case_id"]]
+  stage = retrieval_stage_p95(
+    {"semantic_verifier": paired["semantic_verifier"]}, [report])
+  assert stage is not None and stage > 0
