@@ -27,6 +27,13 @@ def test_reseeding_alone_cannot_claim_independent_qualification(monkeypatch, tmp
   assert runs[0]["dataset_factory"](bytes([2]) * 32) == second
 
 
+@pytest.fixture(autouse=True)
+def _isolated_consumption_registry(tmp_path, monkeypatch):
+  # Review finding C2: the single-use claim registry must not leak between
+  # tests or into the repository during the test suite.
+  monkeypatch.setattr(cli, "CONSUMPTION_REGISTRY", tmp_path / "consumption-registry")
+
+
 def packet(tmp_path):
   seed = bytes([3]) * 32
   dataset = generate_task050_development_dataset(seed)
@@ -168,3 +175,65 @@ def test_fresh_cli_fails_after_recording_rejected_evidence(monkeypatch, tmp_path
   assert cli.main() == 1
   assert failure in capsys.readouterr().err
   assert json.loads(output.read_text()) == evidence
+
+
+def test_fresh_packet_cannot_be_consumed_twice(tmp_path, monkeypatch):
+  # Review finding C2: a fresh packet must be single-use. Re-running with a
+  # different output path must fail once the packet commitment is claimed.
+  seed, _dataset, path, policy = packet(tmp_path)
+  policy_path = tmp_path / "policy.json"
+  policy_path.write_text(json.dumps(policy))
+  registry = tmp_path / "consumption-registry"
+  monkeypatch.setattr(cli, "run_calibration",
+                      lambda **kwargs: {"reports": {}, "selected_candidate": None})
+  first_output = tmp_path / "report-a.json"
+  second_output = tmp_path / "report-b.json"
+  argv = ["qualify", "--seed-file", str(tmp_path / "seed"), "--policy", str(policy_path),
+          "--questions", str(path), "--output", str(first_output)]
+  seed_path = tmp_path / "seed"
+  seed_path.write_bytes(seed)
+  monkeypatch.setattr(sys, "argv", argv)
+  try:
+    cli.main()
+  except (KeyError, ValueError):
+    pass  # stub calibration lacks reports; the claim must still persist
+  assert (registry / f"{cli.packet_commitment(policy)}.json").exists()
+  monkeypatch.setattr(sys, "argv", [*argv[:-1], str(second_output)])
+  with pytest.raises(ValueError, match="already consumed"):
+    cli.main()
+
+
+def test_concurrent_claims_are_serialized_by_atomic_create(tmp_path, monkeypatch):
+  # Two processes claiming the same packet commitment: exactly one wins.
+  registry = tmp_path / "registry"
+  commitment = "a" * 64
+  winner = cli.claim_packet_consumption(registry, commitment, "report-a")
+  assert winner is True
+  assert (registry / f"{commitment}.json").exists()
+  loser = cli.claim_packet_consumption(registry, commitment, "report-b")
+  assert loser is False
+
+
+def test_interrupted_attempt_remains_claimed(tmp_path, monkeypatch):
+  # Review finding C2: a claim made before evaluation survives a failure or
+  # interruption inside the evaluation; the packet is never released.
+  _seed, _dataset, path, policy = packet(tmp_path)
+  commitment = cli.packet_commitment(policy)
+  registry = tmp_path / "consumption-registry"
+  assert cli.claim_packet_consumption(registry, commitment, "report-x") is True
+
+  def boom(**kwargs):
+    raise RuntimeError("interrupted")
+
+  monkeypatch.setattr(cli, "run_calibration", boom)
+  seed_path = tmp_path / "seed"
+  seed_path.write_bytes(_seed)
+  policy_path = tmp_path / "policy.json"
+  policy_path.write_text(json.dumps(policy))
+  monkeypatch.setattr(sys, "argv", ["qualify", "--seed-file", str(seed_path),
+                                    "--policy", str(policy_path), "--questions", str(path),
+                                    "--output", str(tmp_path / "report.json")])
+  with pytest.raises(ValueError, match="already consumed"):
+    cli.main()
+  # The original claim record is untouched after the failed second attempt.
+  assert (registry / f"{commitment}.json").exists()

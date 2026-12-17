@@ -26,6 +26,37 @@ from app.rag.task049_evaluation import (
 
 
 POLICIES = PROJECT_ROOT / "evaluation/retrieval-task050-v1"
+CONSUMPTION_REGISTRY = PROJECT_ROOT / "evaluation/retrieval-task050-v1/consumption"
+
+
+def packet_commitment(policy: dict) -> str:
+  """Immutable identity of a fresh packet: seed + frozen questions commitment."""
+  return sha256(
+    "\x1f".join((
+      str(policy.get("qualification_seed_sha256")),
+      str(policy.get("questions_sha256")),
+    )).encode("utf-8"),
+  ).hexdigest()
+
+
+def claim_packet_consumption(registry: Path, commitment: str, output: Path) -> bool:
+  """Atomically claim a fresh packet so it can never be evaluated twice.
+
+  Review finding C2: file exclusivity on the output path alone allowed the
+  same seed/questions/policy to be re-run under a different output filename
+  or by concurrent processes. The claim is keyed by the packet commitment,
+  created with O_EXCL so exactly one caller wins, and retained after failed
+  or interrupted attempts.
+  """
+  registry.mkdir(parents=True, exist_ok=True)
+  record = registry / f"{commitment}.json"
+  try:
+    handle = record.open("x", encoding="utf-8")
+  except FileExistsError:
+    return False
+  with handle:
+    json.dump({"packet_commitment": commitment, "output": str(output)}, handle)
+  return True
 
 
 def _same_policy(actual, expected):
@@ -116,6 +147,15 @@ def main() -> int:
   check_policy(policy, replay=args.replay)
   factory = (generate_task050_development_dataset if args.replay else
              partial(qualification_dataset, policy=policy, path=args.questions))
+  if not args.replay:
+    # Single-use enforcement (review C2): claim the packet before any
+    # evaluation work; the claim survives failures and interrupts.
+    commitment = packet_commitment(policy)
+    if not claim_packet_consumption(CONSUMPTION_REGISTRY, commitment, args.output):
+      raise ValueError(
+        "Fresh qualification packet already consumed: "
+        f"{commitment} (see {CONSUMPTION_REGISTRY})"
+      )
   result = run_calibration(
     expected_policy_sha256=sha256(raw).hexdigest(),
     repository_root=args.repository_root.resolve(),
