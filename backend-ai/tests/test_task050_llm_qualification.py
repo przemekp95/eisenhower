@@ -464,6 +464,61 @@ def test_calibration_pairs_after_selection_and_recomputes_p95(tmp_path):
   assert stage is not None and stage > 0
 
 
+class DegenerateGenerator(FakeGenerator):
+  """Fails with a typed generation error for designated task texts."""
+
+  def __init__(self, *, failing_tasks, **kwargs):
+    super().__init__(**kwargs)
+    self.failing_tasks = set(failing_tasks)
+    self.attempts = []
+
+  def answer(self, request):
+    from app.rag.errors import InvalidGenerationOutput
+    self.attempts.append(request.task)
+    if request.task in self.failing_tasks:
+      error = InvalidGenerationOutput("invalid inference provider output")
+      error.detail = {"stage": "decision", "finish_reason": "length",
+                      "reason": "expecting value"}
+      raise error
+    return super().answer(request)
+
+
+def test_pair_phase_reports_every_degenerate_case_without_crashing_early():
+  """A truncated generation must not abort the phase before the remaining
+  cases are measured: the formal run needs the full failure list, not the
+  first one, to triage a degenerate verifier."""
+  from app.rag.errors import InvalidGenerationOutput
+  from app.rag.llm_verification import pair_retrieval_and_answer
+  cases = make_cases(4)
+  degenerate = {cases[1].task, cases[3].task}
+  generator = DegenerateGenerator(failing_tasks=degenerate)
+  with pytest.raises(InvalidGenerationOutput) as excinfo:
+    pair_retrieval_and_answer(cases, FakeRetriever([_hit()]), generator, k=5,
+                              clock=FixedClock(step=0.01))
+  error = excinfo.value
+  detail = error.detail
+  assert set(detail["case_ids"]) == {cases[1].case_id, cases[3].case_id}
+  assert detail["reason"] == "degenerate_generation"
+  assert detail["attempts"] == 4  # every case was answered exactly once
+  assert len(generator.attempts) == 4
+
+
+def test_pair_phase_keeps_first_error_detail_when_one_case_fails():
+  """Single failure keeps the provider's own stage/finish_reason detail for
+  triage instead of a generic message."""
+  from app.rag.errors import InvalidGenerationOutput
+  from app.rag.llm_verification import pair_retrieval_and_answer
+  cases = make_cases(2)
+  generator = DegenerateGenerator(failing_tasks={cases[0].task})
+  with pytest.raises(InvalidGenerationOutput) as excinfo:
+    pair_retrieval_and_answer(cases, FakeRetriever([_hit()]), generator, k=5,
+                              clock=FixedClock(step=0.01))
+  detail = excinfo.value.detail
+  assert detail["case_ids"] == [cases[0].case_id]
+  assert detail["stage"] == "decision"
+  assert detail["finish_reason"] == "length"
+
+
 def test_build_generator_passes_explicit_timeouts():
   """Long generations need timeouts above the 15 s default at ~25 tok/s."""
   import os

@@ -370,6 +370,28 @@ def test_vllm_adapter_rejects_empty_truncated_semantically_invalid_or_foreign_ou
     provider.generate(request)
 
 
+def test_vllm_adapter_invalid_output_error_carries_stage_and_finish_reason():
+  """A truncated or malformed generation must stay triageable: the typed
+  error names the failing stage and the provider's finish reason without
+  embedding raw model output."""
+  content = '{"status": "insufficient_evidence"\n'  # truncated JSON, like the frozen-seed degeneration
+
+  def handler(request):
+    return httpx.Response(200, json={"choices": [
+      {"message": {"content": content}, "finish_reason": "length"}]})
+
+  provider = knowledge_provider(handler)
+  request = KnowledgeAnswerRequest(
+    task="Jak wygenerować klucz?", language="pl",
+    context=[_hit("chunk-1", "Klucz wymaga zatwierdzenia.", 0.9)])
+  with pytest.raises(InvalidGenerationOutput) as excinfo:
+    provider.answer(request)
+  assert excinfo.value.detail["stage"] == "decision"
+  assert excinfo.value.detail["finish_reason"] == "length"
+  assert excinfo.value.detail["reason"]
+  assert "status" not in str(excinfo.value)  # no raw content leak
+
+
 @pytest.mark.parametrize(
   ("failure", "message"),
   [

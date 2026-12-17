@@ -363,7 +363,9 @@ class OpenAICompatibleGenerationProvider:
       raise InvalidGenerationOutput("Inference provider rejected the generation contract") from error
     try:
       body = response.json()
-      content = body["choices"][0]["message"]["content"]
+      choice = body["choices"][0]
+      content = choice["message"]["content"]
+      finish_reason = choice.get("finish_reason")
       output = output_model.model_validate_json(content)
       allowed = set(rendered.allowed_chunk_ids)
       if output_model in {ClassificationOutput, KnowledgeAnswerOutput} and any(
@@ -387,7 +389,15 @@ class OpenAICompatibleGenerationProvider:
         raise ValueError("Generated answer citation is outside the rendered context")
       return output, rendered
     except (KeyError, IndexError, TypeError, ValueError) as error:
-      raise InvalidGenerationOutput("invalid inference provider output") from error
+      raise InvalidGenerationOutput(
+        "invalid inference provider output",
+        detail={
+          "stage": ("decision" if output_model is KnowledgeAnswerDecision
+                    else "grounded_answer"),
+          "finish_reason": finish_reason,
+          "reason": type(error).__name__,
+        },
+      ) from error
 
 # Compatibility import for existing opt-in live-vLLM checks. Application code uses
 # the vendor-neutral name above; vLLM remains one OpenAI-compatible implementation.

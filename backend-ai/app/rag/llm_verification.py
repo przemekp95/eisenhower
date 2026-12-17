@@ -12,6 +12,7 @@ from __future__ import annotations
 from time import perf_counter
 from typing import Callable
 
+from .errors import InvalidGenerationOutput
 from .models import AccessScope, KnowledgeAnswerRequest, RetrievalQuery
 from .ports import Retriever
 
@@ -51,6 +52,7 @@ def pair_retrieval_and_answer(
   retrieval_timings: dict[str, float] = {}
   total_timings: dict[str, float] = {}
   identities: set[tuple[str, str]] = set()
+  degenerate: list[tuple[str, dict]] = []
   for case in cases:
     scope = AccessScope(
       tenant_id=case.tenant_id,
@@ -68,15 +70,36 @@ def pair_retrieval_and_answer(
     retrieval_ended = clock()
     retrieval_ms = max(0.0, (retrieval_ended - retrieval_started) * 1000)
     retrieval_timings[case.case_id] = round(retrieval_ms, 6)
-    result = generator.answer(KnowledgeAnswerRequest(
-      task=case.task,
-      context=list(hits),
-      language=case.language,
-    ))
+    try:
+      result = generator.answer(KnowledgeAnswerRequest(
+        task=case.task,
+        context=list(hits),
+        language=case.language,
+      ))
+    except InvalidGenerationOutput as error:
+      # A degenerate generation (e.g. truncated JSON under a frozen seed) is
+      # deterministic, so retrying cannot help; the phase must still measure
+      # every remaining case and then fail closed with the full list, not the
+      # first one, so a 20-minute run stays triageable.
+      detail = getattr(error, "detail", None)
+      degenerate.append((case.case_id, detail if isinstance(detail, dict) else {}))
+      continue
     total_ended = clock()
     total_ms = max(retrieval_ms, (total_ended - retrieval_started) * 1000)
     total_timings[case.case_id] = round(total_ms, 6)
     identities.add((result.model_id, result.model_revision))
+  if degenerate:
+    error = InvalidGenerationOutput(
+      "degenerate generation output in paired qualification: "
+      + ", ".join(case_id for case_id, _ in degenerate))
+    first = degenerate[0][1]
+    error.detail = {
+      "reason": "degenerate_generation",
+      "case_ids": [case_id for case_id, _ in degenerate],
+      "attempts": len(cases),
+      **{key: first[key] for key in ("stage", "finish_reason") if key in first},
+    }
+    raise error
   if len(identities) != 1:
     raise ValueError(
       f"LLM verifier model identity drifted during the paired measurement: "
