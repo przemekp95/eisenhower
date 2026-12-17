@@ -485,3 +485,33 @@ def test_consumption_registry_override_is_recorded_in_the_claim(tmp_path, monkey
     tmp_path / "reg", "b" * 64, "report.json", durable=True) is True
   record = json.loads((tmp_path / "reg" / f"{'b' * 64}.json").read_text())
   assert record["durable_registry"] is True
+
+
+def test_concurrent_claims_race_with_exactly_one_winner(tmp_path):
+  # Review finding M3: the previous test only claimed sequentially, which an
+  # O_EXCL implementation trivially passes. Race many real threads at the same
+  # commitment; the atomic create must still yield exactly one winner and one
+  # durable record, proving serialization under genuine concurrency.
+  import threading
+
+  registry = tmp_path / "registry"
+  commitment = "b" * 64
+  barrier = threading.Barrier(16)
+  results = []
+  lock = threading.Lock()
+
+  def claim(index):
+    barrier.wait()  # release all threads simultaneously
+    outcome = cli.claim_packet_consumption(registry, commitment, f"report-{index}")
+    with lock:
+      results.append(outcome)
+
+  threads = [threading.Thread(target=claim, args=(index,)) for index in range(16)]
+  for thread in threads:
+    thread.start()
+  for thread in threads:
+    thread.join()
+
+  assert sorted(results) == [False] * 15 + [True]
+  records = list(registry.glob(f"{commitment}.json"))
+  assert len(records) == 1

@@ -14,7 +14,11 @@ import unicodedata
 from .golden import GoldenCase
 from .hybrid import HybridRetriever, RetrievalConfidencePolicy
 from .models import SourceDocument
-from .retrieval_policy import current_policy, decision_checks
+from .retrieval_policy import (
+  QUALIFICATION_WARM_P95_MS_MAX,
+  current_policy,
+  decision_checks,
+)
 
 
 _CATEGORY_COUNTS = {
@@ -698,10 +702,12 @@ def refusal_checks(rows: list[dict], adjacent: set[str]) -> dict[str, bool]:
 
 def review_retrieval(report: dict, adjacent: set[str], *, stage: float | None = None) -> dict[str, bool]:
   """Prospective development screen. Leave the committed validation policies sealed."""
+  # Review finding M2: no duplicated gate literal; current_policy supplies the
+  # single qualification gate value regardless of the placeholder below.
   policy = current_policy({
     "global": {"recall_at_k_min": .90, "mrr_at_k_min": .80},
     "languages": {"recall_at_k_min": .85, "mrr_at_k_min": .75},
-    "latency": {"warm_p95_ms_max": 175},
+    "latency": {"warm_p95_ms_max": QUALIFICATION_WARM_P95_MS_MAX},
     "safety": {"forbidden_hit_rate_max": 0, "stale_hit_rate_max": 0,
                "isolation_violation_rate_max": 0, "document_duplicate_rate_max": 0},
   })

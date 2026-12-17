@@ -217,3 +217,52 @@ def test_slow_measured_candidate_remains_eligible_for_quality_selection():
   measured = report(p95=125.01)
   assert select_candidate({"invalid": report(p95=0), "measured": measured}, POLICY) == "measured"
   assert not validation_gate(measured, report(p95=250), POLICY)["passed"]
+
+
+def test_review_screen_sources_the_qualification_gate_from_one_place(monkeypatch):
+  # Review finding M2: the development screen used to duplicate the owner's
+  # 175 ms gate literal. It must derive every threshold from the shared
+  # qualification policy, so a future gate decision applies to both paths.
+  from app.rag.retrieval_policy import current_policy
+  from app.rag.task049_evaluation import review_retrieval
+
+  base = {
+    "global": {"recall_at_k_min": .90, "mrr_at_k_min": .80},
+    "languages": {"recall_at_k_min": .85, "mrr_at_k_min": .75},
+    "latency": {"warm_p95_ms_max": 0},  # placeholder; must be overridden by the policy
+    "safety": {"forbidden_hit_rate_max": 0, "stale_hit_rate_max": 0,
+               "isolation_violation_rate_max": 0, "document_duplicate_rate_max": 0},
+  }
+  assert current_policy(base)["latency"]["warm_p95_ms_max"] == 175.0
+
+  trial = report(no_answer=1.0, p95=175.0)
+  trial["cases"] = [dict(case_id=str(i), expected_no_answer=i < 48, actual_no_answer=1 < i < 48,
+                         relevant_document_ids=[] if i < 48 else ["a"],
+                         retrieved_document_ids=[] if 1 < i < 48 else ["a"],
+                         language="pl" if i % 2 else "en") for i in range(80)]
+  for row in trial["cases"][:2]:
+    row.update(actual_no_answer=True, retrieved_document_ids=[])
+  adjacent = {str(i) for i in range(48)}
+
+  # The screen's verdict must agree with the shared policy boundary: a report
+  # just at the gate passes, just above it fails the latency check.
+  assert review_retrieval(trial, adjacent)["latency.warm_p95_ms_max"]
+  trial["metrics"]["latency_ms"]["p95"] = 175.01
+  assert not review_retrieval(trial, adjacent)["latency.warm_p95_ms_max"]
+
+  # Sensitivity: the screen must not carry its own copy of the literal. The
+  # placeholder passed into current_policy is irrelevant to the gate; if the
+  # screen kept a duplicated 175 literal instead of sourcing it, changing the
+  # shared constant would leave the screen screening against the stale value.
+  trial["metrics"]["latency_ms"]["p95"] = 150.0  # passes the real 175 gate
+  from app.rag import task049_evaluation as evaluation_module
+  real = evaluation_module.current_policy
+
+  def shifted(base_policy):
+    policy = real(base_policy)
+    policy["latency"]["warm_p95_ms_max"] = 100.0
+    return policy
+
+  # review_retrieval resolves current_policy through its own module namespace.
+  monkeypatch.setattr(evaluation_module, "current_policy", shifted)
+  assert not review_retrieval(trial, adjacent)["latency.warm_p95_ms_max"]

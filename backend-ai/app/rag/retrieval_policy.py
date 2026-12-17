@@ -3,6 +3,13 @@ from copy import deepcopy
 from math import ceil, isfinite
 
 
+# Review finding M2: the owner's retrieval warm-p95 gate lives in exactly one
+# place. Every consumer (qualification and the development review screen) must
+# read it from here instead of duplicating the literal.
+QUALIFICATION_WARM_P95_MS_MAX = 175.0
+QUALIFICATION_WITH_LLM_P95_MS_MAX = 250.0
+
+
 def current_policy(base: dict) -> dict:
   policy = deepcopy(base)
   policy["schema_version"] = "task050-policy-v4"
@@ -17,7 +24,10 @@ def current_policy(base: dict) -> dict:
   # observed contaminated-host p95 (169.6 ms, v13) with margin; the LLM-inclusive
   # budget is unchanged. Promotion still requires independent human review and the
   # original sealed validation; this raise does not qualify a different hardware basis.
-  policy["latency"].update(warm_p95_ms_max=175.0, with_llm_p95_ms_max=250.0)
+  policy["latency"].update(
+    warm_p95_ms_max=QUALIFICATION_WARM_P95_MS_MAX,
+    with_llm_p95_ms_max=QUALIFICATION_WITH_LLM_P95_MS_MAX,
+  )
   return policy
 
 
