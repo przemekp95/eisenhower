@@ -854,3 +854,66 @@ def test_bm25_candidate_tokenization_is_cached_per_chunk_identity():
     )
   finally:
     HybridRetrievalCore._tokens = staticmethod(original)
+
+
+def test_tokenizer_excludes_punctuation_only_analyses():
+  from app.rag.hybrid import HybridRetrievalCore
+
+  tokens = HybridRetrievalCore._tokens("When? dokumenty.")
+  assert "?" not in tokens and "." not in tokens
+  assert tokens == ["when", "dokument"]
+
+
+def test_punctuation_overlap_does_not_manufacture_lexical_agreement():
+  # Review finding I3: a shared question mark previously supplied the entire
+  # lexical agreement (BM25 3.85 >= 2.0) and produced a false acceptance.
+  # With punctuation excluded, query "When?" and document title "Where?" share
+  # no meaningful term, so the lexical score stays below the acceptance gate.
+  store = CanonicalStore(
+    [document("d1", title="Where?", text="location question")],
+    {("tenant-a", "d1"): CanonicalDocumentState(
+      document("d1", title="Where?", text="location question"),
+      projection_pending=False)},
+  )
+  lexical = CanonicalBm25Retriever(
+    store,
+    embedding_version="bge-m3-v1",
+    chunking_engine=llama_chunking(),
+  )
+  ranked = lexical.retrieve(query("When?", limit=5))
+  top = max((item.score for item in ranked), default=0.0)
+  policy = RetrievalConfidencePolicy(
+    dense_top_min=0.40, strong_dense_top_min=0.61, dense_margin_min=0.05,
+    lexical_top_min=2.0, weak_lexical_agreement_k=5)
+  # Punctuation-only overlap must not produce any lexical evidence.
+  assert top < policy.lexical_top_min
+  # Review scenario: dense scores 0.42/0.41 (margin below the strong gate),
+  # so acceptance depends entirely on lexical evidence. With punctuation
+  # excluded the lexical score is zero and the pair must be rejected.
+  dense_hits = [
+    hit("d1", "Where?", score=0.42, document_id="d1"),
+    hit("d2", "other", score=0.41, document_id="d2"),
+  ]
+  lexical_hits = [hit("d1", "Where?", score=top, document_id="d1")]
+  assert policy.accepts(dense_hits, lexical_hits) is False
+
+
+def test_multi_segment_polish_words_emit_no_duplicate_surface_tokens():
+  # Review finding I4: contiguous morphological segments of one orthographic
+  # word must not be re-added as surface tokens after lemma emission.
+  from app.rag.hybrid import HybridRetrievalCore
+
+  tokens = HybridRetrievalCore._tokens("Chciałbym abyśmy poszli.")
+  assert tokens == ["chcieć", "by", "być", "aby", "być", "pójść"]
+  assert "chciałbym" not in tokens and "abyśmy" not in tokens
+
+
+def test_multi_segment_forms_cover_clitics_and_conditionals():
+  from app.rag.hybrid import HybridRetrievalCore
+
+  # "Zrobiłbym" is one orthographic word split into morphological segments
+  # (zrobił/by/m); its lemma is emitted once and the surface form is not
+  # re-added. The Polish pronoun "to" lemmatizes to "ten".
+  tokens = HybridRetrievalCore._tokens("Zrobiłbym to.")
+  assert "zrobiłbym" not in tokens
+  assert tokens == ["zrobić", "by", "być", "ten"]

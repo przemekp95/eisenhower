@@ -174,3 +174,65 @@ def test_packet_pairing_rejects_duplicate_frozen_questions():
   frozen[paraphrases[1]]["task"] = frozen[paraphrases[0]]["task"]
   with pytest.raises(ValueError, match="Duplicate"):
     freeze_qualification_packet(new_seed, frozen)
+
+
+def test_packet_pairing_keeps_no_answer_questions_in_their_own_language():
+  from app.rag.task049_evaluation import freeze_qualification_packet
+
+  prior_seed = bytes.fromhex("11" * 32)
+  new_seed = bytes.fromhex("22" * 32)
+  prior = generate_task050_development_dataset(prior_seed)
+  documents = {d.document_id: d for d in prior.documents}
+  frozen = {}
+  for case in prior.cases:
+    if "category:paraphrase" in case.tags:
+      frozen[case.case_id] = {
+        "concept": _concept_of(case, prior.documents),
+        "language": case.language, "task": case.task,
+        "tags": ["category:paraphrase"],
+      }
+    elif "category:no-answer-unstructured" in case.tags:
+      frozen[case.case_id] = {
+        "language": case.language, "task": case.task,
+        "tags": ["category:no-answer-unstructured"],
+      }
+
+  packet = freeze_qualification_packet(new_seed, frozen)
+  new_dataset = generate_task050_development_dataset(new_seed)
+  by_id = {c.case_id: c for c in new_dataset.cases}
+  language_by_task = {entry["task"]: entry["language"] for entry in frozen.values()}
+  for row in packet:
+    case = by_id[row["case_id"]]
+    source_lang = language_by_task[row["task"]]
+    assert case.language == source_lang, (row["case_id"], case.language, source_lang)
+  assigned = {c.language for c in new_dataset.cases
+              if "category:no-answer-unstructured" in c.tags}
+  assert assigned == {"pl", "en"}
+  # bijection: each frozen question used exactly once, per-language counts match
+  assigned_tasks = [row["task"] for row in packet]
+  assert sorted(assigned_tasks) == sorted(entry["task"] for entry in frozen.values())
+
+
+def test_packet_pairing_rejects_unbalanced_no_answer_languages():
+  from app.rag.task049_evaluation import freeze_qualification_packet
+
+  prior_seed = bytes.fromhex("11" * 32)
+  new_seed = bytes.fromhex("22" * 32)
+  prior = generate_task050_development_dataset(prior_seed)
+  frozen = {}
+  for case in prior.cases:
+    if "category:paraphrase" in case.tags:
+      frozen[case.case_id] = {
+        "concept": _concept_of(case, prior.documents),
+        "language": case.language, "task": case.task,
+        "tags": ["category:paraphrase"],
+      }
+  for case in prior.cases:
+    if "category:no-answer-unstructured" in case.tags:
+      # mislabel every entry as pl -> per-language cardinality cannot match
+      frozen[case.case_id] = {
+        "language": "pl", "task": case.task,
+        "tags": ["category:no-answer-unstructured"],
+      }
+  with pytest.raises(ValueError, match="language counts"):
+    freeze_qualification_packet(new_seed, frozen)

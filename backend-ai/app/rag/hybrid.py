@@ -516,24 +516,42 @@ class HybridRetrievalCore:
     analyzer = _morph_analyzer()
     if analyzer is None:
       return _TOKEN_PATTERN.findall(text.casefold())
-    grouped: dict[tuple[int, int], list[tuple[str, tuple]]] = {}
+    # ``analyse()`` reports morphological graph nodes, not character offsets:
+    # alternative analyses of one word share the same node span, and one
+    # orthographic word can span several adjacent nodes (e.g. "Chciałbym" ->
+    # Chciał/by/m). Group by the node end index so each word contributes
+    # exactly one deterministic lemma, then locate the full surface form by its
+    # real character positions so the surface fallback does not re-add words
+    # whose morphological parts were already emitted as lemmas (review I3/I4).
+    grouped: dict[int, list[tuple[int, str, tuple]]] = {}
     for segment in analyzer.analyse(text):
       if len(segment) < 3:
         continue
       analysis = segment[2]
       if not isinstance(analysis, tuple) or len(analysis) < 2:
         continue
-      grouped.setdefault((segment[0], segment[1]), []).append(
-        (str(analysis[0]), analysis[1])
+      if analysis[2] == "interp":
+        # Punctuation-only analyses are not lexical evidence: a shared
+        # question mark must never manufacture BM25 agreement (review I3).
+        continue
+      grouped.setdefault(segment[1], []).append(
+        (segment[0], str(analysis[0]), analysis[1])
       )
-    tokens: list[str] = []
     covered: list[tuple[int, int]] = []
+    tokens: list[str] = []
     casefolded = text.casefold()
     search_from = 0
-    for analyses in grouped.values():
-      surface = analyses[0][0]
+    for entries in grouped.values():
+      start_node = min(entry[0] for entry in entries)
+      # Surface form of the whole word: unique surfaces of its node span, in
+      # node order. Alternative analyses of one word repeat the same surface.
+      surfaces: list[str] = []
+      for _node, surface, _entry in sorted(entries):
+        if not surfaces or surfaces[-1] != surface:
+          surfaces.append(surface)
+      word_surface = "".join(surfaces)
       lemma = ""
-      for word_surface, entry in analyses:
+      for _node, _surface, entry in sorted(entries):
         candidate = str(entry).casefold().split(":", 1)[0]
         if candidate:
           lemma = candidate
@@ -541,12 +559,21 @@ class HybridRetrievalCore:
       if not lemma:
         continue
       tokens.append(lemma)
-      start = casefolded.find(surface.casefold(), search_from)
+      start = casefolded.find(word_surface.casefold(), search_from)
       if start < 0:
-        start = casefolded.find(surface.casefold())
+        start = casefolded.find(word_surface.casefold())
       if start >= 0:
-        covered.append((start, start + len(surface)))
-        search_from = start + len(surface)
+        covered.append((start, start + len(word_surface)))
+        search_from = start + len(word_surface)
+    # Merge contiguous covered intervals before the fallback decision so a
+    # multi-segment word is treated as one covered span (review I4).
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(covered):
+      if merged and start <= merged[-1][1]:
+        merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+      else:
+        merged.append((start, end))
+    covered = merged
     for match in _TOKEN_PATTERN.finditer(text):
       if any(
         start <= match.start() and match.end() <= end for start, end in covered

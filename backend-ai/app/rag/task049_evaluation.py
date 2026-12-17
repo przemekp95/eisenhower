@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from copy import deepcopy
 from hashlib import sha256
+from collections import Counter
 import json
 from math import ceil, isfinite
 from pathlib import Path
@@ -477,18 +478,31 @@ def freeze_qualification_packet(
     if case_id is None:
       raise ValueError(f"No new case matches concept anchor {concept!r}")
     rows.append({"case_id": case_id, "task": task})
-  unstructured = [
-    case.case_id for case in new_dataset.cases
-    if "category:no-answer-unstructured" in case.tags
-  ]
-  no_answer_rows = [row["task"] for row in frozen_questions.values()
+  # No-answer questions carry no concept anchor, so pairing them positionally
+  # across the shuffled bilingual dataset corrupts language evidence. Partition
+  # both sides by language and require an exact per-language bijection.
+  no_answer_rows = [(row.get("language"), row["task"])
+                    for row in frozen_questions.values()
                     if "category:no-answer-unstructured" in row.get("tags", [])]
+  remaining_by_language: dict[str, list[str]] = {}
   used = {row["case_id"] for row in rows}
-  remaining = [case_id for case_id in unstructured if case_id not in used]
-  if len(remaining) != len(no_answer_rows):
-    raise ValueError("Frozen packet row count does not match the replaceable cases")
-  rows.extend({"case_id": case_id, "task": task}
-              for case_id, task in zip(remaining, no_answer_rows, strict=True))
+  for case in new_dataset.cases:
+    if ("category:no-answer-unstructured" in case.tags
+        and case.case_id not in used):
+      remaining_by_language.setdefault(case.language, []).append(case.case_id)
+  frozen_per_language = Counter(language for language, _task in no_answer_rows)
+  remaining_per_language = Counter(
+    language for language, ids in remaining_by_language.items() for _ in ids)
+  if frozen_per_language != remaining_per_language:
+    raise ValueError(
+      "Frozen no-answer questions do not match the new packet language counts: "
+      f"{dict(frozen_per_language)} vs {dict(remaining_per_language)}")
+  for language, _task in no_answer_rows:
+    if not remaining_by_language.get(language):
+      raise ValueError(f"No new no-answer case left for frozen language {language!r}")
+  for language, task in no_answer_rows:
+    case_id = remaining_by_language[language].pop()
+    rows.append({"case_id": case_id, "task": task})
   return rows
 
 
