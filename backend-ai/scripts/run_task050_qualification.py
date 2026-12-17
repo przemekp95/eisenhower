@@ -72,7 +72,9 @@ def packet_commitment(policy: dict) -> str:
   ).hexdigest()
 
 
-def claim_packet_consumption(registry: Path, commitment: str, output: Path) -> bool:
+def claim_packet_consumption(
+  registry: Path, commitment: str, output: Path, *, durable: bool = False
+) -> bool:
   """Atomically claim a fresh packet so it can never be evaluated twice.
 
   Review finding C2: file exclusivity on the output path alone allowed the
@@ -80,6 +82,11 @@ def claim_packet_consumption(registry: Path, commitment: str, output: Path) -> b
   or by concurrent processes. The claim is keyed by the packet commitment,
   created with O_EXCL so exactly one caller wins, and retained after failed
   or interrupted attempts.
+
+  Review finding I2: the default registry lives inside the checkout, so it
+  only enforces single use within that checkout. Sealed validation must pass
+  --consumption-registry pointing at one durable location shared by every
+  checkout; the claim record then states whether it enforced durable use.
   """
   registry.mkdir(parents=True, exist_ok=True)
   record = registry / f"{commitment}.json"
@@ -88,7 +95,8 @@ def claim_packet_consumption(registry: Path, commitment: str, output: Path) -> b
   except FileExistsError:
     return False
   with handle:
-    json.dump({"packet_commitment": commitment, "output": str(output)}, handle)
+    json.dump({"packet_commitment": commitment, "output": str(output),
+               "durable_registry": bool(durable)}, handle)
   return True
 
 
@@ -195,6 +203,10 @@ def main() -> int:
   parser.add_argument("--model-name", default=FROZEN_MODEL_NAME)
   parser.add_argument("--model-revision", default=FROZEN_MODEL_REVISION)
   parser.add_argument("--device", default="cuda")
+  # Review finding I2: bind the single-use claim to one durable registry
+  # shared by all checkouts. Without it the claim is checkout-local only.
+  parser.add_argument("--consumption-registry", type=Path, default=None,
+                      help="Durable single-use claim registry shared across checkouts")
   mode = parser.add_mutually_exclusive_group(required=True)
   mode.add_argument("--replay", action="store_true",
                     help="Historical evidence only (registered v2 policy or v3 commitment)")
@@ -227,11 +239,16 @@ def main() -> int:
     tokenizer_identity = morph_tokenizer_identity()
     # Single-use enforcement (review C2): claim the packet before any
     # evaluation work; the claim survives failures and interrupts.
+    # Review finding I2: a shared durable registry makes single use
+    # independent of the checkout a runner happens to execute from.
+    registry = args.consumption_registry or CONSUMPTION_REGISTRY
     commitment = packet_commitment(policy)
-    if not claim_packet_consumption(CONSUMPTION_REGISTRY, commitment, args.output):
+    if not claim_packet_consumption(
+      registry, commitment, args.output, durable=args.consumption_registry is not None
+    ):
       raise ValueError(
         "Fresh qualification packet already consumed: "
-        f"{commitment} (see {CONSUMPTION_REGISTRY})"
+        f"{commitment} (see {registry})"
       )
   result = run_calibration(
     expected_policy_sha256=sha256(raw).hexdigest(),

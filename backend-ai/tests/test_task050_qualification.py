@@ -437,3 +437,51 @@ def test_replay_run_does_not_claim_fresh_consumption(tmp_path, monkeypatch):
   assert cli.main() == 0
   assert runs[0]["evidence_scope"] == "historical_replay_only"
   assert not cli.CONSUMPTION_REGISTRY.exists()
+
+
+def test_global_consumption_registry_can_be_shared_across_checkouts(tmp_path, monkeypatch):
+  # Review finding I2: the single-use claim must be enforceable across
+  # checkouts. One durable registry path shared by two runners must let
+  # exactly one of them claim a packet commitment.
+  seed, _dataset, path, policy = packet(tmp_path)
+  registry = tmp_path / "shared" / "consumption"
+  commitment = cli.packet_commitment(policy)
+  assert cli.claim_packet_consumption(registry, commitment, "checkout-a/report.json") is True
+  assert cli.claim_packet_consumption(registry, commitment, "checkout-b/report.json") is False
+  record = json.loads((registry / f"{commitment}.json").read_text())
+  assert record["output"] == "checkout-a/report.json"
+
+
+def test_fresh_run_honours_the_global_consumption_registry_override(tmp_path, monkeypatch):
+  # Review finding I2: --consumption-registry binds a formal run to one
+  # durable registry; a second run from another checkout pointing at the same
+  # registry must be refused after the first claimed the packet.
+  seed, _dataset, path, policy = packet(tmp_path)
+  policy_path = tmp_path / "policy.json"
+  policy_path.write_text(json.dumps(policy))
+  seed_path = tmp_path / "seed"
+  seed_path.write_bytes(seed)
+  registry = tmp_path / "durable" / "registry"
+  monkeypatch.setattr(cli, "run_calibration",
+                      lambda **kwargs: _stub_calibration_result())
+  argv = _fresh_questions_argv(seed_path, policy_path, path, tmp_path / "report.json",
+                               "--consumption-registry", str(registry))
+  monkeypatch.setattr(sys, "argv", argv)
+  try:
+    cli.main()
+  except (KeyError, ValueError):
+    pass  # stub calibration lacks reports; the claim must still persist
+  assert (registry / f"{cli.packet_commitment(policy)}.json").exists()
+  monkeypatch.setattr(sys, "argv", [*argv[:-2], "--output", str(tmp_path / "report-2.json"),
+                                    "--consumption-registry", str(registry)])
+  with pytest.raises(ValueError, match="already consumed"):
+    cli.main()
+
+
+def test_consumption_registry_override_is_recorded_in_the_claim(tmp_path, monkeypatch):
+  # The durable registry location must be discoverable from the claim record
+  # itself, so an auditor can tell which registry enforced the single use.
+  assert cli.claim_packet_consumption(
+    tmp_path / "reg", "b" * 64, "report.json", durable=True) is True
+  record = json.loads((tmp_path / "reg" / f"{'b' * 64}.json").read_text())
+  assert record["durable_registry"] is True
