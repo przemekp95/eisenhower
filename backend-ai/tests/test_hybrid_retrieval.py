@@ -794,3 +794,63 @@ def test_morph_tokenization_emits_one_lemma_per_word_without_surface_duplicates(
   assert Counter(HybridRetrievalCore._tokens("kot czyta dokumenty")) == Counter(
     {"kot": 1, "czytać": 1, "dokument": 1}
   )
+
+
+def test_bm25_candidate_tokenization_is_cached_per_chunk_identity():
+  # The corpus is re-read and re-chunked on every query, so tokenizing it per
+  # query repeats identical Morfeusz work for identical chunk identities.
+  # Caching must not weaken the version boundary: a changed content_version
+  # (or text under the same version) must tokenize again, never reuse stale
+  # lemma counts. Only the query text is expected to tokenize per query.
+  seen: list[str] = []
+  original = HybridRetrievalCore._tokens
+
+  def counting_tokens(text: str):
+    seen.append(text)
+    return original(text)
+
+  HybridRetrievalCore._tokens = staticmethod(counting_tokens)
+  try:
+    doc = document("cache-doc", text="Zgloszono incydent na produkcji.", content_version="v1")
+    store = CanonicalStore(
+      [doc],
+      {("tenant-a", "cache-doc"): CanonicalDocumentState(doc, projection_pending=False)},
+    )
+    retriever = CanonicalBm25Retriever(
+      store,
+      embedding_version="minilm-v1",
+      chunking_engine=llama_chunking(),
+    )
+
+    first_query = "zgloszenie incydentu"
+    retriever.retrieve(query(first_query, limit=5))
+    first_round = list(seen)
+    # Everything except the query itself is candidate (title/text) tokenization.
+    candidate_first = [text for text in first_round if text != first_query]
+    assert candidate_first, "expected candidate tokenization on the first query"
+
+    second_query = "konfiguracja systemu"
+    retriever.retrieve(query(second_query, limit=5))
+    second_round = seen[len(first_round):]
+    candidate_second = [text for text in second_round if text != second_query]
+    assert candidate_second == [], (
+      "cached chunk identities must not be re-tokenized on the next query"
+    )
+    assert second_query in second_round, "the query itself must still be tokenized"
+
+    updated = doc.model_copy(update={
+      "text": "Zgloszono incydent na produkcji, ponownie.",
+      "content_version": "v2",
+    })
+    store.states[("tenant-a", "cache-doc")] = CanonicalDocumentState(
+      updated, projection_pending=False
+    )
+    third_query = "zgloszenie incydentu"
+    retriever.retrieve(query(third_query, limit=5))
+    third_round = seen[len(first_round) + len(second_round):]
+    candidate_third = [text for text in third_round if text != third_query]
+    assert candidate_third, (
+      "a changed content_version must invalidate the cached tokenization"
+    )
+  finally:
+    HybridRetrievalCore._tokens = staticmethod(original)

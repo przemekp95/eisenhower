@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, OrderedDict
 from dataclasses import dataclass
+from hashlib import sha256
 from math import fsum, isfinite, log
 from statistics import fmean, stdev
 import re
@@ -20,6 +21,7 @@ from .ports import Retriever
 
 _TOKEN_PATTERN = re.compile(r"\w+", flags=re.UNICODE)
 _MORPH_ANALYZER = None
+_TOKEN_CACHE_MAX_ENTRIES = 512
 _BM25_K1 = 1.2
 _BM25_B = 0.75
 _DEFAULT_TITLE_WEIGHT = 2.0
@@ -441,16 +443,18 @@ class HybridRetrievalCore:
     *,
     title_weight: float = _DEFAULT_TITLE_WEIGHT,
     text_weight: float = _DEFAULT_TEXT_WEIGHT,
+    tokenized_fields: dict[str, dict[str, list[str]]] | None = None,
   ) -> dict[str, float]:
     cls._validate_weight("title_weight", title_weight)
     cls._validate_weight("text_weight", text_weight)
-    tokenized_fields = {
-      item.chunk_id: {
-        "title": cls._tokens(item.title),
-        "text": cls._tokens(item.text),
+    if tokenized_fields is None:
+      tokenized_fields = {
+        item.chunk_id: {
+          "title": cls._tokens(item.title),
+          "text": cls._tokens(item.text),
+        }
+        for item in candidates
       }
-      for item in candidates
-    }
     query_terms = set(cls._tokens(query_text))
     average_lengths = {
       field_name: sum(
@@ -571,6 +575,40 @@ class CanonicalBm25Retriever:
     self.chunking_engine = chunking_engine
     self.title_weight = float(title_weight)
     self.text_weight = float(text_weight)
+    self._token_cache: OrderedDict[str, tuple[list[str], list[str]]] = OrderedDict()
+
+  def _cached_field_tokens(
+    self, chunk: RetrievalHit,
+  ) -> tuple[list[str], list[str]]:
+    """Memoize per-chunk title/text tokenization across queries.
+
+    The canonical store is re-read and re-chunked on every query, so identical
+    chunk identities would otherwise repeat identical Morfeusz work each time.
+    The cache key binds the chunk identity to the exact embedded text, so a
+    content_version bump or any text change under one version invalidates the
+    entry instead of serving stale lemma counts.
+    """
+    key = sha256(
+      "\x1f".join((
+        chunk.chunk_id,
+        chunk.embedding_version,
+        chunk.content_version,
+        chunk.title,
+        chunk.text,
+      )).encode("utf-8"),
+    ).hexdigest()
+    cached = self._token_cache.get(key)
+    if cached is not None:
+      self._token_cache.move_to_end(key)
+      return cached
+    tokens = (
+      HybridRetrievalCore._tokens(chunk.title),
+      HybridRetrievalCore._tokens(chunk.text),
+    )
+    self._token_cache[key] = tokens
+    if len(self._token_cache) > _TOKEN_CACHE_MAX_ENTRIES:
+      self._token_cache.popitem(last=False)
+    return tokens
 
   def retrieve(self, query: RetrievalQuery) -> list[RetrievalHit]:
     candidates: list[RetrievalHit] = []
@@ -597,11 +635,18 @@ class CanonicalBm25Retriever:
         ))
     if not candidates:
       return []
+    tokenized_fields = {
+      candidate.chunk_id: dict(
+        zip(("title", "text"), self._cached_field_tokens(candidate), strict=True)
+      )
+      for candidate in candidates
+    }
     scores = HybridRetrievalCore._bm25_scores(
       query.text,
       candidates,
       title_weight=self.title_weight,
       text_weight=self.text_weight,
+      tokenized_fields=tokenized_fields,
     )
     ranked = [
       candidate.model_copy(update={"score": scores[candidate.chunk_id]})
