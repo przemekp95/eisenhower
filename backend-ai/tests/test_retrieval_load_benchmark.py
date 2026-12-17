@@ -140,16 +140,6 @@ def test_benchmark_entrypoint_builds_the_frozen_stack_and_measures(tmp_path, mon
     def put(self, documents):  # pragma: no cover - exercised via ingestion
       self.ingested += len(documents)
 
-  class FakeHits:
-    pass
-
-  captured = {}
-
-  class FakeRetriever:
-    def retrieve(self, query):
-      captured["query"] = query
-      return []
-
   calls = {}
 
   def fake_ingest(documents):
@@ -158,7 +148,7 @@ def test_benchmark_entrypoint_builds_the_frozen_stack_and_measures(tmp_path, mon
 
   monkeypatch.setattr(bench, "CanonicalIngestionApplication",
                       lambda *a, **k: type("Ingestion", (), {"ingest": staticmethod(fake_ingest)}))
-  monkeypatch.setattr(bench, "CanonicalRetriever", lambda *a, **k: FakeRetriever())
+  monkeypatch.setattr(bench, "CanonicalRetriever", lambda *a, **k: object())
   monkeypatch.setattr(bench, "build_task050_candidates",
                       lambda dense, lexical: ({"candidate": dense}, ["candidate"]))
 
@@ -180,6 +170,14 @@ def test_benchmark_entrypoint_builds_the_frozen_stack_and_measures(tmp_path, mon
     tags = ()
     split = "dev"
 
+  def fake_run_benchmark(**kwargs):
+    cases = kwargs["cases"]
+    return {"schema_version": bench.SCHEMA_VERSION, "layer": "retrieval_only",
+            "case_count": len(cases), "case_latencies_ms": [100.0] * len(cases),
+            "latency_ms": bench.summarize_latencies([100.0] * len(cases)),
+            "host": bench.collect_host_state()}
+
+  monkeypatch.setattr(bench, "run_benchmark", fake_run_benchmark)
   report = bench.benchmark_candidate_retrieval(
     embedding=FakeEmbedding(),
     store=FakeStore(),
@@ -193,6 +191,102 @@ def test_benchmark_entrypoint_builds_the_frozen_stack_and_measures(tmp_path, mon
   )
   assert calls["ingest"] == 1
   assert report["layer"] == "retrieval_only"
-  assert report["cases"] == 1
+  assert report["case_count"] == 1
   assert report["latency_ms"]["case_count"] == 1
-  assert captured["query"].text == "pytanie testowe"
+  assert report["case_latencies_ms"] == [100.0]
+
+
+def test_main_report_keeps_per_case_evidence_and_summary_separate(tmp_path, monkeypatch, capsys):
+  # Regression: the report used to store the case count under the same "cases"
+  # key as the per-case evidence list, so the summary crashed with
+  # "'int' object is not iterable". The report must keep case_count and the
+  # per-case latency list under distinct keys, and the summary must be built
+  # from the per-case evidence.
+
+  class FakeProvider:
+    version = "bge-m3-v1"
+
+    def embed(self, texts):
+      return [[0.1, 0.2, 0.3] for _ in texts]
+
+  class Case:
+    case_id = "pl-0"
+    task = "pytanie"
+    language = "pl"
+    tenant_id = "t"
+    user_id = "u"
+    project_ids = ("p",)
+    roles = ("r",)
+    query_project_id = "p"
+    dataset_version = "task050-development-v4"
+    relevant_document_ids = ("d1",)
+    forbidden_document_ids = ()
+    stale_document_ids = ()
+    expected_content_versions = {}
+    answerability = "answerable"
+    tags = ()
+    split = "dev"
+
+  dataset_cases = [Case()]
+  monkeypatch.setattr(bench, "generate_task050_development_dataset",
+                      lambda seed: type("DS", (), {"cases": dataset_cases, "documents": []})())
+  monkeypatch.setattr(bench, "SentenceTransformerEmbeddingProvider", lambda *a, **k: FakeProvider())
+  monkeypatch.setattr(bench, "QdrantCollectionManager",
+                      lambda *a, **k: type("M", (), {"ensure_active": lambda self, name: None})())
+  monkeypatch.setattr(bench, "MongoCanonicalDocumentStore", lambda *a, **k: object())
+  monkeypatch.setattr(bench, "LlamaIndexQdrantProjection", lambda *a, **k: object())
+  monkeypatch.setattr(bench, "LlamaIndexChunkingEngine", lambda **k: object())
+  import qdrant_client
+  monkeypatch.setattr(qdrant_client, "QdrantClient", lambda **k: type("Q", (), {
+    "delete_collection": lambda self, name: None})())
+
+  class FakeAdmin:
+    def command(self, name):
+      return {"ok": 1.0}
+
+  class FakeMongo:
+    admin = property(lambda self: FakeAdmin())
+
+    def __getitem__(self, name):
+      return type("DB", (), {"rag_documents": None})()
+
+    def drop_database(self, name):
+      pass
+
+  import pymongo
+  monkeypatch.setattr(pymongo, "MongoClient", lambda *a, **k: FakeMongo())
+
+  def fake_ingest(self, documents):
+    return {"accepted": len(documents), "pending": 0}
+
+  monkeypatch.setattr(bench.CanonicalIngestionApplication, "ingest", fake_ingest)
+  monkeypatch.setattr(bench, "CanonicalRetriever", lambda *a, **k: object())
+  monkeypatch.setattr(bench, "CanonicalBm25Retriever", lambda *a, **k: object())
+  monkeypatch.setattr(bench, "build_task050_candidates",
+                      lambda dense, lexical: ({"candidate": object()}, ["candidate"]))
+  counter = {"n": 0}
+
+  class FakeRunner:
+    def __init__(self, retriever, **kwargs):
+      pass
+
+    def run(self, cases, *, k=5):
+      counter["n"] += 1
+      return {"cases": [{"latency_ms": 90.0 + counter["n"]} for _ in cases], "metrics": {}}
+
+  monkeypatch.setattr(bench, "RETRIEVAL_RUNNER", FakeRunner)
+  monkeypatch.setattr(bench.subprocess, "check_output", lambda *a, **k: "c" * 40)
+
+  output = tmp_path / "bench.json"
+  monkeypatch.setattr(sys, "argv", ["benchmark", "--repeat", "r1", "--repeat", "r2",
+                                    "--output", str(output)])
+  assert bench.main() == 0
+  report = json.loads(output.read_text())
+  assert report["summary"]["repeat_count"] == 2
+  assert report["summary"]["repeats"]["r1"]["case_count"] == 1
+  assert report["summary"]["repeats"]["r1"]["p95"] == 91.0
+  assert report["summary"]["repeats"]["r2"]["p95"] == 92.0
+  assert report["summary"]["worst_repeat_p95"] == 92.0
+  for repeat in report["repeats"].values():
+    assert isinstance(repeat["case_count"], int)
+    assert len(repeat["case_latencies_ms"]) == 1

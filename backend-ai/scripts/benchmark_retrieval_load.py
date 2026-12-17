@@ -117,15 +117,16 @@ def run_benchmark(
 ) -> dict:
   """Measure the retrieval layer once over the given cases."""
   report = RETRIEVAL_RUNNER(retriever).run(list(cases), k=k)
-  latencies = [case["latency_ms"] for case in report["cases"]]
+  case_latencies_ms = [case["latency_ms"] for case in report["cases"]]
   return {
     "schema_version": SCHEMA_VERSION,
     "layer": "retrieval_only",
     "seed_sha256": seed_sha256,
     "model": model,
     "git_sha": git_sha,
-    "cases": len(latencies),
-    "latency_ms": summarize_latencies(latencies),
+    "case_count": len(case_latencies_ms),
+    "case_latencies_ms": case_latencies_ms,
+    "latency_ms": summarize_latencies(case_latencies_ms),
     "host": collect_host_state(),
   }
 
@@ -263,8 +264,7 @@ def main() -> int:
       "host_before": collect_host_state(),
       "repeats": repeats,
       "summary": summarize_repeats(
-        {label: [case["latency_ms"] for case in repeat["cases"]]
-         for label, repeat in repeats.items()}),
+        {label: repeat["case_latencies_ms"] for label, repeat in repeats.items()}),
     }
     report["host_after"] = collect_host_state()
     args.output.parent.mkdir(parents=True, exist_ok=True)
