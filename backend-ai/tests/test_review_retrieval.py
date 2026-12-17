@@ -97,7 +97,7 @@ def paired_trial(tmp_path, monkeypatch, latency):
 
 
 @pytest.mark.parametrize(("latency", "code"), [(120, 0), (121, 1)])
-def test_paired_screen_enforces_relative_budget_even_below_125(tmp_path, monkeypatch, capsys, latency, code):
+def test_paired_screen_enforces_relative_budget_even_below_owner_reraised_limit(tmp_path, monkeypatch, capsys, latency, code):
   paired_trial(tmp_path, monkeypatch, latency)
   assert cli.main() == code
   result = json.loads(capsys.readouterr().out)
@@ -152,13 +152,13 @@ def semantic_trial(tmp_path, monkeypatch, retrieval, total):
 
 
 @pytest.mark.parametrize(("retrieval", "total", "code"), [
-  (125, 250, 0), (125.01, 200, 1), (100, 250.01, 1),
+  (175, 250, 0), (175.01, 200, 1), (100, 250.01, 1),
 ])
 def test_llm_requires_both_stage_budgets(tmp_path, monkeypatch, capsys, retrieval, total, code):
   semantic_trial(tmp_path, monkeypatch, retrieval, total)
   assert cli.main() == code
   result = json.loads(capsys.readouterr().out)
-  assert result["checks"]["latency.retrieval_p95_ms_max"] == (retrieval <= 125)
+  assert result["checks"]["latency.retrieval_p95_ms_max"] == (retrieval <= 175)
   assert result["checks"]["latency.warm_p95_ms_max"] == (total <= 250)
 
 

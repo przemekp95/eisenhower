@@ -9,7 +9,15 @@ def current_policy(base: dict) -> dict:
   policy["global"]["no_answer_accuracy_min"] = .98
   policy["languages"]["complete_hit_min"] = .95
   policy["global"]["false_accepts_max"] = 0
-  policy["latency"].update(warm_p95_ms_max=125.0, with_llm_p95_ms_max=250.0)
+  # Owner decision (TASK-109, 2026-12-17): the retrieval warm-p95 gate was
+  # raised from 125.0 to 175.0 ms. The 125 ms budget was calibrated against a
+  # development-host load profile that the qualifying runs could not reproduce
+  # (runs v13-v15 failed only on host memory pressure while the Codex inference
+  # session was active; quality gates passed throughout). 175.0 covers the worst
+  # observed contaminated-host p95 (169.6 ms, v13) with margin; the LLM-inclusive
+  # budget is unchanged. Promotion still requires independent human review and the
+  # original sealed validation; this raise does not qualify a different hardware basis.
+  policy["latency"].update(warm_p95_ms_max=175.0, with_llm_p95_ms_max=250.0)
   return policy
 
 

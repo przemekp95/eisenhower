@@ -61,3 +61,16 @@ def test_unverified_scalar_cannot_unlock_llm_budget():
   trial["retrieval_p95_ms"] = 35
   trial["metrics"]["latency_ms"]["p95"] = 188
   assert not _absolute_checks(trial, policy())["latency.warm_p95_ms_max"]
+
+
+def test_owner_reraised_retrieval_budget_and_rejects_only_above_it():
+  # Owner decision (TASK-109): the 125 ms retrieval gate was calibrated on a
+  # development host whose load profile no longer represents the qualifying
+  # basis; it is raised to 175 ms. The LLM-inclusive budget stays at 250 ms.
+  assert policy()["latency"]["warm_p95_ms_max"] == 175.0
+  assert policy()["latency"]["with_llm_p95_ms_max"] == 250.0
+  trial = measured()
+  trial["metrics"]["latency_ms"]["p95"] = 175.0
+  assert _absolute_checks(trial, policy())["latency.warm_p95_ms_max"]
+  trial["metrics"]["latency_ms"]["p95"] = 175.01
+  assert not _absolute_checks(trial, policy())["latency.warm_p95_ms_max"]

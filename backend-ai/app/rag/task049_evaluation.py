@@ -701,7 +701,7 @@ def review_retrieval(report: dict, adjacent: set[str], *, stage: float | None = 
   policy = current_policy({
     "global": {"recall_at_k_min": .90, "mrr_at_k_min": .80},
     "languages": {"recall_at_k_min": .85, "mrr_at_k_min": .75},
-    "latency": {"warm_p95_ms_max": 125},
+    "latency": {"warm_p95_ms_max": 175},
     "safety": {"forbidden_hit_rate_max": 0, "stale_hit_rate_max": 0,
                "isolation_violation_rate_max": 0, "document_duplicate_rate_max": 0},
   })

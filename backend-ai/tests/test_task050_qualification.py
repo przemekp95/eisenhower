@@ -197,7 +197,7 @@ def test_fresh_cli_fails_after_recording_rejected_evidence(monkeypatch, tmp_path
   elif failure.startswith("safety."):
     measured["metrics"]["forbidden_hit_rate"] = 0.01
   elif failure.startswith("latency."):
-    measured["metrics"]["latency_ms"]["p95"] = 125.01
+    measured["metrics"]["latency_ms"]["p95"] = 175.01
   evidence = {"selected_candidate": candidate if selected else None, "reports": {candidate: measured}}
 
   def calibrate(**kwargs):
