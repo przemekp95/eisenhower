@@ -127,3 +127,13 @@ test("release image analysis allows large ROCm layers to exceed Trivy's five-min
     assert.match(invocation, /\s+--timeout 15m \\\n/);
   }
 });
+
+test("shared policy delegates only read-only GitHub configuration checks to an immutable workflow", () => {
+  const workflow = readWorkflow("shared-ci.yml");
+  assert.match(workflow, /^permissions:\n  contents: read$/m);
+  assert.match(workflow, /^  pull_request:\n    paths: \['\.github\/\*\*'\]$/m);
+  assert.match(workflow, /^  push:\n    branches: \[master\]\n    paths: \['\.github\/\*\*'\]$/m);
+  assert.match(workflow, /^  workflow_dispatch:$/m);
+  assert.match(workflow, /^    uses: przemekp95\/pipeline-templates\/\.github\/workflows\/ci-policy\.yml@[a-f0-9]{40}(?: # [^\n]*)?$/m);
+  assert.doesNotMatch(workflow, /^\s+(?:secrets|with):/m);
+});

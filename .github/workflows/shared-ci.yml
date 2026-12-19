@@ -1,0 +1,15 @@
+name: Shared CI policy
+on:
+  pull_request:
+    paths: ['.github/**']
+  push:
+    branches: [master]
+    paths: ['.github/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    uses: przemekp95/pipeline-templates/.github/workflows/ci-policy.yml@723d8b9190b704cc2aa122568adf2e02cec1878c # v1.0.0

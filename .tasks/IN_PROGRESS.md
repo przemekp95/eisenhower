@@ -1,5 +1,17 @@
 # In Progress
 
+## TASK-068: Check GitHub configuration with the shared policy workflow
+**Priority:** P1 | **Tags:** ci-cd
+
+Add read-only validation for GitHub configuration changes.
+
+### Plan
+
+- Pin the reusable workflow to the reviewed release commit.
+- Verify event filters, permissions, the existing weekly Dependabot target and repository gates.
+
+---
+
 ## TASK-062: Build the governed AWS production core
 **Priority:** P0 | **Tags:** aws, cdk, postgresql, redis, s3, ci-cd, operations
 
