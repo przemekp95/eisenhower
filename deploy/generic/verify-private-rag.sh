@@ -27,7 +27,7 @@ test "$receipt_sha" = "$release_sha" || {
 jq -e '.schema_version == "private-rag-activation-v1"' "$receipt" >/dev/null
 
 response_digest=$(jq -er '.images[] | select(.name == "backend-ai-response-rocm") | .digest' "$manifest")
-test "$(jq -er '.models.generator.image_digest' "$receipt")" = "$response_digest"
+
 test "$(jq -er '.models.reranker.image_digest' "$receipt")" = "$response_digest"
 
 manifest_path="$deploy_root/docs/ai-rebuild/corpus-manifest-v1.json"
@@ -55,6 +55,33 @@ env_value() {
   value=$(awk -F= -v key="$key" '$1 == key { sub(/^[^=]*=/, ""); print; exit }' "$env_file")
   printf '%s' "$value"
 }
+
+if [ "$(jq -er '.models.generator.name' "$receipt")" = Qwen4-35B-A3B-Gufo ]; then
+  jq -e --slurpfile receipt "$receipt" '
+    def scanned($name):
+      [.images[] | select(.name == $name)] |
+      select(length == 1) | .[0] |
+      select((.trivy_sha256 | test("^[a-f0-9]{64}$")) and
+             (.sbom_sha256 | test("^[a-f0-9]{64}$"))) |
+      .digest | select(test("^[a-zA-Z0-9./_:-]+@sha256:[a-f0-9]{64}$"));
+    $receipt[0].models as $m |
+    (scanned("backend-ai-gufo-rocm") == $m.generator.image_digest)
+    and (scanned("backend-ai-response-rocm") == $m.reranker.image_digest)
+    and (($m.generator.image_digest | split("@")[1]) != ($m.reranker.image_digest | split("@")[1]))
+    and $m.generator.revision == "3260a77d6f04ad2a5b227b1915b6a1d148140fad"
+    and $m.reranker.name == "BAAI/bge-reranker-v2-m3"
+    and $m.reranker.revision == "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
+    and $m.embedding.name == "BAAI/bge-m3"
+    and $m.embedding.revision == "5617a9f61b028005a4858fdac845db406aefb181"
+  ' "$manifest" >/dev/null
+  test "$(env_value RAG_RETRIEVAL_STRATEGY)" = hybrid-gufo-v36
+  test "$(env_value KNOWLEDGE_PROMPT_VERSION)" = 3.6.0
+  test "$(env_value INFERENCE_BASE_URL)" = http://gufo-server:18335/api/v1
+  test -n "$(env_value INFERENCE_API_KEY)"
+  test -n "$(env_value RERANKER_API_KEY)"
+else
+  test "$(jq -er '.models.generator.image_digest' "$receipt")" = "$response_digest"
+fi
 
 test "$(env_value RAG_GENERATION_ENABLED)" = true
 test "$(env_value RAG_RESPONSE_ENABLED)" = true

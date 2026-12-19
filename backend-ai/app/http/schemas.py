@@ -60,6 +60,7 @@ class KnowledgeSearchResponse(StrictRequest):
 
 
 class KnowledgeAnswerApiRequest(StrictRequest):
+  module_id: str | None = Field(default=None, min_length=1, max_length=128)
   query: str = Field(..., min_length=1, max_length=2000)
   language: Literal["en", "pl"] = "en"
   project_id: str | None = Field(default=None, max_length=128)

@@ -199,3 +199,16 @@ def test_backup_is_checksummed_and_restore_requires_explicit_confirmation(tmp_pa
   assert "tar -C /volumes -czf - audit n8n grafana identity rag-jobs" in log
   assert "/volumes/grafana" in log
   assert "stop web gateway oauth2-proxy n8n grafana prometheus mcp-service api-service ai-service classifier-service knowledge-service rag-worker identity-service identity-db" in log
+
+
+def test_deploy_rejects_gufo_without_owner_receipt_before_docker(tmp_path):
+  host, env_file = _host(tmp_path)
+  env_file.write_text("RAG_RETRIEVAL_STRATEGY=hybrid-gufo-v36\n")
+  candidate = tmp_path / "candidate.json"
+  _manifest(candidate, "2" * 40, "b")
+  env = _fake_docker(tmp_path)
+  env["EISENHOWER_DEPLOY_ROOT"] = str(host)
+  result = subprocess.run([DEPLOY, candidate, env_file], env=env, text=True, capture_output=True)
+  assert result.returncode != 0
+  assert "matching activation receipt" in result.stderr
+  assert not (tmp_path / "docker.log").exists()

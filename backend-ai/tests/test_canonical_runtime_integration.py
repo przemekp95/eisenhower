@@ -1,4 +1,5 @@
 import os
+import json
 from uuid import uuid4
 
 import pytest
@@ -24,15 +25,16 @@ class DeterministicEmbedding:
     return [[float(len(text)), float(index), 1.0] for index, text in enumerate(texts)]
 
 
-def test_mongo_canonical_store_rebuilds_a_lost_qdrant_collection():
+@pytest.mark.parametrize("bound", [False, True])
+def test_mongo_canonical_store_rebuilds_a_lost_qdrant_collection(tmp_path, bound):
   from pymongo import MongoClient
   from qdrant_client import QdrantClient
 
   suffix = uuid4().hex
   database_name = f"eisenhower_task011_verify_{suffix}"
   collection_name = f"task011_verify_{suffix}"
-  mongo = MongoClient("mongodb://127.0.0.1:27017", serverSelectionTimeoutMS=3_000)
-  qdrant = QdrantClient(url="http://127.0.0.1:6333", timeout=5)
+  mongo = MongoClient("mongodb://127.0.0.1:" + str(int(os.getenv("RAG_TEST_MONGO_PORT", "27017"))), serverSelectionTimeoutMS=3_000)
+  qdrant = QdrantClient(url="http://127.0.0.1:" + str(int(os.getenv("RAG_TEST_QDRANT_PORT", "6333"))), timeout=5)
   try:
     assert mongo.admin.command("ping")["ok"] == 1.0
     store = MongoCanonicalDocumentStore(mongo[database_name].rag_documents)
@@ -69,11 +71,32 @@ def test_mongo_canonical_store_rebuilds_a_lost_qdrant_collection():
       ],
     )
 
+    if bound:
+      from test_corpus_manifest import bound_manifest
+      from app.rag.corpus_manifest import RepositoryCorpusConnector, CorpusManifest
+      from app.rag.models import AccessScope
+      path, data = bound_manifest(tmp_path)
+      scope = AccessScope(tenant_id="tenant-1", user_id="u", project_ids=["p"])
+      def load():
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return RepositoryCorpusConnector(tmp_path, CorpusManifest.load(path)).load_initial(scope)[0]
+      document = load()
     first = application.ingest([document])
     assert first["projected"] == 1
     persisted = mongo[database_name].rag_documents.find_one({"document_id": document.document_id})
     assert persisted["projection_pending"] is False
     assert len(adapter.projected_chunks(document.document_id, document.tenant_id)) == 1
+
+    if bound:
+      assert store.get(document.tenant_id, document.document_id).module_id == "Unit-42"
+      assert application.ingest([document])["duplicate"] == 1
+      original = document
+      data["module_bindings"][0].update(module_id="Unit-43", source_sequence=3)
+      document = load()
+      assert application.ingest([document])["projected"] == 1
+      assert application.ingest([original])["stale"] == 1
+      assert not store.mark_projected(original)
+      _check_module_hits(application, scope, document)
 
     qdrant.delete_collection(collection_name=collection_name)
     adapter = LlamaIndexQdrantProjection(
@@ -87,6 +110,8 @@ def test_mongo_canonical_store_rebuilds_a_lost_qdrant_collection():
     rebuilt = application.reindex_project(document.tenant_id, document.project_id)
     assert rebuilt == {"documents": 1, "projected": 1, "pending": 0}
     assert len(adapter.projected_chunks(document.document_id, document.tenant_id)) == 1
+    if bound:
+      _check_module_hits(application, scope, document)
     assert application.reconcile(document.tenant_id, document.project_id) == {
       "projected": 0,
       "pending": 0,
@@ -98,3 +123,20 @@ def test_mongo_canonical_store_rebuilds_a_lost_qdrant_collection():
       qdrant.delete_collection(collection_name=collection_name)
     qdrant.close()
     mongo.close()
+
+
+def _check_module_hits(application, scope, document):
+  from app.rag.canonical import CanonicalRetriever
+  from app.rag.hybrid import CanonicalBm25Retriever
+  from app.rag.models import RetrievalQuery
+  from app.rag.application import RagAnalysisService
+  options = dict(embedding_version=application.embedding_provider.version, chunking_engine=application.chunking_engine)
+  dense = CanonicalRetriever(application.projection, application.document_store, **options)
+  lexical = CanonicalBm25Retriever(application.document_store, **options)
+  query = RetrievalQuery(scope=scope, text="example", project_id="p")
+  for retriever in (dense, lexical):
+    hit, = retriever.retrieve(query)
+    assert hit.module_id == "Unit-43"
+    assert retriever.retrieve(query.model_copy(update={"module_id": "Unit-42"})) == []
+    assert retriever.retrieve(query.model_copy(update={"module_id": "Unit-43"})) == [hit]
+    assert RagAnalysisService._citation(hit).content_version == document.content_version

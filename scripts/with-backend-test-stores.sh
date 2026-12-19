@@ -49,7 +49,7 @@ if [ -z "${POSTGRES_TEST_URL:-}" ]; then
 
   (
     cd backend-node
-    DATABASE_URL="$POSTGRES_TEST_URL" npx prisma migrate deploy
+    DATABASE_URL="$POSTGRES_TEST_URL" ./node_modules/.bin/prisma migrate deploy
   )
 fi
 

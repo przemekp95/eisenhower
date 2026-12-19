@@ -134,6 +134,7 @@ def create_knowledge_router(deps: AppDependencies) -> APIRouter:
       request.query,
       scope,
       language=request.language,
+      module_id=request.module_id,
       limit=request.limit,
       project_id=request.project_id,
     )

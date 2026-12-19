@@ -135,3 +135,33 @@ def test_evaluation_derives_duplicate_hits_for_backward_compatible_results():
   assert metrics["duplicate_hit_rate"] == 0.5
   assert metrics["document_duplicate_rate"] == 0.5
   assert metrics["freshness_rate"] == 1.0
+
+
+def test_no_answer_decision_accuracy_and_refusal_accuracy_keep_distinct_denominators():
+  # Review finding M1: the aggregate no_answer_accuracy counts answer/refuse
+  # decisions over every case (v16: 103/104 = 0.9904), while the 40/40 correct
+  # refusals is a separate statistic. Report both with explicit denominators so
+  # the review evidence can no longer conflate them.
+  results = []
+  for index in range(40):  # every negative case is correctly refused
+    results.append(EvaluationCaseResult(
+      case_id=f"neg-{index}", relevant_document_ids=[], retrieved_document_ids=[],
+      allowed_citation_ids=[], actual_citation_ids=[], expected_no_answer=True,
+      actual_no_answer=True, grounded=True, latency_ms=10.0))
+  for index in range(63):  # positive cases answered correctly
+    results.append(EvaluationCaseResult(
+      case_id=f"pos-{index}", relevant_document_ids=["doc"], retrieved_document_ids=["doc"],
+      allowed_citation_ids=[], actual_citation_ids=[], expected_no_answer=False,
+      actual_no_answer=False, grounded=True, latency_ms=10.0))
+  results.append(EvaluationCaseResult(  # one positive case wrongly refused
+    case_id="pos-miss", relevant_document_ids=["doc"], retrieved_document_ids=[],
+    allowed_citation_ids=[], actual_citation_ids=[], expected_no_answer=False,
+    actual_no_answer=True, grounded=True, latency_ms=10.0))
+
+  metrics = evaluate_results(results, k=5)
+
+  assert metrics["no_answer_accuracy"] == 0.9904  # 103/104 decisions over all cases
+  assert metrics["decision_case_count"] == 104
+  assert metrics["refusal_accuracy"] == 1.0  # 40/40 expected refusals honoured
+  assert metrics["refusal_case_count"] == 40
+  assert metrics["answer_case_count"] == 64

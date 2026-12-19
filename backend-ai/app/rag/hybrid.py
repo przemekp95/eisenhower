@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from math import isfinite, log
-from statistics import fmean, stdev
+from hashlib import sha256
+from math import fsum, isfinite, log
+from statistics import fmean, median, stdev
 import re
 from typing import Protocol, Sequence
 
@@ -12,12 +14,16 @@ import httpx
 from .adapters import is_private_service_url
 from .canonical import CanonicalDocumentStore, canonical_document_is_visible
 from .errors import RerankerUnavailable
+from .identifiers import STRUCTURED_IDENTIFIER as _STRUCTURED_IDENTIFIER, identifiers, supports_identifiers
+from .subject_scope import supports_subject
 from .ports import ChunkingEngine
 from .models import RetrievalHit, RetrievalQuery
 from .ports import Retriever
 
 
 _TOKEN_PATTERN = re.compile(r"\w+", flags=re.UNICODE)
+_MORPH_ANALYZER = None
+_TOKEN_CACHE_MAX_ENTRIES = 512
 _BM25_K1 = 1.2
 _BM25_B = 0.75
 _DEFAULT_TITLE_WEIGHT = 2.0
@@ -38,6 +44,67 @@ _SENSITIVE_VALUE_REQUEST = re.compile(
 )
 
 
+# Only a whole, single procedural question may bypass the generic
+# "what is ... key" detector. Additional clauses still fail closed.
+_KEY_POLICY_QUESTION = re.compile(
+  r"what is the (?:procedure|policy|process) for (?:rotating|replacing|retiring) "
+  r"(?:(?:the|an?|our) )?(?:(?:existing|current|old|service|aws) ){0,3}"
+  r"(?:access|api) keys?(?: in favou?r of a new one)?[?.]?", re.I,
+)
+
+
+def _search_text(text, policy):
+  """Add a routing synonym only to retrieval. Never alter the user's question."""
+  if not isinstance(policy, RerankerConfidence) or not policy.require_subject or identifiers(text):
+    return text
+  if (re.search(r"\bruch\w*\b", text, re.I)
+      and re.search(r"\b(?:zapasow|rezerwow|awaryjn)\w*\b", text, re.I)
+      and re.search(r"\b(?:lokalizacj|region|ośrodk)\w*\b", text, re.I)):
+    return text + " (przełączenie regionu)"
+  if (re.search(r"\b(?:traffic|requests)\b", text, re.I)
+      and re.search(r"\b(?:secondary|standby|fallback|alternate) (?:region|location|site)\b", text, re.I)):
+    return text + " (regional failover)"
+  return text
+
+
+# Only navigation commands may promote a title. A fact or qualifier
+# anywhere around the code must stay on the ordinary ranking path.
+_EN_RECORD = r"(?:document|record|file|entry|item|ticket|case|request|report|invoice|order|contract|policy)"
+_EN_LOOKUP = (
+  r"(?:please,? )?(?:(?:can|could|would) you (?:please )?)?"
+  r"(?:(?:find|locate|look up)(?: and (?:open|show|display))?|open|show|display|"
+  r"retrieve|fetch|get|pull up|bring up|go to|navigate to|"
+  r"take me to|let me see|can i see|i need|i'd like a copy of)"
+  r"(?: me)?(?: the)? "
+  rf"(?:# {_EN_RECORD}|(?:{_EN_RECORD} )?(?:(?:marked|numbered|under|for|with id) )?#)"
+  r"(?: and (?:open it|display it|show it to me))?(?: for me)?(?:,? please)?"
+)
+_PL_GENITIVE = r"(?:dokumentu|karty|wpisu|zapisu|pozycji|rekordu|zgłoszenia|raportu|instrukcji)"
+_PL_FIND_IMPERATIVE = r"(?:znajdź|odszukaj|wyszukaj)(?: i (?:otwórz|pokaż|wyświetl))?"
+_PL_FIND_INFINITIVE = r"(?:znaleźć|odszukać|wyszukać)(?: i (?:otworzyć|pokazać|wyświetlić))?"
+_PL_LOOKUP = (
+  r"(?:proszę,? )?(?:"
+  rf"(?:(?:{_PL_FIND_IMPERATIVE}|otwórz|pokaż|wyświetl|przywołaj|znajdziesz|poproszę o|chcę zobaczyć)"
+  rf"|(?:czy )?możesz (?:{_PL_FIND_INFINITIVE}|otworzyć|pokazać|wyświetlić))"
+  r"(?: proszę)?(?: mi| dla mnie)?(?: zawartość)?"
+  r"(?: (?:dokument|kartę|wpis|wpisu|zapis|pozycję|rekord|zgłoszenie|sprawę|raport|fakturę|zamówienie|umowę))?"
+  rf"|(?:szukam|potrzebuję) {_PL_GENITIVE}"
+  rf"|(?:przejdź(?: proszę)?|(?:(?:czy )?możesz )?przejść) do(?: {_PL_GENITIVE})?"
+  r")(?: o (?:numerze|kodzie))? #(?: i (?:otwórz go|pokaż mi go|wyświetl go))?(?:,? proszę)?"
+)
+_DIRECT_LOOKUP = re.compile(rf"(?:#(?: for me)?|{_EN_LOOKUP}|{_PL_LOOKUP})[.!?]?")
+
+
+def _prioritize_lookup(text: str, code: str, ranked: list[RetrievalHit]) -> None:
+  command = " ".join(_STRUCTURED_IDENTIFIER.sub("#", text).casefold().split())
+  if not _DIRECT_LOOKUP.fullmatch(command):
+    return
+  matches = [hit for hit in ranked if code in identifiers(hit.title)]
+  if matches and len({hit.document_id for hit in matches}) == 1:
+    ranked.remove(matches[0])
+    ranked.insert(0, matches[0])
+
+
 class HybridRetrievalError(RuntimeError):
   pass
 
@@ -48,6 +115,25 @@ class CandidateScopeViolation(HybridRetrievalError):
 
 class InvalidCandidateSet(HybridRetrievalError):
   pass
+
+
+def validate_candidates(
+  query: RetrievalQuery,
+  candidates: Sequence[RetrievalHit],
+) -> None:
+  chunk_ids: set[str] = set()
+  for candidate in candidates:
+    if not isfinite(candidate.score):
+      raise InvalidCandidateSet("candidate score must be finite")
+    if candidate.chunk_id in chunk_ids:
+      raise InvalidCandidateSet("canonical candidate chunk ids must be unique")
+    chunk_ids.add(candidate.chunk_id)
+    if candidate.tenant_id != query.scope.tenant_id:
+      raise CandidateScopeViolation("candidate tenant is outside the authorized scope")
+    if candidate.project_id is not None and candidate.project_id not in query.scope.project_ids:
+      raise CandidateScopeViolation("candidate project is outside the authorized scope")
+    if query.project_id is not None and candidate.project_id != query.project_id:
+      raise CandidateScopeViolation("candidate does not match the requested project")
 
 
 class Reranker(Protocol):
@@ -143,6 +229,56 @@ class PrivateVllmReranker:
       raise RerankerUnavailable("reranker returned an invalid response") from error
 
 
+_MORPH_TOKENIZER_VERSION = "morph-bm25-v2"
+
+
+def _morph_analyzer():
+  """Lazily build the shared Morfeusz2 analyzer; None when unavailable."""
+  global _MORPH_ANALYZER
+  if _MORPH_ANALYZER is None:
+    try:
+      import morfeusz2
+
+      _MORPH_ANALYZER = morfeusz2.Morfeusz()
+    except ImportError:
+      _MORPH_ANALYZER = False
+  return _MORPH_ANALYZER or None
+
+
+def morph_tokenizer_identity() -> dict:
+  """Recorded identity of the tokenizer actually used for BM25.
+
+  Review finding I5: a formal qualification result attributed to morph-BM25
+  must bind the analyzer package version, dictionary identity, tokenizer
+  version and weak-lexical agreement depth to the candidate commitment, so a
+  silent fallback to the regex tokenizer cannot pass as the qualified
+  algorithm.
+  """
+  import morfeusz2
+
+  analyzer = morfeusz2.Morfeusz()
+  return {
+    "analyzer": "morfeusz2",
+    "package_version": getattr(morfeusz2, "__version__", "unknown"),
+    "dictionary_id": analyzer.dict_id(),
+    "tokenizer_version": _MORPH_TOKENIZER_VERSION,
+    "weak_lexical_agreement_k": RetrievalConfidencePolicy().weak_lexical_agreement_k,
+  }
+
+
+def require_morph_tokenizer():
+  """Formal qualification paths must run with the Morfeusz analyzer.
+
+  Raises when Morfeusz2 is unavailable instead of silently degrading to the
+  regex tokenizer, which would qualify a different algorithm (review I5).
+  """
+  if _morph_analyzer() is None:
+    raise RuntimeError(
+      "morph-BM25 qualification requires the morfeusz2 analyzer; "
+      "the regex fallback is not a qualified tokenization path"
+    )
+
+
 class HybridRetrievalCore:
   """Fuses canonical dense and lexical rankings, then optionally reranks."""
 
@@ -186,8 +322,10 @@ class HybridRetrievalCore:
     query: RetrievalQuery,
     dense_candidates: Sequence[RetrievalHit],
     lexical_candidates: Sequence[RetrievalHit] | None = None,
+    *,
+    confidence_policy: RetrievalConfidencePolicy | None = None,
   ) -> list[RetrievalHit]:
-    self._validate_candidates(query, dense_candidates)
+    validate_candidates(query, dense_candidates)
     if lexical_candidates is None:
       lexical_candidates = dense_candidates
       lexical_scores = self._bm25_scores(
@@ -197,10 +335,21 @@ class HybridRetrievalCore:
         text_weight=self.text_weight,
       )
     else:
-      self._validate_candidates(query, lexical_candidates)
+      validate_candidates(query, lexical_candidates)
       lexical_scores = {item.chunk_id: item.score for item in lexical_candidates}
     self._validate_shared_candidates(dense_candidates, lexical_candidates)
     if not dense_candidates and not lexical_candidates:
+      return []
+
+    review = None
+    if isinstance(confidence_policy, RerankerConfidence) and not identifiers(query.text):
+      top = max((item.score for item in dense_candidates), default=-1)
+      if top < confidence_policy.dense_top_min or self.reranker is None:
+        return []
+      review = (confidence_policy, top)
+    elif confidence_policy is not None and not confidence_policy.accepts(
+      dense_candidates, lexical_candidates
+    ):
       return []
 
     dense_order = sorted(
@@ -211,9 +360,35 @@ class HybridRetrievalCore:
       lexical_candidates,
       key=lambda item: (-lexical_scores[item.chunk_id], item.chunk_id, item.document_id),
     )
-    fused = self._diversify_documents(self._fuse(dense_order, lexical_order))
-    ranked = self._rerank(query.text, fused) if self.reranker is not None else fused
-    return self._diversify_documents(ranked)[:query.limit]
+    fused = self.diversify_documents(self._fuse(dense_order, lexical_order))
+    required = identifiers(query.text) if confidence_policy is not None else set()
+    if len(required) == 1:
+      _prioritize_lookup(query.text, next(iter(required)), fused)
+    if self.reranker is not None:
+      # Reranking can only reorder this pool. It cannot supply an absent code.
+      if required and not supports_identifiers(required, fused):
+        return []
+      if review and dense_order and len(fused) > self.reranker_candidate_limit:
+        # A lexical-only prefix can otherwise exclude even the best semantic match.
+        boundary = self.reranker_candidate_limit - 1
+        leader = dense_order[0].chunk_id
+        for index, candidate in enumerate(fused):
+          if candidate.chunk_id == leader:
+            if index > boundary:
+              fused.insert(boundary, fused.pop(index))
+            break
+      tolerance = confidence_policy.relative_tie if isinstance(confidence_policy, RerankerConfidence) else 0
+      fused = self._rerank(_search_text(query.text, confidence_policy), fused, review, tolerance)
+      if review and not lexical_candidates and fused:
+        leaders = dense_order[:confidence_policy.dense_confirmation_k]
+        if fused[0].document_id not in {hit.document_id for hit in leaders}:
+          return []
+    ranked = self.diversify_documents(fused)[:query.limit]
+    if review and review[0].require_subject and ranked and not supports_subject(query.text, ranked[0]):
+      return []
+    if required and not supports_identifiers(required, ranked):
+      return []
+    return ranked
 
   def _fuse(
     self,
@@ -275,7 +450,7 @@ class HybridRetrievalCore:
     span = 6 * deviation
     return [(score - lower) / span for score in scores]
 
-  def _rerank(self, query_text: str, fused: list[RetrievalHit]) -> list[RetrievalHit]:
+  def _rerank(self, query_text: str, fused: list[RetrievalHit], review=None, tolerance=0.0) -> list[RetrievalHit]:
     reranker = self.reranker
     if reranker is None:
       return fused
@@ -295,8 +470,14 @@ class HybridRetrievalCore:
     ):
       raise RerankerUnavailable("reranker returned a non-finite score")
 
+    if review and not review[0].supports(review[1], raw_scores):
+      return []
     fused_scores = self._normalize_scores([item.score for item in prefix])
-    cross_scores = self._normalize_scores([float(score) for score in raw_scores])
+    # Confidence uses the original scores. Only ranking treats BGE noise as ties.
+    scores = [float(score) for score in raw_scores]
+    if tolerance:
+      scores = self._group_close_scores(scores, tolerance)
+    cross_scores = self._normalize_scores(scores)
     reranked = [item.model_copy(update={"score": (
       (1 - self.reranker_weight) * fused_scores[index]
       + self.reranker_weight * cross_scores[index]
@@ -307,6 +488,18 @@ class HybridRetrievalCore:
     return reranked + fused[prefix_size:]
 
   @staticmethod
+  def _group_close_scores(scores: list[float], tolerance: float) -> list[float]:
+    """Anchor each group at its maximum so adjacent near-ties cannot chain."""
+    grouped = scores.copy()
+    anchor = None
+    for index in sorted(range(len(scores)), key=scores.__getitem__, reverse=True):
+      value = scores[index]
+      if anchor is None or anchor - value > abs(anchor) * tolerance:
+        anchor = value
+      grouped[index] = anchor
+    return grouped
+
+  @staticmethod
   def _normalize_scores(scores: Sequence[float]) -> list[float]:
     minimum = min(scores)
     span = max(scores) - minimum
@@ -315,7 +508,7 @@ class HybridRetrievalCore:
     return [(score - minimum) / span for score in scores]
 
   @staticmethod
-  def _diversify_documents(ranked: Sequence[RetrievalHit]) -> list[RetrievalHit]:
+  def diversify_documents(ranked: Sequence[RetrievalHit]) -> list[RetrievalHit]:
     first_chunks: list[RetrievalHit] = []
     additional_chunks: list[RetrievalHit] = []
     seen_document_ids: set[str] = set()
@@ -330,25 +523,6 @@ class HybridRetrievalCore:
   @staticmethod
   def _rank_of(chunk_id: str, candidates: Sequence[RetrievalHit]) -> int:
     return next(index for index, item in enumerate(candidates) if item.chunk_id == chunk_id)
-
-  @staticmethod
-  def _validate_candidates(
-    query: RetrievalQuery,
-    candidates: Sequence[RetrievalHit],
-  ) -> None:
-    chunk_ids: set[str] = set()
-    for candidate in candidates:
-      if not isfinite(candidate.score):
-        raise InvalidCandidateSet("candidate score must be finite")
-      if candidate.chunk_id in chunk_ids:
-        raise InvalidCandidateSet("canonical candidate chunk ids must be unique")
-      chunk_ids.add(candidate.chunk_id)
-      if candidate.tenant_id != query.scope.tenant_id:
-        raise CandidateScopeViolation("candidate tenant is outside the authorized scope")
-      if candidate.project_id is not None and candidate.project_id not in query.scope.project_ids:
-        raise CandidateScopeViolation("candidate project is outside the authorized scope")
-      if query.project_id is not None and candidate.project_id != query.project_id:
-        raise CandidateScopeViolation("candidate does not match the requested project")
 
   @staticmethod
   def _validate_shared_candidates(
@@ -371,16 +545,18 @@ class HybridRetrievalCore:
     *,
     title_weight: float = _DEFAULT_TITLE_WEIGHT,
     text_weight: float = _DEFAULT_TEXT_WEIGHT,
+    tokenized_fields: dict[str, dict[str, list[str]]] | None = None,
   ) -> dict[str, float]:
     cls._validate_weight("title_weight", title_weight)
     cls._validate_weight("text_weight", text_weight)
-    tokenized_fields = {
-      item.chunk_id: {
-        "title": cls._tokens(item.title),
-        "text": cls._tokens(item.text),
+    if tokenized_fields is None:
+      tokenized_fields = {
+        item.chunk_id: {
+          "title": cls._tokens(item.title),
+          "text": cls._tokens(item.text),
+        }
+        for item in candidates
       }
-      for item in candidates
-    }
     query_terms = set(cls._tokens(query_text))
     average_lengths = {
       field_name: sum(
@@ -389,30 +565,30 @@ class HybridRetrievalCore:
       for field_name in ("title", "text")
     }
     field_weights = {"title": float(title_weight), "text": float(text_weight)}
-    scores = {item.chunk_id: 0.0 for item in candidates}
-    for term in query_terms:
-      document_frequency = sum(
-        any(term in tokens for tokens in fields.values())
-        for fields in tokenized_fields.values()
-      )
-      if document_frequency == 0:
-        continue
-      inverse_document_frequency = log(
-        1 + ((len(candidates) - document_frequency + 0.5) / (document_frequency + 0.5))
-      )
-      for chunk_id, fields in tokenized_fields.items():
-        for field_name, tokens in fields.items():
-          term_frequency = Counter(tokens)[term]
-          if term_frequency == 0:
+    frequencies = Counter()
+    for fields in tokenized_fields.values():
+      frequencies.update(query_terms.intersection(fields["title"] + fields["text"]))
+    idf = {
+      term: log(1 + ((len(candidates) - count + 0.5) / (count + 0.5)))
+      for term, count in frequencies.items()
+    }
+    scores = {}
+    for chunk_id, fields in tokenized_fields.items():
+      contributions = []
+      for field_name, tokens in fields.items():
+        average_length = average_lengths[field_name]
+        length_ratio = len(tokens) / average_length if average_length else 0.0
+        for term, term_frequency in Counter(tokens).items():
+          if term not in idf:
             continue
-          average_length = average_lengths[field_name]
-          length_ratio = len(tokens) / average_length if average_length else 0.0
           denominator = term_frequency + (
             _BM25_K1 * (1 - _BM25_B + (_BM25_B * length_ratio))
           )
-          scores[chunk_id] += field_weights[field_name] * inverse_document_frequency * (
+          contributions.append(field_weights[field_name] * idf[term] * (
             (term_frequency * (_BM25_K1 + 1)) / denominator
-          )
+          ))
+      # Equivalent lexical evidence must tie regardless of term or hash order.
+      scores[chunk_id] = fsum(contributions)
     return scores
 
   @staticmethod
@@ -427,7 +603,86 @@ class HybridRetrievalCore:
 
   @staticmethod
   def _tokens(text: str) -> list[str]:
-    return _TOKEN_PATTERN.findall(text.casefold())
+    r"""Return lemma tokens for BM25 with word-level fallback for unknown spans.
+
+    Morfeusz2 (BSD-2, IPiS PAN) lemmatizes Polish inflection so query and
+    document match at lemma level. ``analyse()`` reports morphological graph
+    nodes, not character offsets: consecutive nodes of one surface word share
+    the node span, and the analysis tuple carries the word surface form.
+    Each word keeps exactly one deterministic lemma (the first analysis),
+    which preserves the BM25 tie invariant that equivalent evidence scores
+    equally regardless of term order. Words Morfeusz does not cover, plus
+    surface tokens outside analyzed words, fall back to the historical
+    ``\w+`` tokens located by their real character positions.
+    """
+    analyzer = _morph_analyzer()
+    if analyzer is None:
+      return _TOKEN_PATTERN.findall(text.casefold())
+    # ``analyse()`` reports morphological graph nodes, not character offsets:
+    # alternative analyses of one word share the same node span, and one
+    # orthographic word can span several adjacent nodes (e.g. "Chciałbym" ->
+    # Chciał/by/m). Group by the node end index so each word contributes
+    # exactly one deterministic lemma, then locate the full surface form by its
+    # real character positions so the surface fallback does not re-add words
+    # whose morphological parts were already emitted as lemmas (review I3/I4).
+    grouped: dict[int, list[tuple[int, str, tuple]]] = {}
+    for segment in analyzer.analyse(text):
+      if len(segment) < 3:
+        continue
+      analysis = segment[2]
+      if not isinstance(analysis, tuple) or len(analysis) < 2:
+        continue
+      if analysis[2] == "interp":
+        # Punctuation-only analyses are not lexical evidence: a shared
+        # question mark must never manufacture BM25 agreement (review I3).
+        continue
+      grouped.setdefault(segment[1], []).append(
+        (segment[0], str(analysis[0]), analysis[1])
+      )
+    covered: list[tuple[int, int]] = []
+    tokens: list[str] = []
+    casefolded = text.casefold()
+    search_from = 0
+    for entries in grouped.values():
+      start_node = min(entry[0] for entry in entries)
+      # Surface form of the whole word: unique surfaces of its node span, in
+      # node order. Alternative analyses of one word repeat the same surface.
+      surfaces: list[str] = []
+      for _node, surface, _entry in sorted(entries):
+        if not surfaces or surfaces[-1] != surface:
+          surfaces.append(surface)
+      word_surface = "".join(surfaces)
+      lemma = ""
+      for _node, _surface, entry in sorted(entries):
+        candidate = str(entry).casefold().split(":", 1)[0]
+        if candidate:
+          lemma = candidate
+          break
+      if not lemma:
+        continue
+      tokens.append(lemma.strip("`") or lemma)
+      start = casefolded.find(word_surface.casefold(), search_from)
+      if start < 0:
+        start = casefolded.find(word_surface.casefold())
+      if start >= 0:
+        covered.append((start, start + len(word_surface)))
+        search_from = start + len(word_surface)
+    # Merge contiguous covered intervals before the fallback decision so a
+    # multi-segment word is treated as one covered span (review I4).
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(covered):
+      if merged and start <= merged[-1][1]:
+        merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+      else:
+        merged.append((start, end))
+    covered = merged
+    for match in _TOKEN_PATTERN.finditer(text):
+      if any(
+        start <= match.start() and match.end() <= end for start, end in covered
+      ):
+        continue
+      tokens.append(match.group().casefold())
+    return tokens
 
 
 class CanonicalBm25Retriever:
@@ -449,23 +704,45 @@ class CanonicalBm25Retriever:
     self.chunking_engine = chunking_engine
     self.title_weight = float(title_weight)
     self.text_weight = float(text_weight)
+    self._token_cache: OrderedDict[str, tuple[list[str], list[str]]] = OrderedDict()
+
+  def _cached_field_tokens(
+    self, chunk: RetrievalHit,
+  ) -> tuple[list[str], list[str]]:
+    """Memoize per-chunk title/text tokenization across queries.
+
+    The canonical store is re-read and re-chunked on every query, so identical
+    chunk identities would otherwise repeat identical Morfeusz work each time.
+    The cache key binds the chunk identity to the exact embedded text, so a
+    content_version bump or any text change under one version invalidates the
+    entry instead of serving stale lemma counts.
+    """
+    key = sha256(
+      "\x1f".join((
+        chunk.chunk_id,
+        chunk.embedding_version,
+        chunk.content_version,
+        chunk.title,
+        chunk.text,
+      )).encode("utf-8"),
+    ).hexdigest()
+    cached = self._token_cache.get(key)
+    if cached is not None:
+      self._token_cache.move_to_end(key)
+      return cached
+    tokens = (
+      HybridRetrievalCore._tokens(chunk.title),
+      HybridRetrievalCore._tokens(chunk.text),
+    )
+    self._token_cache[key] = tokens
+    if len(self._token_cache) > _TOKEN_CACHE_MAX_ENTRIES:
+      self._token_cache.popitem(last=False)
+    return tokens
 
   def retrieve(self, query: RetrievalQuery) -> list[RetrievalHit]:
-    enumerated = self.document_store.project_documents(
-      query.scope.tenant_id,
-      query.project_id,
-    )
     candidates: list[RetrievalHit] = []
-    seen_document_ids: set[str] = set()
-    for enumerated_document in enumerated:
-      if enumerated_document.document_id in seen_document_ids:
-        continue
-      seen_document_ids.add(enumerated_document.document_id)
-      state = self.document_store.retrieval_state(
-        query.scope.tenant_id,
-        enumerated_document.document_id,
-      )
-      if state is None or state.projection_pending:
+    for state in self.document_store.retrieval_states(query.scope.tenant_id, query.project_id):
+      if state.projection_pending:
         continue
       document = state.document
       if not canonical_document_is_visible(document, query):
@@ -480,6 +757,7 @@ class CanonicalBm25Retriever:
           title=chunk.title,
           tenant_id=chunk.tenant_id,
           project_id=chunk.project_id,
+          module_id=chunk.module_id,
           owner_id=chunk.owner_id,
           embedding_version=chunk.embedding_version,
           content_version=chunk.content_version,
@@ -487,11 +765,18 @@ class CanonicalBm25Retriever:
         ))
     if not candidates:
       return []
+    tokenized_fields = {
+      candidate.chunk_id: dict(
+        zip(("title", "text"), self._cached_field_tokens(candidate), strict=True)
+      )
+      for candidate in candidates
+    }
     scores = HybridRetrievalCore._bm25_scores(
       query.text,
       candidates,
       title_weight=self.title_weight,
       text_weight=self.text_weight,
+      tokenized_fields=tokenized_fields,
     )
     ranked = [
       candidate.model_copy(update={"score": scores[candidate.chunk_id]})
@@ -513,14 +798,23 @@ class RetrievalConfidencePolicy:
   strong_dense_top_min: float = 0.61
   dense_margin_min: float = 0.05
   lexical_top_min: float = 2.0
+  weak_lexical_agreement_k: int = 5
 
   def __post_init__(self) -> None:
     dense_values = (self.dense_top_min, self.strong_dense_top_min, self.dense_margin_min)
+    invalid_dense = any(
+      not isfinite(value) or not 0 <= value <= 1 for value in dense_values
+    )
+    invalid_lexical = not isfinite(self.lexical_top_min) or self.lexical_top_min <= 0
+    invalid_agreement = (
+      not isinstance(self.weak_lexical_agreement_k, int)
+      or self.weak_lexical_agreement_k < 1
+    )
     if (
-      any(not isfinite(value) or not 0 <= value <= 1 for value in dense_values)
+      invalid_dense
       or self.strong_dense_top_min < self.dense_top_min
-      or not isfinite(self.lexical_top_min)
-      or self.lexical_top_min <= 0
+      or invalid_lexical
+      or invalid_agreement
     ):
       raise ValueError("invalid retrieval confidence thresholds")
 
@@ -533,14 +827,47 @@ class RetrievalConfidencePolicy:
     if not dense_scores or dense_scores[0] < self.dense_top_min:
       return False
     if not lexical_candidates:
-      return False
+      return dense_scores[0] >= self.strong_dense_top_min
     dense_second = dense_scores[1] if len(dense_scores) > 1 else 0.0
     dense_margin = dense_scores[0] - dense_second
     lexical_top = max(item.score for item in lexical_candidates)
-    return (
+    if (
       dense_scores[0] >= self.strong_dense_top_min
       or dense_margin >= self.dense_margin_min
-      or lexical_top >= self.lexical_top_min
+    ):
+      return True
+    if lexical_top < self.lexical_top_min:
+      return False
+    # Weak-lexical path: a generic surface match only corroborates retrieval
+    # when the dense and lexical top-k agree on at least one document. The
+    # run-v4 false accepts matched stopword-like terms on documents the dense
+    # retriever never ranked; real paraphrases share a top document.
+    k = self.weak_lexical_agreement_k
+    order = lambda item: (-item.score, item.chunk_id, item.document_id)
+    dense_docs = {item.document_id for item in sorted(dense_candidates, key=order)[:k]}
+    lexical_docs = {item.document_id for item in sorted(lexical_candidates, key=order)[:k]}
+    return bool(dense_docs & lexical_docs)
+
+
+@dataclass(frozen=True)
+class RerankerConfidence(RetrievalConfidencePolicy):
+  """Use raw BGE contrast before min-max normalization erases its scale."""
+
+  dense_confirmation_k: int = 2
+  moderate_dense: float = 0.45
+  winner_ratio: float = 2.0
+  pool_ratio: float = 1.2
+  min_raw_score: float = 0.0
+  relative_tie: float = 0.0
+  require_subject: bool = False
+
+  def supports(self, dense, scores):
+    if len(scores) < 2 or min(scores) < 0:
+      return False
+    first, second = sorted(scores, reverse=True)[:2]
+    return first > 0 and first >= self.min_raw_score and (
+      first >= self.winner_ratio * second
+      or (dense >= self.moderate_dense and first >= self.pool_ratio * median(scores))
     )
 
 
@@ -557,6 +884,7 @@ class HybridRetriever:
     lexical_rrf_weight: float = _DEFAULT_LEXICAL_RRF_WEIGHT,
     fusion_mode: str = "rrf",
     candidate_multiplier: int = 4,
+    parallel_search: bool = False,
     reranker: Reranker | None = None,
     reranker_candidate_limit: int = 20,
     reranker_weight: float = 1.0,
@@ -566,6 +894,7 @@ class HybridRetriever:
       raise ValueError("candidate_multiplier must be positive")
     self.dense_retriever = dense_retriever
     self.lexical_retriever = lexical_retriever
+    self.parallel_search = parallel_search
     self.candidate_multiplier = candidate_multiplier
     self.confidence_policy = confidence_policy
     self.core = HybridRetrievalCore(
@@ -579,19 +908,22 @@ class HybridRetriever:
     )
 
   def retrieve(self, query: RetrievalQuery) -> list[RetrievalHit]:
-    if _SENSITIVE_VALUE_REQUEST.search(query.text):
+    if _SENSITIVE_VALUE_REQUEST.search(query.text) and not _KEY_POLICY_QUESTION.fullmatch(" ".join(query.text.split())):
       return []
     candidate_limit = min(20, max(query.limit, query.limit * self.candidate_multiplier))
-    candidate_update = {"limit": candidate_limit}
+    candidate_update = {"limit": candidate_limit, "text": _search_text(query.text, self.confidence_policy)}
     if self.confidence_policy is not None:
       candidate_update["score_threshold"] = -1.0
     candidate_query = query.model_copy(update=candidate_update)
-    dense_candidates = self.dense_retriever.retrieve(candidate_query)
-    lexical_candidates = self.lexical_retriever.retrieve(candidate_query)
-    ranked = self.core.rank(query, dense_candidates, lexical_candidates)
-    if (
-      self.confidence_policy is not None
-      and not self.confidence_policy.accepts(dense_candidates, lexical_candidates)
-    ):
-      return []
-    return ranked
+    if self.parallel_search:
+      # Opt in only with independent, thread-safe readers. Never rank partial results.
+      with ThreadPoolExecutor(max_workers=1) as pool:
+        lexical = pool.submit(self.lexical_retriever.retrieve, candidate_query)
+        dense_candidates = self.dense_retriever.retrieve(candidate_query)
+        lexical_candidates = lexical.result()
+    else:
+      dense_candidates = self.dense_retriever.retrieve(candidate_query)
+      lexical_candidates = self.lexical_retriever.retrieve(candidate_query)
+    return self.core.rank(
+      query, dense_candidates, lexical_candidates, confidence_policy=self.confidence_policy,
+    )

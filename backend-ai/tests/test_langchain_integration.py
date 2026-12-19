@@ -5,7 +5,7 @@ import pytest
 pytest.importorskip("langchain_core", reason="LangChain integration is an opt-in experiment")
 pytest.importorskip("langchain_qdrant", reason="LangChain integration is an opt-in experiment")
 
-from langchain_core.documents import Document
+from langchain_core.documents import Document  # pylint: disable=import-error
 
 from app.vector.langchain_adapter import EisenhowerEmbeddings, LangChainQdrantAdapter
 from app.domain.events import event_publisher, VectorItemAddedEvent

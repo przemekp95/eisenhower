@@ -1,5 +1,6 @@
 from collections import Counter
 import json
+import re
 
 import pytest
 
@@ -86,3 +87,158 @@ def test_task049_dataset_rejects_short_seed_and_unknown_split():
     generate_dataset(b"short", split="calibration")
   with pytest.raises(ValueError, match="split"):
     generate_dataset(bytes.fromhex("55" * 32), split="holdout")
+
+
+def _concept_of(case, documents):
+  pattern = re.compile(r"^(?:Moduł|Module) Orion-[0-9a-f]+: (.+?) (?:wymaga|requires) ", re.M)
+  match = pattern.search(next(d.text for d in documents if d.document_id == case.relevant_document_ids[0]))
+  return match.group(1) if match else None
+
+
+def test_packet_pairing_keeps_paraphrase_questions_with_their_concept_documents():
+  from app.rag.task049_evaluation import freeze_qualification_packet
+
+  prior_seed = bytes.fromhex("11" * 32)
+  new_seed = bytes.fromhex("22" * 32)
+  prior = generate_task050_development_dataset(prior_seed)
+  documents = {d.document_id: d for d in prior.documents}
+  frozen = {}
+  for case in prior.cases:
+    if "category:paraphrase" in case.tags:
+      frozen[case.case_id] = {
+        "concept": _concept_of(case, prior.documents),
+        "language": case.language, "task": case.task,
+        "tags": ["category:paraphrase"],
+      }
+    elif "category:no-answer-unstructured" in case.tags:
+      frozen[case.case_id] = {
+        "language": case.language, "task": case.task,
+        "tags": ["category:no-answer-unstructured"],
+      }
+
+  packet = freeze_qualification_packet(new_seed, frozen)
+  new_dataset = generate_task050_development_dataset(new_seed)
+  by_id = {c.case_id: c for c in new_dataset.cases}
+  assert {row["case_id"] for row in packet} == {
+    c.case_id for c in new_dataset.cases
+    if {"category:paraphrase", "category:no-answer-unstructured"}.intersection(c.tags)
+  }
+  for row in packet:
+    case = by_id[row["case_id"]]
+    if "category:paraphrase" not in case.tags:
+      continue
+    concept = _concept_of(case, new_dataset.documents)
+    source = frozen[next(cid for cid, v in frozen.items() if v["task"] == row["task"])]
+    assert concept == source["concept"], (row["case_id"], concept, source)
+
+
+def test_packet_pairing_rejects_missing_concept_anchor():
+  from app.rag.task049_evaluation import freeze_qualification_packet
+
+  prior_seed = bytes.fromhex("11" * 32)
+  new_seed = bytes.fromhex("22" * 32)
+  prior = generate_task050_development_dataset(prior_seed)
+  frozen = {
+    c.case_id: {"concept": None, "language": c.language, "task": c.task,
+                "tags": ["category:paraphrase"]}
+    for c in prior.cases if "category:paraphrase" in c.tags
+  }
+  for c in prior.cases:
+    if "category:no-answer-unstructured" in c.tags:
+      frozen[c.case_id] = {"language": c.language, "task": c.task,
+                           "tags": ["category:no-answer-unstructured"]}
+  with pytest.raises(ValueError, match="concept"):
+    freeze_qualification_packet(new_seed, frozen)
+
+
+def test_packet_pairing_rejects_duplicate_frozen_questions():
+  from app.rag.task049_evaluation import freeze_qualification_packet
+
+  prior_seed = bytes.fromhex("11" * 32)
+  new_seed = bytes.fromhex("22" * 32)
+  prior = generate_task050_development_dataset(prior_seed)
+  frozen = {}
+  for case in prior.cases:
+    if "category:paraphrase" in case.tags:
+      frozen[case.case_id] = {
+        "concept": _concept_of(case, prior.documents),
+        "language": case.language, "task": case.task,
+        "tags": ["category:paraphrase"],
+      }
+    elif "category:no-answer-unstructured" in case.tags:
+      frozen[case.case_id] = {
+        "language": case.language, "task": case.task,
+        "tags": ["category:no-answer-unstructured"],
+      }
+  paraphrases = [cid for cid, row in frozen.items() if "category:paraphrase" in row["tags"]]
+  frozen[paraphrases[1]]["task"] = frozen[paraphrases[0]]["task"]
+  with pytest.raises(ValueError, match="Duplicate"):
+    freeze_qualification_packet(new_seed, frozen)
+
+
+def test_packet_pairing_keeps_no_answer_questions_in_their_own_language():
+  from app.rag.task049_evaluation import freeze_qualification_packet
+
+  prior_seed = bytes.fromhex("11" * 32)
+  new_seed = bytes.fromhex("22" * 32)
+  prior = generate_task050_development_dataset(prior_seed)
+  documents = {d.document_id: d for d in prior.documents}
+  frozen = {}
+  for case in prior.cases:
+    if "category:paraphrase" in case.tags:
+      frozen[case.case_id] = {
+        "concept": _concept_of(case, prior.documents),
+        "language": case.language, "task": case.task,
+        "tags": ["category:paraphrase"],
+      }
+    elif "category:no-answer-unstructured" in case.tags:
+      frozen[case.case_id] = {
+        "language": case.language, "task": case.task,
+        "tags": ["category:no-answer-unstructured"],
+      }
+
+  packet = freeze_qualification_packet(new_seed, frozen)
+  new_dataset = generate_task050_development_dataset(new_seed)
+  by_id = {c.case_id: c for c in new_dataset.cases}
+  language_by_task = {entry["task"]: entry["language"] for entry in frozen.values()}
+  for row in packet:
+    case = by_id[row["case_id"]]
+    source_lang = language_by_task[row["task"]]
+    assert case.language == source_lang, (row["case_id"], case.language, source_lang)
+  assigned = {c.language for c in new_dataset.cases
+              if "category:no-answer-unstructured" in c.tags}
+  assert assigned == {"pl", "en"}
+  # bijection: each frozen question used exactly once, per-language counts match
+  assigned_tasks = [row["task"] for row in packet]
+  assert sorted(assigned_tasks) == sorted(entry["task"] for entry in frozen.values())
+
+
+def test_packet_pairing_rejects_unbalanced_no_answer_languages():
+  from app.rag.task049_evaluation import freeze_qualification_packet
+
+  prior_seed = bytes.fromhex("11" * 32)
+  new_seed = bytes.fromhex("22" * 32)
+  prior = generate_task050_development_dataset(prior_seed)
+  frozen = {}
+  for case in prior.cases:
+    if "category:paraphrase" in case.tags:
+      frozen[case.case_id] = {
+        "concept": _concept_of(case, prior.documents),
+        "language": case.language, "task": case.task,
+        "tags": ["category:paraphrase"],
+      }
+  for case in prior.cases:
+    if "category:no-answer-unstructured" in case.tags:
+      # mislabel every entry as pl -> per-language cardinality cannot match
+      frozen[case.case_id] = {
+        "language": "pl", "task": case.task,
+        "tags": ["category:no-answer-unstructured"],
+      }
+  with pytest.raises(ValueError, match="language counts"):
+    freeze_qualification_packet(new_seed, frozen)
+
+
+def test_unbound_dev_documents_preserve_the_existing_serialization():
+  from app.rag.task049_evaluation import serialize_documents
+  dataset = generate_task050_development_dataset(bytes.fromhex("44"*32))
+  assert '"module_id"' not in serialize_documents(dataset.documents)

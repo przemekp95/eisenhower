@@ -127,3 +127,30 @@ test("release image analysis allows large ROCm layers to exceed Trivy's five-min
     assert.match(invocation, /\s+--timeout 15m \\\n/);
   }
 });
+
+test("release scans and publishes distinct Gufo and reranker artifacts", () => {
+  const release = readWorkflow("release.yml");
+  for (const kind of ["gufo", "response"]) {
+    assert.ok(release.includes("- name: backend-ai-" + kind + "-rocm"));
+    assert.ok(release.includes("backend-ai-" + kind + "-rocm|eisenhower-ai-" + kind + "-rocm"));
+  }
+  for (const workflow of [release, readWorkflow("deploy.yml")]) {
+    assert.match(workflow, /images \| length.*-eq 9/);
+  }
+});
+
+test("private release uses the canonical gate and the approved receipt only on request", () => {
+  assert.match(readWorkflow("ci.yml"), /run: \.codex\/verify$/m);
+  const deploy = readWorkflow("deploy.yml");
+  assert.match(deploy, /private_rag:\s+description:/);
+  assert.match(deploy, /test -s "\$receipt"/);
+  assert.match(deploy, /deploy\.sh release\/release-manifest.json "\$env_file" "\$receipt"/);
+});
+
+test("CI and release request the supported SDK packages explicitly", () => {
+  for (const workflow of ["ci.yml", "release.yml"]) {
+    const source = readWorkflow(workflow);
+    assert.match(source, /uses: android-actions\/setup-android@[^\n]+\n +with:\n +packages: platform-tools\n/);
+    assert.match(source, /sdkmanager [\\][\s\S]+?"platforms;android-36"/);
+  }
+});

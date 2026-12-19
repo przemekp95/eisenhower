@@ -206,8 +206,8 @@ class FakeRagService:
       "retrieval": RetrievalSummary(hit_count=1, top_score=0.8, embedding_version="minilm-v1"),
     }
 
-  def answer(self, query, scope, *, language="en", limit=5, project_id=None):
-    self.answer_calls.append((query, scope, language, limit, project_id))
+  def answer(self, query, scope, *, language="en", limit=5, project_id=None, module_id=None):
+    self.answer_calls.append((query, scope, language, limit, project_id, module_id))
     return KnowledgeAnswerResponse(
       status="answered",
       answer="MongoDB is canonical.",
@@ -555,7 +555,11 @@ def test_v2_knowledge_answer_uses_authenticated_scope_and_response_canary(tmp_pa
   assert response.json()["answer"] == "MongoDB is canonical."
   assert rag.answer_calls[0][1].tenant_id == "local"
   assert rag.answer_calls[0][1].user_id == "local-user"
-  assert rag.answer_calls[0][2:] == ("pl", 3, None)
+  assert rag.answer_calls[0][2:] == ("pl", 3, None, None)
+  scoped = client.post("/v2/knowledge/answer", json={"query": "Who?", "module_id": "OPS-01"})
+  assert scoped.status_code == 200
+  assert rag.answer_calls[1][0] == "Who?"
+  assert rag.answer_calls[1][-1] == "OPS-01"
 
 
 def test_v2_analysis_response_canary_reloads_pointer_and_expires_without_restart(tmp_path: Path):
@@ -627,7 +631,7 @@ def test_v2_knowledge_answer_abstains_without_retrieval_when_canary_is_disabled(
   assert response.json()["answer"] is None
   assert response.json()["citations"] == []
   assert response.json()["no_answer_reason"] == "rag_response_disabled"
-  assert rag.answer_calls == []
+  assert not rag.answer_calls
 
 
 def test_v2_knowledge_search_reports_default_reranker_unavailable_without_dense_results(tmp_path: Path):

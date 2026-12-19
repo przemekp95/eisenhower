@@ -2,8 +2,11 @@
 -r requirements-ml.txt
 python-multipart==0.0.32
 qdrant-client==1.19.0
-pymongo==4.17.0
+pymongo==4.18.3
 llama-index-core==0.14.23
 llama-index-vector-stores-qdrant==0.10.3
 # LlamaIndex/Docling dependencies currently require NumPy below 2.5.
 numpy==2.4.6
+# Lemmatized BM25 lexical recall (RAG-122). BSD-2 two-clause license, IPiS PAN:
+# https://morfeusz.sgjp.pl/doc/license/
+morfeusz2==1.99.16

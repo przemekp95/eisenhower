@@ -63,7 +63,8 @@ def _knowledge_answer_report(candidate_id: str) -> dict:
     "evidence_level": "physical_local_amd_runtime_holdout",
     "status": "green",
     "failed_gates": [],
-    "metrics": {"cases": 24},
+    "metrics": {"cases": 24, "citation_correctness": 1.0, "claim_citation_coverage": 1.0,
+                "claim_source_accuracy": 1.0, "context_binding_rate": 1.0, "schema_valid_rate": 1.0},
     "lineage": {
       "prompt_id": "knowledge-answer",
       "prompt_version": "1.0.0",
@@ -384,3 +385,55 @@ def test_hmac_approval_verifier_rejects_tampering():
 
   assert verify_hmac_approval(approval, key) is True
   assert verify_hmac_approval({**approval, "candidate_id": "other"}, key) is False
+
+
+@pytest.mark.parametrize("target", ["canary", "enabled"])
+def test_response_promotion_cannot_skip_claim_checks(tmp_path, target):
+  controller = PromotionController(tmp_path / "promotion",
+    candidate_verifier=lambda cid: _candidate(cid, "llmops"), approval_verifier=_approval_verifier)
+  current = controller.read()
+  for phase in ("retrieval", "generation", "response"):
+    current["phases"][phase]["mode"] = "shadow"
+  current["phases"]["response"].update(candidate_id="answer-v1",
+    mode="canary" if target == "enabled" else "shadow")
+  controller._write(current)
+  report = _knowledge_answer_report("answer-v1")
+  report["metrics"]["claim_source_accuracy"] = 0.99
+  del report["report_checksum"]
+  report["report_checksum"] = controller._checksum(report)
+  with pytest.raises(PromotionBlocked, match="claim"):
+    controller.transition(phase="response", target_mode=target, candidate_id="answer-v1",
+      canary_percent=100 if target == "enabled" else 5, quality_report=report,
+      approval=_approval("response", "answer-v1", valid_until=datetime.now(UTC)+timedelta(days=1)),
+      dry_run=True)
+
+
+def test_gufo_requires_paired_qualification_on_same_commit():
+  from app.rag.gufo_profile import GUFO
+  report = _knowledge_answer_report("gufo")
+  report["lineage"].update(model_id=GUFO.model, model_revision=GUFO.revision,
+                           prompt_version=GUFO.prompt, schema_version="2.0.0")
+  candidate = _candidate("gufo", "llmops")
+  with pytest.raises(PromotionBlocked, match="paired"):
+    PromotionController._validate_response_holdout_report(report, candidate)
+
+
+def test_gufo_holdout_requires_the_qualified_execution_path():
+  from app.rag.gufo_profile import GUFO, PAIRED_SCHEMA, profile_evidence
+  from app.rag.task050_path import DIRECT, expected_path
+
+  report = _knowledge_answer_report("gufo")
+  report["lineage"].update(model_id=GUFO.model, model_revision=GUFO.revision,
+                           prompt_version=GUFO.prompt, schema_version="2.0.0")
+  receipt = {"passed": True, "profile": profile_evidence(), "verifier": GUFO.identity,
+             "report_sha256": "a"*64, "policy_sha256": "b"*64,
+             "git_sha": report["git_sha"], "schema_version": PAIRED_SCHEMA}
+  report["paired_qualification"] = receipt
+  candidate = _candidate("gufo", "llmops")
+  with pytest.raises(PromotionBlocked, match="paired"):
+    PromotionController._validate_response_holdout_report(report, candidate)
+  receipt["execution_path"] = expected_path(answer=DIRECT)
+  PromotionController._validate_response_holdout_report(report, candidate)
+  receipt["execution_path"]["reranker"] = "BGE"
+  with pytest.raises(PromotionBlocked, match="paired"):
+    PromotionController._validate_response_holdout_report(report, candidate)

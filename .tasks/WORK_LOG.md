@@ -1,5 +1,15 @@
 # Completion log
 
+2026-12-19 — TASK-068 owner decision. Accept the private Linux account release receipt without manual signatures only for the local RAG pointer. Keep release, report, phase, audit and quality checks.
+
+2026-12-19 — TASK-068 review. Separate full claim bounds from citation previews while preserving the original holdout limit. Normalize invalid initial Gufo responses without retrying identity failures. Revalidate the release SHA before activation.
+
+2026-12-19 — TASK-068 development only. Fixed two bilingual operation filters, separated the three procedure review decisions and checked domain qualifiers against cited text. Archived replay is diagnostic only. No release or threshold changes.
+
+2026-12-19 — TASK-068 security and delivery: Renewed the authorized private 19-document snapshot through 2027-03-19. Patched dependency pins, preserved the OCR fixture, added separate image verification and a release-bound Gufo preflight. Activation remains contingent on independent evidence for the final release.
+
+2026-12-19 — TASK-068 integration milestone: Isolated the RAG candidate on master, added the opt-in Gufo v36 runtime and kept activation disabled pending fresh qualification, independent validation and release evidence.
+
 2026-09-08 — TASK-062 staging endpoint milestone: Issued the correct first-level ACM certificate, removed the unused nested-name certificate, exposed the existing Poland-hosted OIDC and AI services through Cloudflare Tunnel, preserved local and staging Keycloak callbacks, configured disabled GitHub staging inputs, added the missing web runtime contract under RED-GREEN, and kept deployment blocked on DNS convergence, a fresh exact SHA and commit/push authorization.
 
 2026-09-08 — TASK-062 identity milestone: Replaced CDK's helper-Lambda OIDC provider with a tested native provider, deployed and read back the shared identity stack and bounded staging/production roles, created the disabled GitHub staging environment, and recorded the owner's decision that pending tax read-back no longer blocks staging while the technical-input, EU-only, USD 38, production and card boundaries remain intact.

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from hashlib import sha256
-from typing import Any
+from typing import Any, Iterator
 
 from .canonical import CanonicalDocumentState, CanonicalWriteStatus
 from .models import SourceDocument
@@ -71,6 +71,8 @@ class MongoCanonicalDocumentStore:
         "document_id": candidate.document_id,
         "source_sequence": candidate.source_sequence,
         "content_checksum": candidate.content_checksum,
+        "module_id": candidate.module_id,
+        "content_version": candidate.content_version,
       },
       {"$set": {"projection_pending": False}},
     )
@@ -94,6 +96,23 @@ class MongoCanonicalDocumentStore:
     record = self.collection.find_one({"tenant_id": tenant_id, "document_id": document_id})
     return self._source_document(record) if record is not None else None
 
+  def retrieval_states(
+    self, tenant_id: str, project_id: str | None, document_ids: set[str] | None = None,
+  ) -> Iterator[CanonicalDocumentState]:
+    # Read the projection flag and content together. BM25 needs the full scoped corpus
+    # for document frequencies, whereas dense revalidation needs at most 20 identities.
+    selector: dict[str, Any] = {"tenant_id": tenant_id}
+    if project_id is not None:
+      selector["project_id"] = project_id
+    if document_ids is not None:
+      selector["document_id"] = {"$in": sorted(document_ids)}
+    records = self.collection.find(selector, sort=[("document_id", 1)], batch_size=256)
+    for record in records:
+      yield CanonicalDocumentState(
+        document=self._source_document(record),
+        projection_pending=record.get("projection_pending") is not False,
+      )
+
   def retrieval_state(self, tenant_id: str, document_id: str) -> CanonicalDocumentState | None:
     record = self.collection.find_one({"tenant_id": tenant_id, "document_id": document_id})
     if record is None:
@@ -113,7 +132,9 @@ class MongoCanonicalDocumentStore:
     if candidate.source_sequence < current_sequence:
       return CanonicalWriteStatus.STALE
     if candidate.source_sequence == current_sequence:
-      if candidate.content_checksum == current.get("content_checksum"):
+      if (candidate.content_checksum == current.get("content_checksum")
+          and candidate.module_id == current.get("module_id")
+          and candidate.content_version == current.get("content_version")):
         return CanonicalWriteStatus.DUPLICATE
       return CanonicalWriteStatus.CONFLICT
     raise RuntimeError("canonical write observed a non-monotonic race")
@@ -126,6 +147,7 @@ class MongoCanonicalDocumentStore:
       update={
         "text": "",
         "title": "[deleted]",
+        "module_id": None,
         "content_checksum": sha256(b"").hexdigest(),
       }
     )

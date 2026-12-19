@@ -60,6 +60,7 @@ class KeycloakJwtVerifier:
         *,
         issuer: str,
         audience: str,
+        resource_url: str | None = None,
         jwks_url: str,
         timeout_seconds: float = 3.0,
         cache_ttl_seconds: float = 300.0,
@@ -68,6 +69,9 @@ class KeycloakJwtVerifier:
     ) -> None:
         self.issuer = _https_url(issuer, "OIDC issuer")
         self.audience = audience.strip()
+        # A Keycloak client ID identifies the audience. Map it to the resource
+        # only after the issuer, signature and configured audience pass.
+        self.resource = _https_url(resource_url, "MCP resource") if resource_url is not None else self.audience
         self.jwks_url = _https_url(jwks_url, "OIDC JWKS URL")
         if not self.audience or timeout_seconds <= 0 or cache_ttl_seconds <= 0:
             raise ValueError("OIDC audience, timeout, and cache TTL must be valid")
@@ -112,7 +116,7 @@ class KeycloakJwtVerifier:
                 client_id=client_id,
                 scopes=scopes,
                 expires_at=int(claims["exp"]),
-                resource=self.audience,
+                resource=self.resource,
                 subject=subject,
                 claims={**claims, "tenant_id": tenant},
             )

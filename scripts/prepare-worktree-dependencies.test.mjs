@@ -242,6 +242,8 @@ test('the canonical local gate provisions mandatory PostgreSQL and Redis tests',
     join(REPOSITORY_ROOT, 'scripts', 'with-backend-test-stores.sh'),
     'utf8'
   );
+  assert.match(verification, /make prepare-verify\s+exec scripts\/with-backend-test-stores/);
+  assert.match(stores, /node_modules\/\.bin\/prisma migrate deploy/);
   assert.match(stores, /POSTGRES_TEST_URL/);
   assert.match(stores, /REDIS_TEST_URL/);
   assert.match(stores, /postgres:16-alpine@sha256:57c72fd2/);
