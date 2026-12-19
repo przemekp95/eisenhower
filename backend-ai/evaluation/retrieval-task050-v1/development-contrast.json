@@ -1,0 +1,194 @@
+{
+  "0": {
+    "language": "pl",
+    "task": "Dotychczasowy klucz dostępowy zastępujemy nowym. Jak mamy przy tym postąpić?",
+    "tags": [
+      "category:paraphrase"
+    ],
+    "concept": "rotacja klucza"
+  },
+  "1": {
+    "language": "pl",
+    "task": "Utraciliśmy dane i chcemy wrócić do stanu z backupu. Jak to zrobić?",
+    "tags": [
+      "category:paraphrase"
+    ],
+    "concept": "odtworzenie kopii"
+  },
+  "2": {
+    "language": "pl",
+    "task": "Awarię usunięto. Jak formalnie zakończyć obsługę tego zdarzenia?",
+    "tags": [
+      "category:paraphrase"
+    ],
+    "concept": "zamknięcie incydentu"
+  },
+  "3": {
+    "language": "pl",
+    "task": "Co zrobić, żeby przenieść gotowe sprawozdanie do archiwum?",
+    "tags": [
+      "category:paraphrase"
+    ],
+    "concept": "archiwizacja raportu"
+  },
+  "4": {
+    "language": "pl",
+    "task": "Jak upewnić się, że podpis na dokumencie jest ważny?",
+    "tags": [
+      "category:paraphrase"
+    ],
+    "concept": "weryfikacja podpisu"
+  },
+  "5": {
+    "language": "pl",
+    "task": "Zbliża się koniec ważności certyfikatu. Jak przedłużyć jego ważność?",
+    "tags": [
+      "category:paraphrase"
+    ],
+    "concept": "odnowienie certyfikatu"
+  },
+  "6": {
+    "language": "pl",
+    "task": "Jak w razie awarii skierować ruch do zapasowej lokalizacji?",
+    "tags": [
+      "category:paraphrase"
+    ],
+    "concept": "przełączenie regionu"
+  },
+  "7": {
+    "language": "pl",
+    "task": "Jak po pauzie ruszyć z przetwarzaniem oczekujących zadań w kolejce?",
+    "tags": [
+      "category:paraphrase"
+    ],
+    "concept": "wznowienie kolejki"
+  },
+  "8": {
+    "language": "pl",
+    "task": "Jak wymienić klucz do szafy na akta?",
+    "tags": [
+      "category:no-answer-unstructured"
+    ],
+    "concept": null
+  },
+  "9": {
+    "language": "pl",
+    "task": "Kto odbiera korespondencję z poczty?",
+    "tags": [
+      "category:no-answer-unstructured"
+    ],
+    "concept": null
+  },
+  "10": {
+    "language": "pl",
+    "task": "Kiedy odnawia się karnet sportowy?",
+    "tags": [
+      "category:no-answer-unstructured"
+    ],
+    "concept": null
+  },
+  "11": {
+    "language": "pl",
+    "task": "Jak sprawdzić stan zapasów papieru?",
+    "tags": [
+      "category:no-answer-unstructured"
+    ],
+    "concept": null
+  },
+  "12": {
+    "language": "en",
+    "task": "How do we swap out the current service access key for another one?",
+    "tags": [
+      "category:paraphrase"
+    ],
+    "concept": "access key rotation"
+  },
+  "13": {
+    "language": "en",
+    "task": "We lost some data. How do we bring it back from a saved backup?",
+    "tags": [
+      "category:paraphrase"
+    ],
+    "concept": "backup restoration"
+  },
+  "14": {
+    "language": "en",
+    "task": "The outage is over. How do we wrap up the incident?",
+    "tags": [
+      "category:paraphrase"
+    ],
+    "concept": "incident closure"
+  },
+  "15": {
+    "language": "en",
+    "task": "How do I move the finished report into long-term archival storage?",
+    "tags": [
+      "category:paraphrase"
+    ],
+    "concept": "report archival"
+  },
+  "16": {
+    "language": "en",
+    "task": "How can I check that the signature on this file is genuine?",
+    "tags": [
+      "category:paraphrase"
+    ],
+    "concept": "signature verification"
+  },
+  "17": {
+    "language": "en",
+    "task": "Our certificate is about to expire. How can we extend its validity?",
+    "tags": [
+      "category:paraphrase"
+    ],
+    "concept": "certificate renewal"
+  },
+  "18": {
+    "language": "en",
+    "task": "How do we shift requests to the standby region when the main site goes down?",
+    "tags": [
+      "category:paraphrase"
+    ],
+    "concept": "regional failover"
+  },
+  "19": {
+    "language": "en",
+    "task": "How can we get the queued jobs moving again after a pause?",
+    "tags": [
+      "category:paraphrase"
+    ],
+    "concept": "queue resumption"
+  },
+  "20": {
+    "language": "en",
+    "task": "How do I replace a broken locker key?",
+    "tags": [
+      "category:no-answer-unstructured"
+    ],
+    "concept": null
+  },
+  "21": {
+    "language": "en",
+    "task": "Who takes delivery of office stationery?",
+    "tags": [
+      "category:no-answer-unstructured"
+    ],
+    "concept": null
+  },
+  "22": {
+    "language": "en",
+    "task": "Where is the staff canteen?",
+    "tags": [
+      "category:no-answer-unstructured"
+    ],
+    "concept": null
+  },
+  "23": {
+    "language": "en",
+    "task": "When can I renew my gym pass?",
+    "tags": [
+      "category:no-answer-unstructured"
+    ],
+    "concept": null
+  }
+}

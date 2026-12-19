@@ -31,6 +31,7 @@ def build_chunk_records_from_texts(
         document_id=document.document_id,
         tenant_id=document.tenant_id,
         project_id=document.project_id,
+        module_id=document.module_id,
         owner_id=document.owner_id,
         source_type=document.source_type,
         source_uri=document.source_uri,

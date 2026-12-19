@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 from ipaddress import ip_address
 from threading import Lock
 from time import monotonic
@@ -11,6 +12,7 @@ import httpx
 from ..generation.models import (
   ClassificationOutput,
   GenerationResult,
+  SourceSelection,
   KnowledgeAnswerDecision,
   KnowledgeAnswerClaim,
   KnowledgeAnswerOutput,
@@ -24,9 +26,13 @@ from .errors import (
   GenerationProviderUnavailable,
   InvalidGenerationOutput,
 )
+from .procedure_lookup import procedure_lookup
+from .gufo_profile import EXTRACTIVE_PROMPTS
+from .identifiers import identifiers
 from .models import (
   GenerationRequest,
   KnowledgeAnswerRequest,
+  ReviewedAnswerRequest,
   RetrievalHit,
 )
 from .ports import EmbeddingProvider
@@ -222,8 +228,89 @@ class OpenAICompatibleGenerationProvider:
       self.knowledge_prompt_version,
       request.language,
     )
+    if spec.prompt_version in EXTRACTIVE_PROMPTS:
+      output, rendered = self._extract_records(request, spec)
+    else:
+      output, rendered = self._single_answer(request, spec)
+    return KnowledgeAnswerResult(
+      output=output,
+      execution_id=rendered.execution_id,
+      prompt_id=spec.prompt_id,
+      prompt_version=spec.prompt_version,
+      language=spec.language,
+      model_id=spec.model_id,
+      model_revision=spec.model_revision,
+      schema_version=spec.output_schema_version,
+      input_tokens=rendered.input_tokens if rendered.allowed_chunk_ids else 0,
+      context_chunk_ids=list(rendered.allowed_chunk_ids),
+    )
+
+  def _extract_records(self, request, spec):
+    selection, rendered, hits, required = self._select_records(request, spec)
+    return self._selected_output(selection, rendered, hits, required)
+
+  def _select_records(self, request, spec):
+    required = identifiers(request.task)
+    hits = {hit.chunk_id: hit for hit in request.context}
+    if len(hits) != len(request.context):
+      raise InvalidGenerationOutput("Ambiguous chunk identity")
+    located = procedure_lookup(request.task, request.context)
+    if located is not None:
+      local = request.model_copy(update={"context": located})
+      rendered = self.prompt_renderer.render(spec, local, output_model=SourceSelection)
+      rendered = replace(rendered, input_tokens=0)
+      selection = SourceSelection(sources=list(rendered.allowed_chunk_ids))
+    elif isinstance(request, ReviewedAnswerRequest):
+      rendered = self.prompt_renderer.render(spec, request, output_model=SourceSelection)
+      if set(rendered.allowed_chunk_ids) != set(hits):
+        raise InvalidGenerationOutput("Incomplete reviewed context")
+      rendered = replace(rendered, input_tokens=0)
+      try:
+        selection = SourceSelection(sources=sorted(hits))
+      except ValueError as error:
+        raise InvalidGenerationOutput("Reviewed context exceeds citation limit") from error
+    else:
+      selection, rendered = self._select_facts(request, spec, required)
+    return selection, rendered, hits, required
+
+  def _select_facts(self, request, spec, required):
+    if required:
+      context = [hit for hit in request.context if required.intersection(identifiers(hit.text))]
+      request = request.model_copy(update={"context": context})
+    return self._complete(request, spec, SourceSelection)
+
+  @staticmethod
+  def _selected_output(selection, rendered, hits, required):
+    if not selection or not selection.sources:
+      return KnowledgeAnswerOutput(status="insufficient_evidence",
+                                   no_answer_reason="insufficient_context"), rendered
+    ids = selection.sources
+    if len(set(ids)) != len(ids) or not set(ids) <= set(rendered.allowed_chunk_ids):
+      raise InvalidGenerationOutput("Unknown or duplicate source")
+    texts = [hits[key].text for key in ids]
+    if not required <= set().union(*(identifiers(text) for text in texts)):
+      raise InvalidGenerationOutput("Incomplete source selection")
+    try:
+      claims = [KnowledgeAnswerClaim(statement=hits[key].text, citation_ids=[key]) for key in ids]
+      return KnowledgeAnswerOutput(status="answered", answer="\n".join(texts), claims=claims,
+                                   citations=ids, no_answer_reason="none"), rendered
+    except ValueError as error:
+      raise InvalidGenerationOutput("Invalid extractive answer") from error
+
+  def _single_answer(self, request, spec):
+    required = identifiers(request.task)
+    # The single-citation prompt sees passage text, not the document title.
+    if required:
+      request = request.model_copy(update={
+        "context": [hit for hit in request.context if required <= identifiers(hit.text)],
+      })
     decision, rendered = self._complete(request, spec, KnowledgeAnswerDecision)
-    if decision.status == "insufficient_evidence":
+    grounded = None
+    if decision is not None and decision.status == "answered":
+      grounded, answer_prompt = self._complete(request, spec, KnowledgeGroundedAnswer)
+      if grounded is not None:
+        rendered = answer_prompt
+    if grounded is None:
       output = KnowledgeAnswerOutput(
         status="insufficient_evidence",
         answer=None,
@@ -232,9 +319,6 @@ class OpenAICompatibleGenerationProvider:
         no_answer_reason="insufficient_context",
       )
     else:
-      grounded, rendered = self._complete(
-        request, spec, KnowledgeGroundedAnswer
-      )
       output = KnowledgeAnswerOutput(
         status="answered",
         answer=grounded.answer,
@@ -245,21 +329,16 @@ class OpenAICompatibleGenerationProvider:
         citations=[grounded.citation_id],
         no_answer_reason="none",
       )
-    return KnowledgeAnswerResult(
-      output=output,
-      execution_id=rendered.execution_id,
-      prompt_id=spec.prompt_id,
-      prompt_version=spec.prompt_version,
-      language=spec.language,
-      model_id=spec.model_id,
-      model_revision=spec.model_revision,
-      schema_version=spec.output_schema_version,
-      input_tokens=rendered.input_tokens,
-      context_chunk_ids=list(rendered.allowed_chunk_ids),
-    )
+    return output, rendered
 
   def _complete(self, request, spec, output_model):
     rendered = self.prompt_renderer.render(spec, request, output_model=output_model)
+    if isinstance(request, KnowledgeAnswerRequest) and not rendered.allowed_chunk_ids:
+      return None, rendered
+    if output_model is SourceSelection:
+      visible = {hit.chunk_id: hit for hit in request.context if hit.chunk_id in rendered.allowed_chunk_ids}
+      if not identifiers(request.task) <= set().union(*(identifiers(hit.text) for hit in visible.values())):
+        return None, rendered
     generation = spec.generation_config
     output_schema = deepcopy(output_model.model_json_schema())
     delta_requested = (
@@ -270,12 +349,17 @@ class OpenAICompatibleGenerationProvider:
     if output_model is ClassificationOutput and not delta_requested:
       output_schema["properties"]["information_delta"] = {"type": "null"}
     allowed_chunk_ids = list(rendered.allowed_chunk_ids)
+    if output_model is SourceSelection:
+      output_schema["properties"]["sources"]["items"] = {"type": "string", "enum": allowed_chunk_ids}
     if allowed_chunk_ids and output_model in {
       ClassificationOutput,
       KnowledgeAnswerOutput,
       KnowledgeGroundedAnswer,
     }:
       if output_model is KnowledgeGroundedAnswer:
+        # The decoder treats the nonblank search pattern as a full match,
+        # limiting answers to one character. Keep Pydantic validation below.
+        output_schema["properties"]["answer"].pop("pattern", None)
         output_schema["properties"]["citation_id"] = {
           "enum": allowed_chunk_ids,
           "type": "string",
@@ -350,9 +434,14 @@ class OpenAICompatibleGenerationProvider:
           reason="generation_server_error",
         ) from error
       raise InvalidGenerationOutput("Inference provider rejected the generation contract") from error
+    finish_reason = None
     try:
       body = response.json()
-      content = body["choices"][0]["message"]["content"]
+      choice = body["choices"][0]
+      content = choice["message"]["content"]
+      finish_reason = choice.get("finish_reason")
+      if output_model is SourceSelection and finish_reason != "stop":
+        raise ValueError("Incomplete source selection")
       output = output_model.model_validate_json(content)
       allowed = set(rendered.allowed_chunk_ids)
       if output_model in {ClassificationOutput, KnowledgeAnswerOutput} and any(
@@ -374,9 +463,19 @@ class OpenAICompatibleGenerationProvider:
         and output.citation_id not in allowed
       ):
         raise ValueError("Generated answer citation is outside the rendered context")
+      if output_model is SourceSelection and response.extensions.get("gufo_attempts") == 2:
+        rendered = replace(rendered, input_tokens=2 * rendered.input_tokens)
       return output, rendered
     except (KeyError, IndexError, TypeError, ValueError) as error:
-      raise InvalidGenerationOutput("invalid inference provider output") from error
+      raise InvalidGenerationOutput(
+        "invalid inference provider output",
+        detail={
+          "stage": ("decision" if output_model is KnowledgeAnswerDecision
+                    else "grounded_answer"),
+          "finish_reason": finish_reason,
+          "reason": type(error).__name__,
+        },
+      ) from error
 
 # Compatibility import for existing opt-in live-vLLM checks. Application code uses
 # the vendor-neutral name above; vLLM remains one OpenAI-compatible implementation.
@@ -388,6 +487,7 @@ class CircuitBreakerGenerationProvider:
     if failure_threshold < 1 or reset_seconds <= 0:
       raise ValueError("Circuit-breaker limits must be positive")
     self.provider = provider
+    self.knowledge_prompt_version = getattr(provider, "knowledge_prompt_version", None)
     self.failure_threshold = failure_threshold
     self.reset_seconds = reset_seconds
     self.failures = 0
@@ -418,8 +518,10 @@ class CircuitBreakerGenerationProvider:
     try:
       result = getattr(self.provider, method)(request)
       with self._lock:
-        self.failures = 0
-        self.opened_at = None
+        # A local refusal gives no evidence that the remote provider recovered.
+        if not (isinstance(result, KnowledgeAnswerResult) and result.input_tokens == 0):
+          self.failures = 0
+          self.opened_at = None
         self._half_open_probe = False
       return result
     except GenerationProviderError:

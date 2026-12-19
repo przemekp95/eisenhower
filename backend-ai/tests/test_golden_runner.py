@@ -29,6 +29,13 @@ class Retriever:
 class Service:
   retriever = Retriever()
 
+  def analyze_for_evaluation(self, task, scope, *, language, project_id, limit):
+    from app.rag.models import RetrievalQuery
+    hits = self.retriever.retrieve(RetrievalQuery(
+      text=task, scope=scope, project_id=project_id, limit=limit,
+    ))
+    return hits, self.analyze(task, scope, language=language)
+
   def analyze(self, task, _scope, *, language="en"):
     del language
     if "unknown" in task:
@@ -271,3 +278,81 @@ def test_train_strategy_selection_rejects_security_or_freshness_violations():
   unsafe = {"metrics": {**safe["metrics"], "recall_at_k": 1.0, "forbidden_hit_rate": 0.1}}
 
   assert select_train_strategy({"unsafe": unsafe, "safe": safe}) == "safe"
+
+
+def test_full_evaluation_uses_one_project_scoped_context_for_metrics_and_generation():
+  from app.rag.application import RagAnalysisService
+  from test_rag_application import StubFallback, StubGenerator, classified_output, generation_result
+
+  queries = []
+
+  class Projects:
+    def retrieve(self, query):
+      queries.append(query)
+      project = query.project_id or "p1"
+      return [RetrievalHit(
+        chunk_id=project, document_id=project, text="handover", score=.95,
+        source_uri="knowledge://" + project, title=project, tenant_id=query.scope.tenant_id,
+        project_id=project, embedding_version="v1", content_version="v1",
+      )]
+
+  generator = StubGenerator(generation_result(
+    classified_output(quadrant=2, urgent=False, important=True, citations=["p2"])
+  ))
+  service = RagAnalysisService(Projects(), generator, StubFallback(), score_threshold=.7)
+  case = GoldenCase(
+    dataset_version="v1", case_id="two-projects", tenant_id="tenant", user_id="u1",
+    project_ids=["p1", "p2"], query_project_id="p2", task="handover",
+    answerability="answerable", relevant_document_ids=["p2"], allowed_citation_ids=["p2"],
+    tags=["project-isolation"],
+  )
+  report = GoldenEvaluationRunner(service).run([case], k=3)
+  assert [(q.project_id, q.limit, q.score_threshold) for q in queries] == [("p2", 3, .7)]
+  assert [h.chunk_id for h in generator.requests[0].context] == ["p2"]
+  row = report["cases"][0]
+  assert row["retrieved_chunk_ids"] == row["actual_citation_ids"] == ["p2"]
+
+
+@pytest.mark.parametrize(("evidence", "grounded"), [
+  (["key recipient"], False), (["   "], False), (["not here", " CONTEXT "], True),
+  (["text"], False), ([], True),
+])
+def test_citation_id_alone_does_not_establish_annotated_evidence(evidence, grounded):
+  case = GoldenCase(
+    dataset_version="v1", case_id="recipient", tenant_id="tenant", user_id="u1",
+    project_ids=["p1"], task="handover", answerability="answerable",
+    allowed_citation_ids=["chunk-1"], allowed_evidence=evidence, tags=["citation"],
+  )
+  report = GoldenEvaluationRunner(Service()).run([case])
+  assert report["cases"][0]["grounded"] is grounded
+  assert report["metrics"]["groundedness"] == float(grounded)
+  assert report["metrics"]["citation_correctness"] == 1
+
+
+@pytest.mark.parametrize(("allowed", "forbidden"), [(["other"], []), (["chunk-1"], ["chunk-1"])])
+def test_matching_text_in_unapproved_citation_is_not_evidence(allowed, forbidden):
+  case = GoldenCase(
+    dataset_version="v1", case_id="source", tenant_id="tenant", user_id="u1",
+    project_ids=["p1"], task="handover", answerability="answerable",
+    allowed_citation_ids=allowed, forbidden_citation_ids=forbidden, allowed_evidence=["context"],
+    tags=["citation"],
+  )
+  assert not GoldenEvaluationRunner(Service()).run([case])["cases"][0]["grounded"]
+
+
+def test_scoped_evaluation_does_not_retry_with_a_broader_search_on_empty_results():
+  from app.rag.application import RagAnalysisService
+  from test_rag_application import StubFallback, StubGenerator, StubRetriever
+
+  retriever = StubRetriever([])
+  generator = StubGenerator()
+  case = GoldenCase(
+    dataset_version="v1", case_id="empty", tenant_id="tenant", user_id="u1",
+    project_ids=["p1", "p2"], query_project_id="p2", task="handover",
+    answerability="no_answer", tags=["project-isolation"],
+  )
+  service = RagAnalysisService(retriever, generator, StubFallback())
+  row = GoldenEvaluationRunner(service).run([case])["cases"][0]
+  assert [query.project_id for query in retriever.queries] == ["p2"]
+  assert not generator.requests and not row["retrieved_chunk_ids"]
+  assert row["result_mode"] == "fallback" and not row["grounded"]

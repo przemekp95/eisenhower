@@ -1,5 +1,10 @@
 # In Progress
 
+## TASK-068: Isolate qualified RAG v36 for private deployment
+
+### Plan
+Port only RAG from 223e611c, keep activation opt-in, test runtime parity and requalify the new revision. Preserve existing production until private release checks pass.
+
 ## TASK-062: Build the governed AWS production core
 **Priority:** P0 | **Tags:** aws, cdk, postgresql, redis, s3, ci-cd, operations
 

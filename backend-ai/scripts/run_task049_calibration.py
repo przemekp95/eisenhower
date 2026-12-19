@@ -5,11 +5,13 @@ import argparse
 from hashlib import sha256
 from importlib.metadata import version
 import json
+from math import ceil
 import os
 from pathlib import Path
 import resource
 import subprocess
 import sys
+from tempfile import NamedTemporaryFile
 from time import perf_counter
 from uuid import uuid4
 
@@ -25,12 +27,17 @@ if str(PROJECT_ROOT) not in sys.path:
 from app.rag.adapters import SentenceTransformerEmbeddingProvider
 from app.rag.canonical import CanonicalIngestionApplication, CanonicalRetriever
 from app.rag.collections import QdrantCollectionManager
+from app.rag.errors import InvalidGenerationOutput
 from app.rag.golden_runner import RetrievalGoldenRunner
+from app.rag.llm_verification import apply_paired_evidence, pair_retrieval_and_answer
 from app.rag.hybrid import CanonicalBm25Retriever
+from app.rag.identifiers import identifiers
 from app.rag.llamaindex_engine import LlamaIndexChunkingEngine
 from app.rag.mongo_document_store import MongoCanonicalDocumentStore
 from app.rag.qdrant_llamaindex import LlamaIndexQdrantProjection
+from app.rag.retrieval_policy import decision_counts
 from app.rag.task049_evaluation import (
+  _absolute_checks,
   assert_no_query_overlap,
   build_candidates,
   confidence_features,
@@ -40,11 +47,8 @@ from app.rag.task049_evaluation import (
   serialize_documents,
   select_candidate,
 )
+from app.rag.task050_path import TOP_K, runtime_path
 from app.rag.models import AccessScope, RetrievalQuery
-
-
-def _digest(path: Path) -> str:
-  return sha256(path.read_bytes()).hexdigest()
 
 
 def _delete_collection(client: QdrantClient, manager: QdrantCollectionManager, name: str) -> None:
@@ -68,6 +72,76 @@ def _read_seed(path: Path) -> bytes:
   return seed
 
 
+def _paired_p95(values) -> float:
+  """Nearest-rank p95, matching retrieval_stage_p95's convention."""
+  ordered = sorted(values)
+  return ordered[ceil(.95 * len(ordered)) - 1]
+
+
+def _record_rejected_pairing(
+  path: Path, error: InvalidGenerationOutput, git_sha: str, policy_digest: str,
+) -> None:
+  """Publish restricted diagnostics, never a selectable qualification report."""
+  detail = error.detail or {}
+  failure = {
+    "reason": "invalid_generation_output",
+    "attempts": detail.get("attempts"),
+    "case_ids": detail.get("case_ids", []),
+  }
+  if detail.get("reverse_case_ids"):
+    failure["reverse_case_ids"] = detail["reverse_case_ids"]
+  # Provider strings are untrusted. Only the first error has this metadata.
+  if detail.get("stage") in ("decision", "grounded_answer"):
+    failure["first_stage"] = detail["stage"]
+  if detail.get("finish_reason") in ("stop", "length", "content_filter"):
+    failure["first_finish_reason"] = detail["finish_reason"]
+  diagnostic = {
+    "schema_version": "task050-pairing-failure-v1",
+    "status": "failed",
+    "selected_candidate": None,
+    "source_git_sha": git_sha,
+    "policy_sha256": policy_digest,
+    "failure": failure,
+    "retrieval_latencies_ms": detail.get("retrieval_latencies_ms", {}),
+    "total_latencies_ms": detail.get("total_latencies_ms", {}),
+  }
+  _publish_failure(path, diagnostic)
+
+
+def _query_counts(rows, details):
+  structured = {item["case_id"]: item["structured"] for item in details}
+  counts = {}
+  for label, flag in (("identifier", True), ("free_text", False)):
+    group = [row for row in rows if structured[row["case_id"]] is flag]
+    counts[label] = {
+      "negative": sum(row["expected_no_answer"] for row in group),
+      "false_accepts": sum(row["expected_no_answer"] and not row["actual_no_answer"] for row in group),
+      "false_refusals": sum(not row["expected_no_answer"] and row["actual_no_answer"] for row in group),
+    }
+  return counts
+
+
+def record_selection_failure(path, report, policy, git_sha, policy_digest, details=None):
+  checks = _absolute_checks(report, policy)
+  _publish_failure(path, {
+    "schema_version": "task050-selection-failure-v1", "status": "failed",
+    "selected_candidate": None, "source_git_sha": git_sha, "policy_sha256": policy_digest,
+    "counts": decision_counts(report),
+    **({"by_query_type": _query_counts(report["cases"], details)} if details is not None else {}),
+    "failed_gates": sorted(key for key, passed in checks.items() if not passed),
+  })
+
+
+def _publish_failure(path, diagnostic):
+  path.parent.mkdir(parents=True, exist_ok=True)
+  # Link a complete 0600 file without replacing a concurrent writer.
+  with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent) as temp:
+    json.dump(diagnostic, temp, sort_keys=True, allow_nan=False)
+    temp.flush()
+    os.fsync(temp.fileno())
+    os.link(temp.name, path)
+
+
 def run_calibration(
   *,
   repository_root: Path,
@@ -79,13 +153,30 @@ def run_calibration(
   model_name: str,
   model_revision: str,
   device: str,
+  expected_policy_sha256: str | None = None,
   dataset_factory=None,
   candidate_factory=None,
   seed_commitment_field: str = "calibration_seed_sha256",
+  tokenizer_identity: dict | None = None,
   schema_version: str = "task049-calibration-v1",
   evidence_scope: str = "synthetic_local_physical_candidate_calibration",
+  verifier_model: str | None = None,
+  verifier_profile: dict | None = None,
+  verification_generator_factory=None,
 ) -> dict:
-  policy = json.loads(policy_path.read_text(encoding="utf-8"))
+  # The LLM-inclusive path binds a frozen verifier identity to a generator
+  # factory; one without the other cannot produce paired evidence and must
+  # fail before any packet-consuming work starts.
+  if (verifier_model is None) != (verification_generator_factory is None):
+    raise ValueError(
+      "LLM-inclusive calibration requires both a verifier identity and a "
+      "generator factory"
+    )
+  raw_policy = policy_path.read_bytes()
+  policy_digest = sha256(raw_policy).hexdigest()
+  if expected_policy_sha256 is not None and policy_digest != expected_policy_sha256:
+    raise ValueError("Unexpected calibration policy digest")
+  policy = json.loads(raw_policy)
   seed = _read_seed(seed_path)
   if seed_commitment(seed) != policy[seed_commitment_field]:
     raise ValueError("TASK-049 calibration seed commitment mismatch")
@@ -181,6 +272,10 @@ def run_calibration(
     expected_configurations = policy["candidates"]
     if configurations != expected_configurations:
       raise ValueError("TASK-049 candidate configuration drifted from policy")
+    paths = {}
+    if schema_version.startswith("task050-") and schema_version != "task050-replay-v1":
+      paths = {name: runtime_path(name, obj, model_name, model_revision, TOP_K)
+               for name, obj in candidates.items()}
     confidence_diagnostics = []
     for case in dataset.cases:
       query = RetrievalQuery(
@@ -215,15 +310,53 @@ def run_calibration(
         ),
       })
     reports = {
-      candidate_id: RetrievalGoldenRunner(candidate).run(list(dataset.cases), k=5)
+      candidate_id: RetrievalGoldenRunner(candidate).run(list(dataset.cases), k=TOP_K)
       for candidate_id, candidate in candidates.items()
     }
+    for name, path in paths.items():
+      reports[name]["execution_path"] = path
     try:
       selected_candidate = select_candidate(reports, policy)
       selection_error = None
     except ValueError as error:
       selected_candidate = None
       selection_error = str(error)
+    if verification_generator_factory is not None:
+      # Selection already applied the retrieval-layer budget. The paired
+      # phase then measures the LLM-inclusive stage on the selected
+      # candidate only, so the report's p95 becomes the paired total and
+      # both stage budgets are checked on identical evidence.
+      if selected_candidate is None:
+        if policy.get("schema_version") == "task050-policy-v4" and len(reports) == 1:
+          details = [{"case_id": c.case_id, "structured": bool(identifiers(c.task))} for c in dataset.cases]
+          record_selection_failure(output_path, next(iter(reports.values())), policy, git_sha, policy_digest, details)
+        raise ValueError(
+          "LLM-inclusive calibration requires a candidate passing quality "
+          f"gates: {selection_error}"
+        )
+      generator = verification_generator_factory()
+      try:
+        paired = pair_retrieval_and_answer(
+          list(dataset.cases), candidates[selected_candidate], generator, k=TOP_K,
+          audit_answers=verifier_profile is not None,
+        )
+      except InvalidGenerationOutput as error:
+        try:
+          _record_rejected_pairing(output_path, error, git_sha, policy_digest)
+        except (OSError, ValueError, TypeError) as write_error:
+          raise error from write_error
+        raise
+      if paired["semantic_verifier"]["model"] != verifier_model:
+        raise ValueError("Paired model differs from declared verifier identity")
+      if verifier_profile is not None:
+        paired["semantic_verifier"]["profile"] = verifier_profile
+      selected_report = reports[selected_candidate]
+      if selected_candidate in paths and verifier_profile is not None:
+        paths[selected_candidate]["answer"] = paired.pop("answer_path")
+      apply_paired_evidence(selected_report, paired)
+      selected_report["metrics"]["latency_ms"]["p95"] = _paired_p95(
+        paired["total_latencies_ms"].values())
+      selected_report["mode"] = "retrieval_plus_llm"
     result = {
       "schema_version": schema_version,
       "evidence_scope": evidence_scope,
@@ -233,7 +366,7 @@ def run_calibration(
       "dataset_documents_sha256": sha256(
         serialize_documents(dataset.documents).encode("utf-8")
       ).hexdigest(),
-      "policy_sha256": _digest(policy_path),
+      "policy_sha256": policy_digest,
       "source_git_sha": git_sha,
       "source_git_dirty": False,
       "model": {
@@ -252,6 +385,7 @@ def run_calibration(
           3,
         ),
       },
+      "tokenizer_identity": tokenizer_identity,
       "configurations": configurations,
       "confidence_diagnostics": confidence_diagnostics,
       "reports": reports,

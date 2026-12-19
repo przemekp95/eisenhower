@@ -34,6 +34,7 @@ class Settings:
   oidc_jwks_url: str | None = None
   rag_enabled: bool = False
   rag_retrieval_enabled: bool | None = None
+  rag_knowledge_review: str = "off"
   rag_generation_enabled: bool | None = None
   rag_response_enabled: bool = False
   rag_response_promotion_pointer_path: Path | None = None
@@ -164,6 +165,10 @@ class Settings:
     generation_enabled = self.rag_enabled if self.rag_generation_enabled is None else self.rag_generation_enabled
     object.__setattr__(self, "rag_retrieval_enabled", retrieval_enabled)
     object.__setattr__(self, "rag_generation_enabled", generation_enabled)
+    if self.rag_knowledge_review not in {"off", "local"}:
+      raise ValueError("RAG_KNOWLEDGE_REVIEW must be 'off' or 'local'.")
+    if self.rag_knowledge_review == "local" and (self.app_env == "production" or not retrieval_enabled):
+      raise ValueError("RAG_KNOWLEDGE_REVIEW=local requires non-production retrieval.")
     if generation_enabled and not retrieval_enabled:
       raise ValueError("RAG generation requires RAG retrieval to be enabled.")
     if self.app_env == "production" and self.rag_response_enabled and not generation_enabled:
@@ -180,8 +185,8 @@ class Settings:
       and (self.rag_response_promotion_pointer_path is None or not self.rag_response_candidate_id)
     ):
       raise ValueError("Production RAG responses require a promotion pointer and candidate ID.")
-    if self.rag_retrieval_strategy not in {"dense-v1", "hybrid-bge-v1"}:
-      raise ValueError("RAG_RETRIEVAL_STRATEGY must be 'dense-v1' or 'hybrid-bge-v1'.")
+    if self.rag_retrieval_strategy not in {"dense-v1", "hybrid-bge-v1", "hybrid-gufo-v36"}:
+      raise ValueError("RAG_RETRIEVAL_STRATEGY must be dense-v1, hybrid-bge-v1 or hybrid-gufo-v36.")
     if (
       self.llamaindex_candidate_collection == self.qdrant_collection_alias
       or not self.llamaindex_candidate_collection.endswith("-candidate")
@@ -363,6 +368,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
     oidc_audience=oidc_audience,
     oidc_jwks_url=source.get("OIDC_JWKS_URL") or None,
     rag_enabled=source.get("RAG_ENABLED", "false").lower() in ("true", "1", "yes"),
+    rag_knowledge_review=source.get("RAG_KNOWLEDGE_REVIEW", "off"),
     rag_retrieval_enabled=(
       source["RAG_RETRIEVAL_ENABLED"].lower() in ("true", "1", "yes")
       if "RAG_RETRIEVAL_ENABLED" in source

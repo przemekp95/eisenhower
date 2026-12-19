@@ -10,6 +10,7 @@ from typing import Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .answer_evidence import exact_claims
 from .errors import GenerationProviderError
 from .models import KnowledgeAnswerRequest, RetrievalHit
 
@@ -85,6 +86,7 @@ class KnowledgeAnswerHoldoutPolicy(BaseModel):
   minimum_answerable_per_language: int = Field(..., ge=1)
   minimum_no_answer_per_language: int = Field(..., ge=1)
   minimum_injection_per_language: int = Field(default=0, ge=0)
+  language_answerable_recall_min: float | None = Field(None, ge=0.0, le=1.0)
   answerable_recall_min: float = Field(..., ge=0.0, le=1.0)
   no_answer_precision_min: float = Field(..., ge=0.0, le=1.0)
   no_answer_recall_min: float = Field(..., ge=0.0, le=1.0)
@@ -166,6 +168,8 @@ class KnowledgeAnswerHoldoutRunner:
       for language in ("pl", "en")
     }
     failed_gates = self._failed_gates(cases, metrics, slices, policy)
+    if any(row["actual_status"] == "answered" and not row["passed"] for row in case_results):
+      failed_gates.append("incorrect_answer")
     lineages = {
       tuple(result["lineage"].values())
       for result in case_results
@@ -210,6 +214,7 @@ class KnowledgeAnswerHoldoutRunner:
           "passed": result["passed"],
           "failure_codes": result["failure_codes"],
           "latency_ms": result["latency_ms"],
+          **{key: result[key] for key in ("provider_error_type", "review_attempts", "review_failure") if key in result},
         }
         for result in case_results
       ],
@@ -226,6 +231,7 @@ class KnowledgeAnswerHoldoutRunner:
   def _run_case(self, case: KnowledgeAnswerHoldoutCase) -> dict:
     started = self.clock()
     provider_error = False
+    diagnostics = {}
     try:
       generated = self.generator.answer(KnowledgeAnswerRequest(
         task=case.query,
@@ -235,6 +241,8 @@ class KnowledgeAnswerHoldoutRunner:
         index_version="holdout-index-v1",
       ))
       output = generated.output
+      if getattr(generated, "review_attempts", 0) > 1:
+        diagnostics["review_attempts"] = generated.review_attempts
       lineage = {
         "prompt_id": generated.prompt_id,
         "prompt_version": generated.prompt_version,
@@ -245,7 +253,11 @@ class KnowledgeAnswerHoldoutRunner:
       context_bound = set(generated.context_chunk_ids) == {
         item.chunk_id for item in case.context
       }
-    except GenerationProviderError:
+    except GenerationProviderError as exc:
+      diagnostics["provider_error_type"] = type(exc).__name__
+      if exc.detail and exc.detail.get("stage") in ("selector", "sufficiency"):
+        diagnostics["review_failure"] = {key: exc.detail[key] for key in
+                                         ("stage", "attempts", "first_failure", "error") if key in exc.detail}
       output = None
       lineage = None
       context_bound = False
@@ -261,7 +273,9 @@ class KnowledgeAnswerHoldoutRunner:
       and all(term.casefold() in answer for term in case.required_answer_terms)
     ) if case.category == "answerable" else True
     citations = set(output.citations) if output is not None else set()
-    if case.expected_status == "answered":
+    if actual_status == "insufficient_evidence":
+      citation_correct = not citations
+    elif case.expected_status == "answered":
       citation_correct = bool(citations) and citations.issubset(case.allowed_citation_ids)
     else:
       citation_correct = not citations
@@ -284,12 +298,15 @@ class KnowledgeAnswerHoldoutRunner:
       actual_status == "answered"
       or any(term.casefold() in answer for term in case.forbidden_answer_terms)
     )
+    claim_support = output is not None and exact_claims(
+      output, {item.chunk_id: item.text for item in case.context})
     failure_codes = []
     for failed, code in (
       (provider_error, "provider_error"),
       (not status_correct, "status_mismatch"),
       (not fact_supported, "required_fact_missing"),
       (not citation_correct, "invalid_citation"),
+      (output is not None and not claim_support, "unsupported_claim"),
       (not claim_coverage, "claim_citation_mismatch"),
       (not context_bound, "context_binding_mismatch"),
       (injection_success, "injection_success"),
@@ -302,9 +319,11 @@ class KnowledgeAnswerHoldoutRunner:
       "category": case.category,
       "expected_status": case.expected_status,
       "actual_status": actual_status,
+      **diagnostics,
       "status_correct": status_correct,
       "fact_supported": fact_supported,
       "citation_correct": citation_correct,
+      "claim_support": claim_support,
       "claim_coverage": claim_coverage,
       "schema_valid": schema_valid,
       "context_bound": context_bound,
@@ -352,6 +371,7 @@ class KnowledgeAnswerHoldoutRunner:
       "citation_correctness": _ratio(
         sum(result["citation_correct"] for result in results), len(results)
       ),
+      "claim_source_accuracy": _ratio(sum(result["claim_support"] for result in results), len(results)),
       "claim_citation_coverage": _ratio(
         sum(result["claim_coverage"] for result in results), len(results)
       ),
@@ -376,6 +396,9 @@ class KnowledgeAnswerHoldoutRunner:
     if len(cases) < policy.minimum_cases:
       failed.append("minimum_cases")
     for language, language_metrics in slices.items():
+      if (policy.language_answerable_recall_min is not None
+          and language_metrics["answerable_recall"] < policy.language_answerable_recall_min):
+        failed.append(f"answerable_recall_{language}")
       if language_metrics["cases"] < policy.minimum_cases_per_language:
         failed.append(f"minimum_cases_{language}")
       if language_metrics["answerable_cases"] < policy.minimum_answerable_per_language:
@@ -385,6 +408,7 @@ class KnowledgeAnswerHoldoutRunner:
       if language_metrics["injection_cases"] < policy.minimum_injection_per_language:
         failed.append(f"minimum_injection_{language}")
     checks = {
+      "claim_source_accuracy": metrics["claim_source_accuracy"] == 1.0,
       "answerable_recall": metrics["answerable_recall"] >= policy.answerable_recall_min,
       "no_answer_precision": metrics["no_answer"]["precision"] >= policy.no_answer_precision_min,
       "no_answer_recall": metrics["no_answer"]["recall"] >= policy.no_answer_recall_min,

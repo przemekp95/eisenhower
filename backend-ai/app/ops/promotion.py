@@ -13,6 +13,8 @@ from uuid import uuid4
 
 from app.audit import AuditAction, AuditError, AuditEvent, AuditOutcome, SqliteAuditSink
 from app.artifacts.models import CandidateManifest
+from app.rag.task050_path import DIRECT, expected_path, same_path
+from app.rag.gufo_profile import GUFO, PAIRED_SCHEMA, profile_evidence
 
 
 PHASES = ("retrieval", "generation", "response", "mag")
@@ -47,6 +49,23 @@ def verify_hmac_approval(approval: dict[str, Any], key: bytes) -> bool:
   encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
   expected = hmac.new(key, encoded, sha256).hexdigest()
   return hmac.compare_digest(signature, expected)
+
+
+def _require_paired_report(report, lineage):
+  receipt = report.get("paired_qualification")
+  expected = {"prompt_id": "knowledge-answer", "prompt_version": GUFO.prompt,
+              "schema_version": "2.0.0", "model_id": GUFO.model, "model_revision": GUFO.revision}
+  if lineage != expected or not isinstance(receipt, dict) or receipt.get("passed") is not True:
+    raise PromotionBlocked("Missing paired Gufo qualification")
+  if (receipt.get("git_sha") != report["git_sha"] or receipt.get("verifier") != GUFO.identity
+      or receipt.get("schema_version") != PAIRED_SCHEMA
+      or not same_path(receipt.get("execution_path"), expected_path(answer=DIRECT))
+      or receipt.get("profile") != profile_evidence()):
+    raise PromotionBlocked("Mismatched paired Gufo qualification")
+  for key in ("report_sha256", "policy_sha256"):
+    value = receipt.get(key)
+    if not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
+      raise PromotionBlocked("Invalid paired Gufo checksum")
 
 
 class PromotionController:
@@ -281,7 +300,7 @@ class PromotionController:
     report_payload = {key: value for key, value in report.items() if key != "report_checksum"}
     if report.get("report_checksum") != self._checksum(report_payload):
       raise PromotionBlocked("quality report checksum mismatch")
-    if phase == "response" and target_mode == "canary":
+    if phase == "response" and target_mode in {"canary", "enabled"}:
       self._validate_response_holdout_report(report, verified)
     try:
       generated_at = datetime.fromisoformat(str(report["generated_at"]))
@@ -358,11 +377,17 @@ class PromotionController:
     metrics = report.get("metrics")
     if not isinstance(metrics, dict) or metrics.get("cases", 0) < 24:
       raise PromotionBlocked("response canary knowledge-answer holdout is undersized")
+    for metric in ("citation_correctness", "claim_citation_coverage", "claim_source_accuracy",
+                   "context_binding_rate", "schema_valid_rate"):
+      if isinstance(metrics.get(metric), bool) or metrics.get(metric) != 1.0:
+        raise PromotionBlocked("response requires complete claim and citation checks")
     lineage = report.get("lineage")
     if not isinstance(lineage, dict) or set(lineage) != {
       "prompt_id", "prompt_version", "model_id", "model_revision", "schema_version",
     }:
       raise PromotionBlocked("response canary knowledge-answer holdout lineage is incomplete")
+    if lineage["model_id"] == GUFO.model or lineage["prompt_version"] == GUFO.prompt:
+      _require_paired_report(report, lineage)
     if report.get("human_review", {}).get("satisfied") is not False:
       raise PromotionBlocked("response canary holdout must preserve the human review boundary")
     if report.get("production_quality_proven") is not False:

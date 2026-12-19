@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-19 — TASK-068 integration milestone: Isolated the RAG candidate on master, added the opt-in Gufo v36 runtime and kept activation disabled pending fresh qualification, independent validation and release evidence.
+
 2026-09-08 — TASK-062 staging endpoint milestone: Issued the correct first-level ACM certificate, removed the unused nested-name certificate, exposed the existing Poland-hosted OIDC and AI services through Cloudflare Tunnel, preserved local and staging Keycloak callbacks, configured disabled GitHub staging inputs, added the missing web runtime contract under RED-GREEN, and kept deployment blocked on DNS convergence, a fresh exact SHA and commit/push authorization.
 
 2026-09-08 — TASK-062 identity milestone: Replaced CDK's helper-Lambda OIDC provider with a tested native provider, deployed and read back the shared identity stack and bounded staging/production roles, created the disabled GitHub staging environment, and recorded the owner's decision that pending tax read-back no longer blocks staging while the technical-input, EU-only, USD 38, production and card boundaries remain intact.

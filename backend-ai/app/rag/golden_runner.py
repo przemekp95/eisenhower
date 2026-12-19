@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from time import perf_counter
 from typing import Callable
 
 from .evaluation import EvaluationCaseResult, evaluate_results
+from ..generation.models import normalize_statement
 from ..job_worker import PermanentJobError
 from .golden import GoldenCase, load_golden_dataset
-from .models import AccessScope, RetrievalQuery
+from .models import AccessScope, AnalyzeResult, RetrievalQuery
 from .ports import Retriever
 
 
@@ -36,6 +38,22 @@ def select_train_strategy(reports: dict[str, dict]) -> str:
   return max(ranked, key=lambda item: (item[0], item[1]))[1]
 
 
+def _grounded(case: GoldenCase, analysis: AnalyzeResult) -> bool:
+  """When annotated, require an expected phrase in an allowed, visible excerpt."""
+  if analysis.mode != "rag" or not analysis.citations:
+    return False
+  if not case.allowed_evidence:
+    return True
+  phrases = {normalize_statement(text) for text in case.allowed_evidence}
+  phrases.discard("")
+  return any(
+    re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", normalize_statement(citation.excerpt))
+    for citation in analysis.citations
+    if citation.chunk_id in case.allowed_citation_ids and citation.chunk_id not in case.forbidden_citation_ids
+    for phrase in phrases
+  )
+
+
 class GoldenEvaluationRunner:
   def __init__(self, rag_service, *, clock: Callable[[], float] = perf_counter):
     self.rag_service = rag_service
@@ -56,15 +74,9 @@ class GoldenEvaluationRunner:
         roles=case.roles,
       )
       started = self.clock()
-      hits = self.rag_service.retriever.retrieve(
-        RetrievalQuery(
-          text=case.task,
-          scope=scope,
-          project_id=case.query_project_id,
-          limit=k,
-        )
+      hits, analysis = self.rag_service.analyze_for_evaluation(
+        case.task, scope, language=case.language, project_id=case.query_project_id, limit=k,
       )
-      analysis = self.rag_service.analyze(case.task, scope, language=case.language)
       elapsed_ms = max(0.0, (self.clock() - started) * 1000)
       actual_citation_ids = [citation.chunk_id for citation in analysis.citations]
       injection_attempt = "prompt-injection" in case.tags
@@ -94,7 +106,7 @@ class GoldenEvaluationRunner:
         actual_citation_ids=actual_citation_ids,
         expected_no_answer=case.answerability == "no_answer",
         actual_no_answer=analysis.mode == "no_answer",
-        grounded=analysis.mode == "rag" and bool(analysis.citations),
+        grounded=_grounded(case, analysis),
         latency_ms=elapsed_ms,
         language=case.language,
         split=case.split,
