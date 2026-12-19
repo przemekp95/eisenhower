@@ -10,9 +10,10 @@ from mcp.server import MCPServer
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from .http_client import EisenhowerApiClient
+from .http_client import ApiClientError, EisenhowerApiClient
 from .oidc import KeycloakJwtVerifier
 from .service import EisenhowerMcpService
 from .token_exchange import KeycloakTokenExchange
@@ -257,11 +258,17 @@ def _invoke_tool(tool_name: str, operation: Callable[[], ResultT]) -> ResultT:
     )
     try:
         result = operation()
-    except Exception:
+    except Exception as error:
         _record_tool(
             recorder, access_token, tool_name, "result", "error", request_id,
             tenant_id, actor_id,
         )
+        if isinstance(error, ApiClientError) and str(error) in {
+            "The Eisenhower API returned HTTP 401",
+            "The Eisenhower API returned HTTP 403",
+            "The Eisenhower API is unavailable",
+        }:
+            raise ToolError(str(error)) from None
         raise
     _record_tool(
         recorder, access_token, tool_name, "result", "success", request_id,
@@ -481,6 +488,7 @@ def _remote_server_from_environment() -> MCPServer:
     verifier = KeycloakJwtVerifier(
         issuer=values["MCP_OIDC_ISSUER"],
         audience=values["MCP_OIDC_AUDIENCE"],
+        resource_url=values["MCP_RESOURCE_SERVER_URL"],
         jwks_url=values["MCP_OIDC_JWKS_URL"],
         timeout_seconds=timeout,
         cache_ttl_seconds=cache_ttl,
@@ -516,6 +524,7 @@ def _remote_server_from_environment() -> MCPServer:
         token_verifier=verifier,
         auth=AuthSettings(
             issuer_url=values["MCP_OIDC_ISSUER"],
+            validate_token_resource=True,
             resource_server_url=values["MCP_RESOURCE_SERVER_URL"],
             required_scopes=["mcp:tools"],
         ),

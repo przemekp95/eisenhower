@@ -708,6 +708,16 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
+      - name: Isolate bundled NLTK data from group-writable runner caches
+        if: ${{ needs.resolve-run-mode.outputs.backend_ai == 'true' }}
+        run: |
+          cache=$(mktemp -d "$RUNNER_TEMP/nltk.XXXXXXXX")
+          bundled=$(python -c 'from importlib.metadata import distribution; print(distribution("llama-index-core").locate_file("llama_index/core/_static/nltk_cache"))')
+          cp -R "$bundled/." "$cache/"
+          chmod -R go-w "$cache"
+          NLTK_DATA="$cache" python -c 'from nltk.corpus import stopwords; assert stopwords.words("english")'
+          echo "NLTK_DATA=$cache" >> "$GITHUB_ENV"
+
       - name: Cache immutable MiniLM snapshot
         if: ${{ needs.resolve-run-mode.outputs.backend_ai == 'true' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
