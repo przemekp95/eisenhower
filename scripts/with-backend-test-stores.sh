@@ -36,7 +36,7 @@ if [ -z "${POSTGRES_TEST_URL:-}" ]; then
 
   postgres_ready=false
   for _ in $(seq 1 30); do
-    if docker exec "$postgres_name" pg_isready -U eisenhower -d eisenhower >/dev/null 2>&1; then
+    if docker exec "$postgres_name" pg_isready -h 127.0.0.1 -U eisenhower -d eisenhower >/dev/null 2>&1; then
       postgres_ready=true
       break
     fi

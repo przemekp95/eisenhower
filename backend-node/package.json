@@ -59,6 +59,13 @@
     "qs": "6.16.0",
     "@prisma/config": {
       "effect": "3.22.6"
-    }
-  }
+    },
+    "glob": "14.0.9",
+    "@cucumber/cucumber": {
+      "semver": "7.8.6"
+    },
+    "test-exclude": "8.0.0",
+    "minimatch": "11.0.19"
+  },
+  "packageManager": "npm@11.21.3"
 }

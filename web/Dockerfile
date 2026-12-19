@@ -1,5 +1,5 @@
 # Build stage
-FROM node:24-alpine@sha256:d32cdf619f63fe0471182d08996dd516c6275bb5fd31ae06e55a570bd9e1ad43 AS build
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 
 WORKDIR /app/web
 
@@ -7,7 +7,7 @@ COPY web/package.json web/package-lock.json ./
 COPY packages/api-client/package.json ../packages/api-client/package.json
 COPY packages/api-client/index.js ../packages/api-client/index.js
 COPY packages/api-client/index.d.ts ../packages/api-client/index.d.ts
-RUN npm ci --no-audit --no-fund
+RUN test "npm@$(npm -v)" = "$(node -p 'require("./package.json").packageManager')" && npm ci --no-audit --no-fund
 
 COPY web ./
 COPY packages/api-client ../packages/api-client
@@ -44,7 +44,7 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
 CMD ["/docker-entrypoint.sh"]
 
 # Development stage
-FROM node:24-alpine@sha256:d32cdf619f63fe0471182d08996dd516c6275bb5fd31ae06e55a570bd9e1ad43 AS development
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS development
 
 WORKDIR /app/web
 RUN chown node:node /app /app/web
@@ -55,7 +55,7 @@ COPY --chown=node:node web/package.json web/package-lock.json ./
 COPY --chown=node:node packages/api-client/package.json ../packages/api-client/package.json
 COPY --chown=node:node packages/api-client/index.js ../packages/api-client/index.js
 COPY --chown=node:node packages/api-client/index.d.ts ../packages/api-client/index.d.ts
-RUN npm ci --no-audit --no-fund
+RUN test "npm@$(npm -v)" = "$(node -p 'require("./package.json").packageManager')" && npm ci --no-audit --no-fund
 
 COPY --chown=node:node web ./
 COPY --chown=node:node packages/api-client ../packages/api-client

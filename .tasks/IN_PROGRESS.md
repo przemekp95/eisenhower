@@ -1,5 +1,10 @@
 # In Progress
 
+## TASK-069: Align CI with pipeline templates and repair development dependencies
+
+### Plan
+Verify all 43 advisories, retain every gate, reuse trusted equivalent checks and measure PR to green master.
+
 ## TASK-068: Isolate qualified RAG v36 for private deployment
 
 ### Plan

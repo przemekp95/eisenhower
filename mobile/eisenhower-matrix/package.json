@@ -8,9 +8,10 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "audit:production": "npm audit --omit=dev --audit-level=high && npm run test:security",
-    "test": "jest --runInBand",
+    "test": "node --require ./vendor/jest-glob-compat/index.js ./node_modules/jest/bin/jest.js --runInBand",
     "test:security": "node --test vendor/metro-image-size/index.security.js",
-    "test:coverage": "jest --coverage --runInBand"
+    "test:coverage": "npm test -- --coverage",
+    "pretest:coverage": "node --test vendor/jest-glob-compat/index.security.js"
   },
   "dependencies": {
     "@babel/runtime": "^7.29.7",
@@ -45,11 +46,13 @@
     "brace-expansion@1.1.12": "1.1.22",
     "tar": "7.5.10",
     "ws@8": "8.23.4",
-    "@expo/fingerprint": { "minimatch": "11.0.19" },
+    "@expo/fingerprint": {
+      "minimatch": "11.0.19"
+    },
     "test-exclude": {
       ".": "8.0.0",
-      "glob": "14.0.9",
-      "minimatch": "11.0.19"
+      "minimatch": "11.0.19",
+      "glob": "14.0.9"
     },
     "xcode": {
       "uuid": "11.1.1"
@@ -57,6 +60,16 @@
     "image-size": "file:./vendor/metro-image-size",
     "plist": {
       "@xmldom/xmldom": "0.9.12"
+    },
+    "jest-runtime": {
+      "glob": "14.0.9"
+    },
+    "jest-config": {
+      "glob": "14.0.9"
+    },
+    "@jest/reporters": {
+      "glob": "14.0.9"
     }
-  }
+  },
+  "packageManager": "npm@11.21.3"
 }

@@ -110,6 +110,13 @@ jobs:
           test -n "$OIDC_JWKS_URL"
           test -n "$AI_SERVICE_URL"
 
+      - name: Select repository Node and validate npm
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: .codex/check-toolchain npm infra/aws
+
       - name: Configure AWS OIDC deployment identity
         uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
         with:
