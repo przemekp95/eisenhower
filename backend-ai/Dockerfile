@@ -1,6 +1,6 @@
 # Role-specific CPU images. GPU inference remains a private external adapter.
 # Wolfi packages keep the complete runtime inventory visible to Trivy and SBOM tooling.
-FROM cgr.dev/chainguard/wolfi-base@sha256:a31344ab2cb8618db84f535eec56f76f6178b142cb92cb2e48676cc2dcebea72 AS python-builder
+FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS python-builder
 
 ENV PIP_NO_CACHE_DIR=on \
     PIP_DISABLE_PIP_VERSION_CHECK=on \
@@ -8,7 +8,7 @@ ENV PIP_NO_CACHE_DIR=on \
 
 WORKDIR /app
 RUN apk add --no-cache \
-      python-3.11=3.11.16-r1 \
+      python-3.11=3.11.18-r2 \
       py3.11-pip=26.2.1-r0 \
     && mkdir -p /opt/python
 
@@ -30,7 +30,7 @@ RUN python3.11 -m pip install --target /opt/python --upgrade --requirement requi
 FROM dependencies-knowledge AS dependencies-ingest
 RUN python3.11 -m pip install --target /opt/python --upgrade --requirement requirements-ingest.txt
 
-FROM cgr.dev/chainguard/wolfi-base@sha256:a31344ab2cb8618db84f535eec56f76f6178b142cb92cb2e48676cc2dcebea72 AS runtime-base
+FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS runtime-base
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -40,9 +40,11 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 USER root
-RUN apk add --no-cache python-3.11=3.11.16-r1 \
+RUN apk add --no-cache python-3.11=3.11.18-r2 \
     && mkdir -p /app/data /app/logs /home/app/.cache/huggingface \
     && chown -R 65532:65532 /app /home/app
+
+RUN python3.11 -c "import sqlite3"
 
 FROM runtime-base AS boundary
 ARG RELEASE_SHA
@@ -56,17 +58,22 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
 EXPOSE 8000
 CMD ["python3.11", "-m", "uvicorn", "app.api_boundary:from_environment", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
 
+# Pin the exact Polish and orientation weights from the previous APKs.
+FROM scratch AS ocr-data
+ADD --checksum=sha256:179e91afb3232949288a4e186de44eb0beffb6a295283bebf4af35a36b380b3c https://raw.githubusercontent.com/tesseract-ocr/tessdata/ced78752cc61322fb554c280d13360b35b8684e4/pol.traineddata /pol.traineddata
+ADD --checksum=sha256:e19f2ae860792fdf372cf48d8ce70ae5da3c4052962fe22e9de1f680c374bb0e https://raw.githubusercontent.com/tesseract-ocr/tessdata/ced78752cc61322fb554c280d13360b35b8684e4/osd.traineddata /osd.traineddata
+
 FROM runtime-base AS classifier
 ARG RELEASE_SHA
 LABEL org.opencontainers.image.revision=$RELEASE_SHA \
       eisenhower.runtime.role=classifier
 USER root
 RUN apk add --no-cache \
-      libgomp=16.1.0-r4 \
+      libgomp=16.2.0-r5 \
       tesseract=5.5.2-r8 \
-      tesseract-eng=5.5.2-r8 \
-      tesseract-osd=5.5.2-r8 \
-      tesseract-pol=5.5.2-r8
+      tesseract-eng=5.5.2-r8
+COPY --from=ocr-data --chmod=0644 /*.traineddata /usr/share/tessdata/
+RUN tesseract --list-langs | grep -Fx pol
 COPY --from=dependencies-classifier /opt/python /opt/python
 COPY --chown=65532:65532 . .
 USER 65532:65532
@@ -80,7 +87,7 @@ ARG RELEASE_SHA
 LABEL org.opencontainers.image.revision=$RELEASE_SHA \
       eisenhower.runtime.role=knowledge
 USER root
-RUN apk add --no-cache libgomp=16.1.0-r4
+RUN apk add --no-cache libgomp=16.2.0-r5
 COPY --from=dependencies-knowledge /opt/python /opt/python
 COPY --chown=65532:65532 . .
 USER 65532:65532
@@ -95,14 +102,14 @@ LABEL org.opencontainers.image.revision=$RELEASE_SHA \
       eisenhower.runtime.role=ingest
 USER root
 RUN apk add --no-cache \
-      libgomp=16.1.0-r4 \
-      libmagic=5.48-r1 \
-      mesa-gl=26.2.0-r0 \
-      poppler-utils=26.08.0-r0 \
+      libgomp=16.2.0-r5 \
+      libmagic=5.48-r5 \
+      mesa-gl=26.3.2-r0 \
+      poppler-utils=26.12.0-r0 \
       tesseract=5.5.2-r8 \
-      tesseract-eng=5.5.2-r8 \
-      tesseract-osd=5.5.2-r8 \
-      tesseract-pol=5.5.2-r8
+      tesseract-eng=5.5.2-r8
+COPY --from=ocr-data --chmod=0644 /*.traineddata /usr/share/tessdata/
+RUN tesseract --list-langs | grep -Fx pol
 COPY --from=dependencies-ingest /opt/python /opt/python
 COPY --chown=65532:65532 . .
 USER 65532:65532
