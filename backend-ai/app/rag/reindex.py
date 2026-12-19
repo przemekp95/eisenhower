@@ -42,6 +42,8 @@ class RepositoryReindexHandler:
       )
     )
     ingestion_result = self.ingestion.ingest(documents)
+    if ingestion_result.get("conflict") or ingestion_result.get("stale"):
+      raise PermanentJobError("repository reindex rejected a conflicting or stale revision")
     reindex_result = self.ingestion.reindex_project(tenant_id, project_id)
     reconciliation_result = self.ingestion.reconcile(tenant_id, project_id)
     if int(reconciliation_result.get("pending", 0)) > 0:

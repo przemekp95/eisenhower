@@ -50,6 +50,7 @@ class OidcResourceServerTest(unittest.IsolatedAsyncioTestCase):
         verifier = KeycloakJwtVerifier(
             issuer="https://id.example.test/realms/eisenhower",
             audience="eisenhower-mcp",
+            resource_url="https://mcp.example.test/mcp",
             jwks_url="https://id.example.test/realms/eisenhower/protocol/openid-connect/certs",
             fetch_json=Mock(return_value=jwks),
         )
@@ -58,6 +59,7 @@ class OidcResourceServerTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNotNone(verified)
         self.assertEqual(verified.token, token)
+        self.assertEqual(verified.resource, "https://mcp.example.test/mcp")
         self.assertEqual(verified.subject, "user-a")
         self.assertEqual(verified.claims["tenant_id"], "tenant-a")
         self.assertIn("tasks:read", verified.scopes)
@@ -214,6 +216,7 @@ class RemoteToolIsolationTest(unittest.TestCase):
 
         self.assertEqual(str(remote.settings.auth.issuer_url), env["MCP_OIDC_ISSUER"])
         self.assertEqual(str(remote.settings.auth.resource_server_url), env["MCP_RESOURCE_SERVER_URL"])
+        self.assertTrue(remote.settings.auth.validate_token_resource)
         self.assertEqual(remote.settings.auth.required_scopes, ["mcp:tools"])
         self.assertIsInstance(remote._token_verifier, KeycloakJwtVerifier)
 

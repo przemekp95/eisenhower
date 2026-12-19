@@ -14,6 +14,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from app.artifacts.registry import ImmutableArtifactRegistry
 from app.audit import SqliteAuditSink
+from scripts.local_rag_approval import activation_decision
 from app.ops.promotion import PromotionBlocked, PromotionController, verify_hmac_approval
 
 
@@ -47,6 +48,8 @@ def main() -> int:
   parser.add_argument("--canary-percent", type=int, default=0)
   parser.add_argument("--quality-report", type=Path)
   parser.add_argument("--approval", type=Path)
+  parser.add_argument("--local-activation", action="store_true",
+                      help="Read the owner-only release receipt for the private local RAG pointer.")
   parser.add_argument(
     "--approval-key-file", type=Path,
     help="0600 file containing the out-of-band owner approval verification key.",
@@ -63,6 +66,19 @@ def main() -> int:
   audit_sink = None
   try:
     approval_verifier = None
+    local = None
+    report = None
+    if args.local_activation:
+      if args.approval or args.approval_key_file or args.rollback or not args.quality_report:
+        raise PromotionBlocked("local activation requires a report and excludes separate approvals")
+      report = args.quality_report.read_bytes()
+      local = activation_decision(pointer_root=args.pointer_root, release_sha=args.release_sha,
+                                  candidate_id=args.candidate_id, phase=args.phase, report=report)
+      def verify_local(decision):
+        return decision == activation_decision(
+          pointer_root=args.pointer_root, release_sha=args.release_sha, candidate_id=args.candidate_id,
+          phase=args.phase, report=report)
+      approval_verifier = verify_local
     if args.approval_key_file is not None:
       if args.approval_key_file.stat().st_mode & 0o077:
         raise PromotionBlocked("approval key file permissions must be 0600")
@@ -83,15 +99,15 @@ def main() -> int:
         raise PromotionBlocked("rollback requires explicit --apply")
       result = controller.rollback(actor_id=args.actor_id, request_id=args.request_id)
     else:
-      if not all((args.phase, args.target_mode, args.candidate_id, args.quality_report, args.approval)):
+      if not all((args.phase, args.target_mode, args.candidate_id, args.quality_report, args.approval or local)):
         raise PromotionBlocked("transition arguments are incomplete")
       result = controller.transition(
         phase=args.phase,
         target_mode=args.target_mode,
         candidate_id=args.candidate_id,
         canary_percent=args.canary_percent,
-        quality_report=json.loads(args.quality_report.read_text(encoding="utf-8")),
-        approval=json.loads(args.approval.read_text(encoding="utf-8")),
+        quality_report=json.loads(report or args.quality_report.read_bytes()),
+        approval=local or json.loads(args.approval.read_text(encoding="utf-8")),
         dry_run=not args.apply,
         request_id=args.request_id,
       )

@@ -111,6 +111,7 @@ class QdrantSparseRetriever:
         title=str(point.payload["title"]),
         tenant_id=str(point.payload["tenant_id"]),
         project_id=point.payload.get("project_id"),
+        module_id=point.payload.get("module_id"),
         owner_id=point.payload.get("owner_id"),
         embedding_version=str(point.payload["embedding_version"]),
         content_version=str(point.payload["content_version"]),
@@ -134,6 +135,8 @@ class QdrantSparseRetriever:
         match=qmodels.MatchAny(any=query.scope.acl_subjects),
       ),
     ]
+    if query.module_id is not None:
+      must.append(qmodels.FieldCondition(key="module_id", match=qmodels.MatchValue(value=query.module_id)))
     if query.project_id is not None:
       must.append(qmodels.FieldCondition(
         key="project_id",

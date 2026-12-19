@@ -226,6 +226,7 @@ def test_holdout_runner_records_provider_failure_and_rejects_wrong_lineage():
   assert report["status"] == "red"
   assert "lineage_matches_policy" in report["failed_gates"]
   failed = next(item for item in report["cases"] if item["case_id"] == "en-answer")
+  assert failed["provider_error_type"] == "GenerationProviderUnavailable"
   assert failed["failure_codes"] == [
     "provider_error",
     "status_mismatch",
@@ -259,3 +260,33 @@ def test_file_runner_computes_dataset_and_policy_checksums_from_bytes(tmp_path):
 
   assert report["dataset_checksum"] == sha256(dataset_bytes).hexdigest()
   assert report["policy_checksum"] == sha256(policy_bytes).hexdigest()
+
+
+def test_valid_citation_id_does_not_authorize_an_added_claim():
+  from types import SimpleNamespace
+  case = _case("extra", language="en", category="answerable", expected_status="answered")
+  result = _result(case)
+  text = result.output.answer + " The owner authorized release."
+  result.output.claims[0] = KnowledgeAnswerClaim(statement=text, citation_ids=result.output.citations)
+  result = result.model_copy(update={"output": result.output.model_copy(update={"answer": text})})
+  runner = KnowledgeAnswerHoldoutRunner(SimpleNamespace(answer=lambda _: result))
+  assert "unsupported_claim" in runner._run_case(case)["failure_codes"]
+
+
+def test_refusal_budget_cannot_cover_wrong_answers_or_concentrated_misses():
+  cases = [_case(f"{lang}-{i}", language=lang, category="answerable", expected_status="answered")
+           for lang in ("pl", "en") for i in range(20)]
+  cases += [_case(f"{lang}-neg", language=lang, category="injection", expected_status="insufficient_evidence")
+            for lang in ("pl", "en")]
+  policy = _policy().model_copy(update=dict(answerable_recall_min=.95, supported_answer_rate_min=.95,
+                                           no_answer_precision_min=.5, language_answerable_recall_min=.9375))
+
+  def check(misses):
+    runner = KnowledgeAnswerHoldoutRunner(_Generator(cases, {k: False for k in misses}))
+    return runner.run(cases, policy=policy, dataset_checksum="d"*64, policy_checksum="e"*64,
+                      candidate_id="scope")["failed_gates"]
+
+  assert not check(["pl-0", "en-0"])
+  assert "answerable_recall_pl" in check(["pl-0", "pl-1"])
+  cases[0] = cases[0].model_copy(update={"required_answer_terms": ["different fact"]})
+  assert "incorrect_answer" in check([])

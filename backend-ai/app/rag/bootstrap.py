@@ -16,6 +16,7 @@ from .adapters import (
   OpenAICompatibleGenerationProvider,
   is_private_service_url,
 )
+from . import local_evidence, v36_runtime
 from .application import RagAnalysisService
 from .canonical import CanonicalIngestionApplication, CanonicalRetriever
 from .hybrid import (
@@ -100,10 +101,12 @@ def build_rag_service(
     canonical_store,
     embedding_version=settings.embedding_version,
     chunking_engine=chunking_engine,
+    require_identifiers=settings.rag_retrieval_strategy == "dense-v1",
   )
   lexical_retriever = None
   reranker = None
-  if settings.rag_retrieval_strategy == "hybrid-bge-v1":
+  qualified = settings.rag_retrieval_strategy == v36_runtime.STRATEGY
+  if qualified or settings.rag_retrieval_strategy == "hybrid-bge-v1":
     if not settings.reranker_api_key:
       raise ValueError("RERANKER_API_KEY is required for hybrid-bge-v1")
     lexical_retriever = CanonicalBm25Retriever(
@@ -123,6 +126,8 @@ def build_rag_service(
   def with_strategy(dense):
     if lexical_retriever is None or reranker is None:
       return dense
+    if qualified:
+      return v36_runtime.build_retriever(settings, dense, lexical_retriever, reranker)
     return HybridRetriever(
       dense,
       lexical_retriever,
@@ -141,13 +146,17 @@ def build_rag_service(
     retriever,
     generator,
     fallback_classifier,
+    direct_knowledge=qualified,
     retrieval_version=settings.retrieval_version,
     index_version=settings.index_version,
+    knowledge_reviewer=local_evidence if settings.rag_knowledge_review == "local" else None,
     delta_validator=InformationDeltaValidator(EmbeddingStatementSimilarity(embedding)),
   )
 
 
 def _build_generation_provider(settings: Settings):
+  if settings.rag_retrieval_strategy == v36_runtime.STRATEGY:
+    return v36_runtime.build_provider(settings)
   if not settings.inference_api_key or not settings.inference_model:
     raise ValueError("INFERENCE_API_KEY and INFERENCE_MODEL are required when RAG generation is enabled")
   prompt_registry = PromptRegistry.load_directory(settings.prompt_artifact_dir)

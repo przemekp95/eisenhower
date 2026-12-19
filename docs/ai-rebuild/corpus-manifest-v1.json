@@ -1,8 +1,8 @@
 {
   "manifest_version": "eisenhower-corpus-v1",
-  "approved_at": "2026-08-19",
-  "review_by": "2026-11-17",
-  "approval_evidence": "Repository owner explicitly authorized the checksum-bound 19-file repository corpus for private single-turn RAG retrieval and response in TASK-065 on 2026-08-19; this does not attest independent review of evaluation labels.",
+  "approved_at": "2026-12-19",
+  "review_by": "2027-03-19",
+  "approval_evidence": "On 2026-12-19 the owner explicitly renewed the checksum-bound 19-file snapshot for 90 days under the existing private single-user, single-project scope. No memory or public access. This does not attest evaluation labels or authorize a release by itself.",
   "approval_scope": {
     "tenant_id": "eisenhower-owner",
     "project_ids": [
@@ -22,9 +22,9 @@
   "use_case": "Retrieve cited project constraints, decisions, procedures, runbooks and active delivery context relevant to task prioritization.",
   "initial_snapshot": {
     "algorithm": "sha256(sorted newline-separated sha256sum records)",
-    "sha256": "35fc904bf027f4074821bbc1d4ef1e16a7b3806c1953085b3ac35db11071f609",
+    "sha256": "6d155bb300badd0ba78e9218f5abbeb17f5e0bb4c54ecf01f27e165ee4a7e4bf",
     "document_count": 19,
-    "total_bytes": 136496,
+    "total_bytes": 136524,
     "documents": [
       "README.md",
       "docs/PRODUCTION_ACCEPTANCE.md",
@@ -49,8 +49,8 @@
     "records": [
       {
         "path": "README.md",
-        "sha256": "07cff2e4e0607aef37bfb874b7adb11d2149b75be8f1efababe48b1a7116d7b5",
-        "bytes": 21328
+        "sha256": "cc147ea9dc1c085b386f8319996e72ec05e4522d02889187c6197e59cc63577c",
+        "bytes": 21356
       },
       {
         "path": "docs/PRODUCTION_ACCEPTANCE.md",

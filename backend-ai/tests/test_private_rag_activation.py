@@ -237,3 +237,87 @@ def test_cli_writes_final_sha_receipt_and_commitment_without_echoing_private_fie
   assert json.loads(commitment_path.read_text(encoding="utf-8"))["source_git_sha"] == GIT_SHA
   assert USER_ID not in result.stdout
   assert result.stdout.strip() == commitment_path.as_posix()
+
+
+def test_private_gufo_requires_exact_pair_and_scanned_manifest(tmp_path):
+  import subprocess
+  inputs = _inputs(tmp_path)
+  payload = json.loads(inputs.approval.read_text())
+  models = payload["models"]
+  generator = models["generator"]
+  generator.update(name="Qwen4-35B-A3B-Gufo", revision="3260a77d6f04ad2a5b227b1915b6a1d148140fad")
+  inputs.approval.write_text(json.dumps(payload))
+  with pytest.raises(ActivationBlocked):
+    build_private_rag_activation(inputs, now=NOW)
+  generator["image_digest"] = "registry.example/gufo@sha256:" + "d"*64
+  inputs.approval.write_text(json.dumps(payload))
+  receipt = build_private_rag_activation(inputs, now=NOW)
+  receipt_path = tmp_path / "receipt.json"
+  receipt_path.write_text(receipt.model_dump_json())
+  receipt_path.chmod(0o600)
+  corpus = tmp_path / "docs/ai-rebuild/corpus-manifest-v1.json"
+  corpus.parent.mkdir(parents=True)
+  corpus.write_bytes(inputs.corpus_manifest.read_bytes())
+  env = _write(tmp_path / "release.env", f"""RAG_GENERATION_ENABLED=true
+RAG_RESPONSE_ENABLED=true
+MEMORY_WRITE_ENABLED=false
+MEMORY_RETRIEVAL_ENABLED=false
+MEMORY_RESPONSE_ENABLED=false
+RAG_ALLOWED_TENANTS=eisenhower-owner
+RAG_RESPONSE_ALLOWED_USERS={USER_ID}
+LLAMAINDEX_CANDIDATE_COLLECTION={receipt.collection}
+INFERENCE_MODEL={generator['name']}
+INFERENCE_MODEL_REVISION={generator['revision']}
+INFERENCE_MODEL_CACHE_VOLUME=gufo
+RERANKER_MODEL_CACHE_VOLUME=bge
+RAG_RETRIEVAL_STRATEGY=hybrid-gufo-v36
+KNOWLEDGE_PROMPT_VERSION=3.6.0
+INFERENCE_BASE_URL=http://gufo-server:18335/api/v1
+INFERENCE_API_KEY=synthetic
+RERANKER_API_KEY=synthetic
+""")
+  images = [dict(name=name, digest=models[role]["image_digest"], trivy_sha256="a"*64, sbom_sha256="c"*64)
+            for name, role in [("backend-ai-response-rocm","reranker"), ("backend-ai-gufo-rocm","generator")]]
+  verifier = Path(__file__).parents[2] / "deploy/generic/verify-private-rag.sh"
+  for entries, allowed in [(images, True), (images[:1], False), (images+images, False),
+                           ([images[0], images[1] | {"trivy_sha256": ""}], False),
+                           ([images[0], images[1] | {"digest": IMAGE_DIGEST}], False)]:
+    manifest = _write(tmp_path / "manifest.json", json.dumps(dict(release_sha=GIT_SHA, images=entries)))
+    assert (subprocess.run([verifier,receipt_path,manifest,env],cwd=tmp_path,check=False).returncode == 0) == allowed
+
+
+def test_local_activation_is_release_report_and_account_bound(tmp_path, monkeypatch):
+  from scripts import local_rag_approval as local
+  root = tmp_path / "private-runtime"
+  monkeypatch.setattr(local, "runtime_root", lambda: root)
+  directory = root / "approvals"
+  root.mkdir(mode=0o700)
+  directory.mkdir(mode=0o700)
+  values = _inputs(tmp_path)
+  report = {"current_candidate_id": "test-private", "git_sha": GIT_SHA, "status": "green"}
+  raw = json.dumps(report).encode()
+  values.answer_report.write_bytes(raw)
+  payload = json.loads(values.approval.read_bytes())
+  payload["answer_report_sha256"] = sha256(raw).hexdigest()
+  values.approval.write_text(json.dumps(payload))
+  receipt = build_private_rag_activation(values, now=NOW)
+  path = directory / f"{GIT_SHA}.json"
+  path.write_text(receipt.model_dump_json())
+  path.chmod(0o600)
+  args = dict(pointer_root=root / ".runtime/promotion", release_sha=GIT_SHA,
+              candidate_id="test-private", phase="response", report=raw, now=NOW)
+  decision = local.activation_decision(**args)
+  assert decision["approved_by"] == receipt.approved_by
+  assert decision["candidate_id"] == "test-private"
+  for drift in ({"phase": "mag"}, {"candidate_id": "other"}, {"report": raw + b" "},
+                {"pointer_root": tmp_path}, {"now": NOW + timedelta(days=8)}):
+    with pytest.raises(local.PromotionBlocked):
+      local.activation_decision(**(args | drift))
+  path.chmod(0o644)
+  with pytest.raises(local.PromotionBlocked):
+    local.activation_decision(**args)
+  path.chmod(0o600)
+  path.rename(directory / "copy")
+  path.symlink_to(directory / "copy")
+  with pytest.raises(local.PromotionBlocked):
+    local.activation_decision(**args)

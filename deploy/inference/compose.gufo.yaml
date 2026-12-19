@@ -1,0 +1,25 @@
+# Merge after compose.amd.yaml. Keep AMD device and resource restrictions.
+services:
+  inference:
+    image: ${AMD_GUFO_IMAGE:?immutable Gufo image digest is required}
+    networks: !override
+      application:
+        aliases: [gufo-server]
+    expose: !override ["18335"]
+    volumes: !override
+      - inference_model_cache:/mnt/models:ro
+    environment: !override
+      INFERENCE_API_KEY: ${INFERENCE_API_KEY:?INFERENCE_API_KEY is required}
+      OMP_NUM_THREADS: ${INFERENCE_OMP_THREADS:?measured inference OMP limit is required}
+    command: !reset null
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/gufo-private", "probe"]
+  knowledge-service:
+    environment:
+      INFERENCE_BASE_URL: http://gufo-server:18335/api/v1
+      INFERENCE_ALLOWED_HOSTS: gufo-server
+      INFERENCE_MODEL: Qwen4-35B-A3B-Gufo
+      RERANKER_BASE_URL: http://reranker:8000
+      RERANKER_ALLOWED_HOSTS: reranker
+      RAG_RETRIEVAL_STRATEGY: hybrid-gufo-v36
+      KNOWLEDGE_PROMPT_VERSION: 3.6.0

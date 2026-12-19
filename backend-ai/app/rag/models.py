@@ -32,6 +32,8 @@ class AccessScope(StrictModel):
 
 
 class RetrievalQuery(StrictModel):
+  module_id: str | None = Field(default=None, min_length=1, max_length=128, exclude_if=lambda value: value is None)
+  search_only: bool = False
   text: str = Field(..., min_length=1, max_length=2000)
   scope: AccessScope
   project_id: str | None = Field(default=None, min_length=1, max_length=128)
@@ -40,6 +42,7 @@ class RetrievalQuery(StrictModel):
 
 
 class RetrievalHit(StrictModel):
+  module_id: str | None = Field(default=None, min_length=1, max_length=128, exclude_if=lambda value: value is None)
   chunk_id: str
   document_id: str
   text: str
@@ -97,6 +100,10 @@ class KnowledgeAnswerRequest(StrictModel):
     return False
 
 
+class ReviewedAnswerRequest(KnowledgeAnswerRequest):
+  """Internal marker for a complete jointly verified extractive context."""
+
+
 class Citation(StrictModel):
   chunk_id: str
   document_id: str
@@ -148,6 +155,7 @@ class KnowledgeAnswerResponse(StrictModel):
 
 
 class SourceDocument(StrictModel):
+  module_id: str | None = Field(default=None, min_length=1, max_length=128, exclude_if=lambda value: value is None)
   schema_version: str = "2"
   document_id: str
   tenant_id: str
@@ -191,6 +199,7 @@ class SourceDocument(StrictModel):
 
 
 class ChunkRecord(StrictModel):
+  module_id: str | None = Field(default=None, min_length=1, max_length=128, exclude_if=lambda value: value is None)
   chunk_id: str
   document_id: str
   tenant_id: str

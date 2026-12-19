@@ -3,6 +3,10 @@ name: Deploy immutable release
 on:
   workflow_dispatch:
     inputs:
+      private_rag:
+        description: Require the release-bound private RAG receipt on the deployment host
+        type: boolean
+        default: false
       release_run_id:
         description: Release workflow run containing the immutable manifest
         required: true
@@ -48,16 +52,27 @@ jobs:
           set -euo pipefail
           (cd release && sha256sum -c release-manifest.json.sha256)
           test "$(jq -r .release_sha release/release-manifest.json)" = "$RELEASE_SHA_INPUT"
-          test "$(jq '.images | length' release/release-manifest.json)" -eq 8
+          test "$(jq '.images | length' release/release-manifest.json)" -eq 9
           jq -e 'all(.images[]; .digest | test("@sha256:[0-9a-f]{64}$"))' release/release-manifest.json
 
       - name: Deploy only manifest-bound digests
         shell: bash
         env:
+          PRIVATE_RAG: ${{ inputs.private_rag }}
+          RELEASE_SHA_INPUT: ${{ inputs.release_sha }}
           DEPLOY_ENV_FILE_CONTENT: ${{ secrets.DEPLOY_ENV_FILE }}
         run: |
           umask 077
           env_file="$RUNNER_TEMP/eisenhower-deploy.env"
           printf '%s' "$DEPLOY_ENV_FILE_CONTENT" > "$env_file"
           test -s "$env_file"
-          deploy/generic/deploy.sh release/release-manifest.json "$env_file"
+          trap 'rm -f "$env_file"' EXIT
+          if [ "$PRIVATE_RAG" = true ]; then
+            [[ "$RELEASE_SHA_INPUT" =~ ^[0-9a-f]{40}$ ]]
+            test "$(git rev-parse HEAD)" = "$RELEASE_SHA_INPUT"
+            receipt="$HOME/.local/share/eisenhower/private-runtime/approvals/$RELEASE_SHA_INPUT.json"
+            test -s "$receipt"
+            deploy/generic/deploy.sh release/release-manifest.json "$env_file" "$receipt"
+          else
+            deploy/generic/deploy.sh release/release-manifest.json "$env_file"
+          fi

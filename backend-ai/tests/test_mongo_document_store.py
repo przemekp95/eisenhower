@@ -197,3 +197,17 @@ def test_retrieval_state_exposes_pending_atomically_and_rejects_canonical_checks
   collection.documents[("tenant-1", "doc-1")]["text"] = "tampered canonical body"
   with pytest.raises(ValueError, match="content_checksum"):
     store.retrieval_state("tenant-1", "doc-1")
+
+
+def test_module_reassignment_needs_a_new_sequence_and_matching_ack():
+  store = MongoCanonicalDocumentStore(FakeCollection())
+  first = source_document().model_copy(update={"module_id":"Unit-12"})
+  other = first.model_copy(update={"module_id":"Unit-38"})
+  assert store.stage(first) is CanonicalWriteStatus.ACCEPTED
+  assert store.stage(other) is CanonicalWriteStatus.CONFLICT
+  assert not store.mark_projected(other)
+  newer = other.model_copy(update={"source_sequence":2})
+  assert store.stage(newer) is CanonicalWriteStatus.ACCEPTED
+  assert not store.mark_projected(first)
+  assert store.mark_projected(newer)
+  assert store.get(first.tenant_id, first.document_id).module_id == "Unit-38"

@@ -50,8 +50,8 @@ def test_deploy_requires_every_image_published_in_the_release_manifest():
   release = ROOT.joinpath(".github/workflows/release.yml").read_text(encoding="utf-8")
   deploy = ROOT.joinpath(".github/workflows/deploy.yml").read_text(encoding="utf-8")
 
-  assert "test \"$(jq '.images | length' \"$manifest\")\" -eq 8" in release
-  assert "test \"$(jq '.images | length' release/release-manifest.json)\" -eq 8" in deploy
+  assert "test \"$(jq '.images | length' \"$manifest\")\" -eq 9" in release
+  assert "test \"$(jq '.images | length' release/release-manifest.json)\" -eq 9" in deploy
 
 
 def test_final_release_gate_binds_container_and_android_artifacts():
@@ -95,7 +95,7 @@ def test_release_scans_and_publishes_the_exact_rocm_response_image():
   assert "tag: eisenhower-ai-response-rocm" in workflow
   assert "target: response" in workflow
   assert "backend-ai-response-rocm|eisenhower-ai-response-rocm" in workflow
-  assert "test \"$(jq '.images | length' \"$manifest\")\" -eq 8" in workflow
+  assert "test \"$(jq '.images | length' \"$manifest\")\" -eq 9" in workflow
 
   response_entry = workflow.index("          - name: backend-ai-response-rocm")
   next_entry = workflow.index("          - name:", response_entry + 12)
@@ -117,3 +117,13 @@ def test_master_to_dev_sync_wait_covers_the_longest_required_ci_job():
   workflow = ROOT.joinpath(".github/workflows/sync-master-into-dev.yml").read_text(encoding="utf-8")
 
   assert "for _ in $(seq 1 300); do" in workflow
+
+
+def test_gufo_release_rebuilds_pinned_engine_with_patched_http_dependencies():
+  recipe = ROOT.joinpath("backend-ai/Dockerfile.gufo-rocm").read_text(encoding="utf-8")
+  assert "37f2000f4a46aea9a63e481c1fa26c7b014d4f21" in recipe
+  assert "381abc39b7a7dd44332925f50a805895a6bea9b4b779062fc54579d1f19dada4" in recipe
+  assert "org.opencontainers.image.revision=$RELEASE_SHA" in recipe
+  assert "FROM scratch AS gufo" in recipe
+  assert "USER 1000:1000" in recipe
+  assert 'ENTRYPOINT ["/usr/local/bin/gufo-private"]' in recipe

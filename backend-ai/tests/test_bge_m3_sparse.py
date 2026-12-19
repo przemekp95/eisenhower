@@ -78,3 +78,17 @@ def test_bge_m3_sparse_provider_fails_closed_on_artifact_hash_mismatch(tmp_path)
       artifact_sha256="0" * 64,
       version="bge-m3-v1",
     )
+
+
+def test_sparse_hits_keep_module_for_canonical_validation():
+  from app.rag.bge_m3_sparse import QdrantSparseRetriever
+  from app.rag.models import AccessScope, RetrievalQuery
+  payload = dict(chunk_id="chunk", document_id="doc", text="text", source_uri="file:///test",
+                 title="title", tenant_id="t", embedding_version="v", content_version="1",
+                 module_id="Unit-42")
+  client = SimpleNamespace(query_points=lambda **_: SimpleNamespace(
+    points=[SimpleNamespace(score=.9, payload=payload)]))
+  retriever = QdrantSparseRetriever(client, SimpleNamespace(embed_sparse=lambda _: [{1:.8}], version="v"),
+                                     collection_alias="test", vector_name="test")
+  query = RetrievalQuery(text="text", scope=AccessScope(tenant_id="t", user_id="u"))
+  assert retriever.retrieve(query)[0].module_id == "Unit-42"

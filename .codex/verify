@@ -27,4 +27,6 @@ if [ "$#" -ne 0 ]; then
   exit 2
 fi
 
+# The test stores migrate before make verify can install its prerequisites.
+make prepare-verify
 exec scripts/with-backend-test-stores.sh make verify

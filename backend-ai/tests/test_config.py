@@ -393,3 +393,13 @@ def test_settings_reject_malformed_approved_evaluation_digest(tmp_path: Path):
       model_cache_dir=tmp_path / "runtime",
       local_model_approved_evaluation_sha256="not-a-digest",
     )
+
+
+def test_gufo_v36_requires_explicit_opt_in(tmp_path):
+  base = dict(training_data_path=tmp_path / "training.json", model_cache_dir=tmp_path)
+  assert Settings(**base).rag_retrieval_strategy == "hybrid-bge-v1"
+  assert Settings(**base, rag_retrieval_strategy="hybrid-gufo-v36").rag_retrieval_strategy == "hybrid-gufo-v36"
+  with pytest.raises(ValueError, match="promotion pointer"):
+    Settings(**base, app_env="production", auth_mode="oidc", rag_enabled=True,
+             rag_response_enabled=True, rag_allowed_tenants=("t",), rag_response_allowed_users=("u",),
+             rag_retrieval_strategy="hybrid-gufo-v36")

@@ -15,6 +15,7 @@ from .ports import EmbeddingProvider
 _TECHNICAL_METADATA = (
   "tenant_id",
   "project_id",
+  "module_id",
   "owner_id",
   "acl_subjects",
   "source_sequence",
@@ -186,6 +187,8 @@ class LlamaIndexQdrantProjection:
         operator=FilterOperator.IN,
       ),
     ]
+    if query.module_id is not None:
+      filters.append(MetadataFilter(key="module_id", value=query.module_id))
     if query.project_id is not None:
       filters.append(MetadataFilter(key="project_id", value=query.project_id))
     vector = self.embedding_provider.embed([query.text])[0]
@@ -216,6 +219,7 @@ class LlamaIndexQdrantProjection:
           title=str(metadata["title"]),
           tenant_id=str(metadata["tenant_id"]),
           project_id=metadata.get("project_id"),
+          module_id=metadata.get("module_id"),
           owner_id=metadata.get("owner_id"),
           embedding_version=str(metadata["embedding_version"]),
           content_version=str(metadata["content_version"]),

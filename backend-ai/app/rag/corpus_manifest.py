@@ -7,11 +7,31 @@ import unicodedata
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
+from .identifiers import STRUCTURED_IDENTIFIER
 from .models import AccessScope, SourceDocument
 
 
 class ManifestViolation(ValueError):
   pass
+
+
+class ModuleBinding(BaseModel):
+  """Reviewed metadata supplied only by the checksum-bound repository manifest."""
+  model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+  path: str = Field(min_length=1)
+  sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+  tenant_id: str = Field(min_length=1, max_length=128)
+  project_id: str = Field(min_length=1, max_length=128)
+  module_id: str | None = Field(max_length=128)
+  source_sequence: int = Field(ge=2, le=9_223_372_036_854_775_807)
+  review_ref: str = Field(min_length=1, max_length=256, pattern=r"\S")
+
+  def model_post_init(self, _context):
+    if self.module_id is not None and not STRUCTURED_IDENTIFIER.fullmatch(self.module_id):
+      raise ValueError("A module binding requires a structured identifier")
+
+  def fingerprint(self):
+    return sha256(json.dumps(self.model_dump(), sort_keys=True).encode()).hexdigest()
 
 
 class SnapshotRecord(BaseModel):
@@ -55,6 +75,7 @@ class IncrementalSource(BaseModel):
 class CorpusManifest(BaseModel):
   model_config = ConfigDict(extra="allow")
   manifest_version: str
+  module_bindings: list[ModuleBinding] = Field(default_factory=list)
   initial_snapshot: Snapshot
   document_policy: DocumentPolicy
   identity_and_acl: IdentityAndAcl
@@ -82,7 +103,7 @@ def refresh_manifest_snapshot(root: Path, manifest_path: Path) -> dict:
   """Return a manifest rebound to the current bytes of its existing allowlist."""
   root = root.resolve()
   manifest = CorpusManifest.load(manifest_path)
-  RepositoryCorpusConnector(root, manifest)
+  connector = RepositoryCorpusConnector(root, manifest)
   records = []
   snapshot_lines = []
   for relative in sorted(manifest.initial_snapshot.documents):
@@ -98,6 +119,7 @@ def refresh_manifest_snapshot(root: Path, manifest_path: Path) -> dict:
     if len(raw) > manifest.document_policy.maximum_document_bytes:
       raise ManifestViolation("source exceeds the document size limit")
     digest = sha256(raw).hexdigest()
+    connector.check_binding(relative, digest)
     records.append({"path": relative, "sha256": digest, "bytes": len(raw)})
     snapshot_lines.append(f"{digest}  {relative}\n")
 
@@ -120,12 +142,25 @@ class RepositoryCorpusConnector:
     documents = manifest.initial_snapshot.documents
     if len(documents) != manifest.initial_snapshot.document_count or len(documents) > manifest.document_policy.maximum_documents:
       raise ManifestViolation("manifest document count is invalid")
+    self.bindings = {}
+    for binding in manifest.module_bindings:
+      if (binding.path not in documents or binding.path in self.bindings
+          or binding.tenant_id != manifest.identity_and_acl.initial_tenant):
+        raise ManifestViolation("Unknown or conflicting module binding")
+      self.bindings[binding.path] = binding
     for relative in documents:
       self._validate_relative_path(relative)
     for source in manifest.incremental_sources:
       self._validate_relative_path(source.root)
       for relative in source.files or []:
         self._validate_relative_path(relative)
+        if str(PurePosixPath(source.root) / relative) in self.bindings:
+          raise ManifestViolation("Incremental source overlaps a reviewed module binding")
+
+  def check_binding(self, relative, digest):
+    binding = self.bindings.get(relative)
+    if binding and binding.sha256 != digest:
+      raise ManifestViolation("Module review does not cover current source bytes")
 
   def _verified_sources(self) -> list[tuple[str, bytes]]:
     records = []
@@ -149,6 +184,7 @@ class RepositoryCorpusConnector:
         raise ManifestViolation("source exceeds the document size limit")
       total_bytes += size
       digest = sha256(raw).hexdigest()
+      self.check_binding(relative, digest)
       expected = expected_records.get(relative)
       if expected is not None and (expected.sha256 != digest or expected.bytes != size):
         raise ManifestViolation("source record does not match current bytes")
@@ -162,6 +198,9 @@ class RepositoryCorpusConnector:
   def load_initial(self, scope: AccessScope) -> list[SourceDocument]:
     documents = []
     for relative, raw in self._verified_sources():
+      binding = self.bindings.get(relative)
+      if binding and (scope.tenant_id != binding.tenant_id or scope.project_ids != [binding.project_id]):
+        raise ManifestViolation("Module binding requires its exact tenant and project")
       text = normalize_source_text(raw.decode("utf-8"))
       checksum = sha256(text.encode("utf-8")).hexdigest()
       source_type = "decision" if "/adr/" in f"/{relative}" else "project_context"
@@ -176,9 +215,11 @@ class RepositoryCorpusConnector:
           title=Path(relative).stem.replace("-", " ").strip(),
           text=text,
           source_revision=checksum,
-          content_version=f"{self.manifest.manifest_version}:{checksum}",
+          module_id=binding.module_id if binding else None,
+          content_version=f"{self.manifest.manifest_version}:{checksum}" + (
+            f":binding:{binding.fingerprint()}" if binding else ""),
           content_checksum=checksum,
-          source_sequence=1,
+          source_sequence=binding.source_sequence if binding else 1,
           acl_subjects=scope.acl_subjects,
         )
       )

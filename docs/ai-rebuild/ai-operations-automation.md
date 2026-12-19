@@ -58,7 +58,14 @@ are rejected before serialization.
 
 Legal progression is `disabled -> shadow -> canary -> enabled`. Every transition requires an
 immutable registered candidate, a matching fresh checksummed green report and an out-of-band owner
-approval receipt authenticated with an owner-controlled HMAC key file (`0600`, at least 32 bytes).
+approval receipt. The default verifier uses the owner-controlled HMAC key file
+(`0600`, at least 32 bytes). For the private Linux RAG pointer only, use
+`--local-activation` instead of `--approval` and `--approval-key-file`. This uses the
+OS account as the trust boundary. Keep the private-runtime and approvals directories
+owner-controlled without group or world write access. The release-specific activation
+receipt must be owned by this account, mode 0600 and neither linked nor expired.
+It binds the raw quality reports and release SHA. The audit key is still required.
+This option cannot authorize MAG, public release, or another pointer root.
 Stable canary assignment uses only a caller-supplied pseudonym and stores no
 subject identifier. `--apply` changes only the local atomic pointer; it never deploys. Previous
 pointers are retained for rollback. Applied transitions and rollback additionally require

@@ -129,3 +129,62 @@ def test_connector_rejects_per_source_record_drift_even_if_aggregate_is_rewritte
   connector = RepositoryCorpusConnector(tmp_path, CorpusManifest.load(manifest_path))
   with pytest.raises(ManifestViolation, match="source record"):
     connector.load_initial(AccessScope(tenant_id="t", user_id="u"))
+
+
+def bound_manifest(root):
+  (root / "note.md").write_text("Module Untrusted-12: example", encoding="utf-8")
+  path = write_manifest(root, ["note.md"], "0"*64)
+  data = refresh_manifest_snapshot(root, path)
+  data["module_bindings"] = [dict(path="note.md", tenant_id="tenant-1", project_id="p",
+    sha256=data["initial_snapshot"]["records"][0]["sha256"], module_id="Unit-42",
+    source_sequence=2, review_ref="review-1")]
+  path.write_text(json.dumps(data), encoding="utf-8")
+  return path, data
+
+
+def test_binding_survives_refresh_and_changes_identity_without_changing_text(tmp_path):
+  from app.rag.ingestion import build_chunk_records_from_texts
+  path, data = bound_manifest(tmp_path)
+  assert refresh_manifest_snapshot(tmp_path, path)["module_bindings"] == data["module_bindings"]
+  scope = AccessScope(tenant_id="tenant-1", user_id="u", project_ids=["p"])
+  def load():
+    connector = RepositoryCorpusConnector(tmp_path, CorpusManifest.model_validate(data))
+    loaded = connector.load_initial(scope)
+    assert len(loaded) == 1
+    doc = loaded[0]
+    return doc, build_chunk_records_from_texts(doc, [doc.text], embedding_version="v")[0]
+  first, one = load()
+  assert first.module_id == one.module_id == "Unit-42" and first.source_sequence == 2
+  data["module_bindings"][0].update(module_id="Unit-43", source_sequence=3)
+  second, two = load()
+  assert first.content_checksum == second.content_checksum and first.text == second.text
+  assert first.content_version != second.content_version and one.chunk_id != two.chunk_id
+  data["module_bindings"][0].update(module_id=None, source_sequence=4)
+  revoked, _ = load()
+  assert revoked.module_id is None and revoked.source_sequence == 4
+  del data["module_bindings"]
+  plain, _ = load()
+  assert plain.module_id is None and plain.content_version == "test-v1:"+plain.content_checksum
+
+
+@pytest.mark.parametrize("fault", ["tenant", "project", "multiple", "duplicate", "stale", "unknown"])
+def test_scope_or_binding_mismatch_blocks_ingestion(tmp_path, fault):
+  _, data = bound_manifest(tmp_path)
+  rows = data["module_bindings"]
+  if fault == "duplicate":
+    rows.append(rows[0].copy())
+  if fault == "stale":
+    rows[0]["sha256"] = "0"*64
+  if fault == "unknown":
+    rows[0]["path"] = "other.md"
+  scope = AccessScope(tenant_id="wrong" if fault=="tenant" else "tenant-1", user_id="u",
+                      project_ids={"project":["x"],"multiple":["p","x"]}.get(fault, ["p"]))
+  with pytest.raises(ManifestViolation):
+    RepositoryCorpusConnector(tmp_path, CorpusManifest.model_validate(data)).load_initial(scope)
+
+
+def test_refresh_never_transfers_review_to_new_bytes(tmp_path):
+  path, _ = bound_manifest(tmp_path)
+  (tmp_path / "note.md").write_text("new bytes", encoding="utf-8")
+  with pytest.raises(ManifestViolation):
+    refresh_manifest_snapshot(tmp_path, path)

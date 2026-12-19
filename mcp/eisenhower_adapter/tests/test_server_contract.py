@@ -79,7 +79,7 @@ class ServerContractTest(unittest.TestCase):
         self.assertNotIn("FastMCP", source)
         self.assertIn("def main()", source)
         self.assertIn('eisenhower-mcp = "eisenhower_mcp.server:main"', project)
-        self.assertIn('"mcp==2.0.0"', project)
+        self.assertIn('"mcp==2.2.0"', project)
         self.assertIn('"PyJWT[crypto]>=2.10,<3"', project)
 
     def test_registers_exactly_the_bounded_read_and_write_tools(self) -> None:

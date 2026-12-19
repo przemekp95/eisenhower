@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -61,7 +62,7 @@ class HuggingFaceTokenCounter:
       tokenize=True,
       add_generation_prompt=True,
     )
-    return len(tokens)
+    return len(tokens["input_ids"] if isinstance(tokens, Mapping) else tokens)
 
 
 class PromptRenderer:
@@ -139,16 +140,18 @@ class PromptRenderer:
     selected = []
     seen_chunks: set[str] = set()
     seen_text: set[str] = set()
-    per_document: dict[str, int] = {}
-    for hit in sorted(context, key=lambda item: (-item.score, item.chunk_id)):
+    per_document: dict[str, set[str]] = {}
+    for hit in sorted(context, key=lambda item: (getattr(item, "evidence_rank", 0), -item.score, item.chunk_id)):
       normalized_text = re.sub(r"\s+", " ", hit.text).strip().casefold()
       if hit.chunk_id in seen_chunks or normalized_text in seen_text:
         continue
-      if per_document.get(hit.document_id, 0) >= self.max_chunks_per_document:
+      parents = per_document.setdefault(hit.document_id, set())
+      parent = getattr(hit, "parent_chunk_id", hit.chunk_id)
+      if parent not in parents and len(parents) >= self.max_chunks_per_document:
         continue
       seen_chunks.add(hit.chunk_id)
       seen_text.add(normalized_text)
-      per_document[hit.document_id] = per_document.get(hit.document_id, 0) + 1
+      parents.add(parent)
       selected.append(hit)
     return selected
 

@@ -122,3 +122,15 @@ def test_repository_reindex_surfaces_projection_still_pending_after_reconciliati
       "content_checksum": "sha256:" + ("a" * 64),
       "source_sequence": 7,
     })
+
+
+@pytest.mark.parametrize("reason", ["conflict", "stale"])
+def test_repository_reindex_cannot_report_success_on_rejected_revision(reason):
+  from app.job_worker import PermanentJobError
+  ingestion = Ingestion()
+  ingestion.ingest = lambda _: {reason: 1}
+  handler = RepositoryReindexHandler(Connector(), ingestion, owner_id="owner", allowed_projects=("project-1",))
+  with pytest.raises(PermanentJobError, match="revision"):
+    handler({"tenant_id":"tenant-1", "project_id":"project-1", "source_version":"corpus-v1",
+             "content_checksum":"sha256:" + ("a"*64), "source_sequence":7})
+  assert not ingestion.reindexed
