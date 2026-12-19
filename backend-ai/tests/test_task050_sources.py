@@ -218,3 +218,31 @@ def test_scoped_review_keeps_original_request_and_requires_all_parts(flag):
   assert result.output.citations == ([] if flag else ["one"])
   assert result.output.answer == (None if flag else text)
   assert result.decision_stage == ("veto" if flag else "accepted")
+
+
+@pytest.mark.parametrize("size", [281, 1000])
+def test_extractive_claim_can_be_longer_than_its_preview(size):
+  text = "a" * (size - 1) + "b"
+  result, _ = invoke([source("one").model_copy(update={"text": text})], ["one"], task="What is recorded?")
+  assert result.output.answer == text
+  assert result.output.citations == ["one"]
+  from app.rag.answer_evidence import exact_claims
+  assert not exact_claims(result.output, {"one": text}, limit=280)
+  assert not exact_claims(result.output, {"one": text[:-1] + "c"})
+
+
+@pytest.mark.parametrize("content", [b"{", b"[]", b'{"usage": {}}'])
+def test_bad_initial_gufo_response_is_a_controlled_failure(content):
+  from app.rag.gufo_profile import SOURCE_TOKENS
+  calls = []
+  def respond(request):
+    calls.append(request)
+    return httpx.Response(200, content=content)
+  with cli.gufo_client(transport=httpx.MockTransport(respond)) as client:
+    with pytest.raises(InvalidGenerationOutput) as caught:
+      client.post(cli.URL + "/chat/completions", json={
+        "max_tokens": SOURCE_TOKENS,
+        "response_format": {"json_schema": {"schema": {"title": "SourceSelection"}}}})
+  assert len(calls) == 1
+  assert caught.value.detail["stage"] == "selector"
+  assert caught.value.detail["attempts"] == 1

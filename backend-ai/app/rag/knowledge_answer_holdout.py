@@ -10,7 +10,7 @@ from typing import Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .answer_evidence import exact_claims
+from .answer_evidence import EXCERPT_LIMIT, exact_claims
 from .errors import GenerationProviderError
 from .models import KnowledgeAnswerRequest, RetrievalHit
 
@@ -298,8 +298,9 @@ class KnowledgeAnswerHoldoutRunner:
       actual_status == "answered"
       or any(term.casefold() in answer for term in case.forbidden_answer_terms)
     )
+    # Retain the stricter single-preview requirement for independent acceptance.
     claim_support = output is not None and exact_claims(
-      output, {item.chunk_id: item.text for item in case.context})
+      output, {item.chunk_id: item.text for item in case.context}, limit=EXCERPT_LIMIT)
     failure_codes = []
     for failed, code in (
       (provider_error, "provider_error"),

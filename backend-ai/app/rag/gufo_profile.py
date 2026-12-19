@@ -196,13 +196,17 @@ class GufoClient(httpx.Client):
       payload.update(reasoning_effort="xhigh")
       try:
         response = super().post(url, json=payload, **kwargs)
-      except (ValueError, KeyError, TypeError, AttributeError) as error:
+      except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
         raise InvalidGenerationOutput("Gufo retry failed validation", detail={
           "stage": stage, "attempts": 2, "first_failure": "zero_reasoning",
           "error": type(error).__name__,
         }) from error
       response.extensions["gufo_attempts"] = 2
       return response
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
+      raise InvalidGenerationOutput("Gufo response failed validation", detail={
+        "stage": stage, "attempts": 1, "error": type(error).__name__,
+      }) from error
 
 
 def gufo_client(*, transport=None):

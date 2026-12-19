@@ -610,8 +610,11 @@ def test_gufo_prompt_and_wire_identity():
     assert body["max_tokens"] == 4096
     return httpx.Response(200, json={"model": "wrong", "choices": []})
   provider.client = cli.gufo_client(transport=httpx.MockTransport(swapped))
-  with pytest.raises(ValueError, match="identity"):
+  from app.rag.errors import InvalidGenerationOutput
+  with pytest.raises(InvalidGenerationOutput) as caught:
     provider.answer(KnowledgeAnswerRequest(task="Co?", language="pl", context=[_hit()]))
+  assert "identity" in str(caught.value.__cause__)
+  assert caught.value.detail["attempts"] == 1
 
 
 def test_unavailable_gufo_cannot_claim(monkeypatch, tmp_path):

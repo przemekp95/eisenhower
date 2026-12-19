@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-19 — TASK-068 review. Separate full claim bounds from citation previews while preserving the original holdout limit. Normalize invalid initial Gufo responses without retrying identity failures. Revalidate the release SHA before activation.
+
 2026-12-19 — TASK-068 development only. Fixed two bilingual operation filters, separated the three procedure review decisions and checked domain qualifiers against cited text. Archived replay is diagnostic only. No release or threshold changes.
 
 2026-12-19 — TASK-068 security and delivery: Renewed the authorized private 19-document snapshot through 2027-03-19. Patched dependency pins, preserved the OCR fixture, added separate image verification and a release-bound Gufo preflight. Activation remains contingent on independent evidence for the final release.

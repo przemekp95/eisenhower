@@ -2,6 +2,7 @@
 
 import re
 
+from ..generation.models import KNOWLEDGE_CLAIM_MAX_LENGTH
 from .identifiers import STRUCTURED_IDENTIFIER
 
 EXCERPT_LIMIT = 280
@@ -47,7 +48,7 @@ def answer_excerpt(text: str, answer: str, required: set[str]) -> str | None:
   return None
 
 
-def exact_claims(output, sources: dict[str, str]) -> bool:
+def exact_claims(output, sources: dict[str, str], *, limit=KNOWLEDGE_CLAIM_MAX_LENGTH) -> bool:
   """For extractive records, check each binding and the complete displayed text."""
   if output.status == "insufficient_evidence":
     return output.answer is None and not output.claims and not output.citations
@@ -56,6 +57,6 @@ def exact_claims(output, sources: dict[str, str]) -> bool:
     and len(output.claims) == len(output.citations)
     and output.answer == "\n".join(claim.statement for claim in output.claims)
     and all(claim.citation_ids == [key] and claim.statement == sources.get(key)
-            and bool(claim.statement.strip()) and len(claim.statement) <= EXCERPT_LIMIT
+            and bool(claim.statement.strip()) and len(claim.statement) <= limit
             for claim, key in zip(output.claims, output.citations, strict=True))
   )
