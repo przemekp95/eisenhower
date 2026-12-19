@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-19 — TASK-068 owner decision. Accept the private Linux account release receipt without manual signatures only for the local RAG pointer. Keep release, report, phase, audit and quality checks.
+
 2026-12-19 — TASK-068 review. Separate full claim bounds from citation previews while preserving the original holdout limit. Normalize invalid initial Gufo responses without retrying identity failures. Revalidate the release SHA before activation.
 
 2026-12-19 — TASK-068 development only. Fixed two bilingual operation filters, separated the three procedure review decisions and checked domain qualifiers against cited text. Archived replay is diagnostic only. No release or threshold changes.

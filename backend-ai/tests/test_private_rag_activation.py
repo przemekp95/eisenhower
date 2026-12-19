@@ -284,3 +284,40 @@ RERANKER_API_KEY=synthetic
                            ([images[0], images[1] | {"digest": IMAGE_DIGEST}], False)]:
     manifest = _write(tmp_path / "manifest.json", json.dumps(dict(release_sha=GIT_SHA, images=entries)))
     assert (subprocess.run([verifier,receipt_path,manifest,env],cwd=tmp_path,check=False).returncode == 0) == allowed
+
+
+def test_local_activation_is_release_report_and_account_bound(tmp_path, monkeypatch):
+  from scripts import local_rag_approval as local
+  root = tmp_path / "private-runtime"
+  monkeypatch.setattr(local, "runtime_root", lambda: root)
+  directory = root / "approvals"
+  root.mkdir(mode=0o700)
+  directory.mkdir(mode=0o700)
+  values = _inputs(tmp_path)
+  report = {"current_candidate_id": "test-private", "git_sha": GIT_SHA, "status": "green"}
+  raw = json.dumps(report).encode()
+  values.answer_report.write_bytes(raw)
+  payload = json.loads(values.approval.read_bytes())
+  payload["answer_report_sha256"] = sha256(raw).hexdigest()
+  values.approval.write_text(json.dumps(payload))
+  receipt = build_private_rag_activation(values, now=NOW)
+  path = directory / f"{GIT_SHA}.json"
+  path.write_text(receipt.model_dump_json())
+  path.chmod(0o600)
+  args = dict(pointer_root=root / ".runtime/promotion", release_sha=GIT_SHA,
+              candidate_id="test-private", phase="response", report=raw, now=NOW)
+  decision = local.activation_decision(**args)
+  assert decision["approved_by"] == receipt.approved_by
+  assert decision["candidate_id"] == "test-private"
+  for drift in ({"phase": "mag"}, {"candidate_id": "other"}, {"report": raw + b" "},
+                {"pointer_root": tmp_path}, {"now": NOW + timedelta(days=8)}):
+    with pytest.raises(local.PromotionBlocked):
+      local.activation_decision(**(args | drift))
+  path.chmod(0o644)
+  with pytest.raises(local.PromotionBlocked):
+    local.activation_decision(**args)
+  path.chmod(0o600)
+  path.rename(directory / "copy")
+  path.symlink_to(directory / "copy")
+  with pytest.raises(local.PromotionBlocked):
+    local.activation_decision(**args)

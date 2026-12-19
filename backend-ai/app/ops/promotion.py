@@ -276,6 +276,9 @@ class PromotionController:
       raise PromotionBlocked("immutable candidate verification failed")
     if verified.candidate_id != candidate_id:
       raise PromotionBlocked("immutable candidate identity mismatch")
+    if approval.get("verification") == "local_owner_file" and (
+        verified.git.commit_sha != self.release_sha or approval.get("release_sha") != self.release_sha):
+      raise PromotionBlocked("local approval candidate release mismatch")
     if verified.workflow != PHASE_WORKFLOWS[phase]:
       raise PromotionBlocked("candidate workflow does not match promotion phase")
     current_mode = current["phases"][phase]["mode"]

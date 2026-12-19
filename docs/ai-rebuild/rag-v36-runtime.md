@@ -4,9 +4,9 @@ The opt-in knowledge-service strategy `RAG_RETRIEVAL_STRATEGY=hybrid-gufo-v36` b
 
 ## Before traffic
 
-1. Require green CI on the exact master release, scanned generator and reranker identities, authenticated private networking and matching signed activation evidence. Use the private Gufo overlay and separate scanned generator and reranker digests. The classic single-image path cannot attest this pair. Never substitute a workstation loopback endpoint or reuse the original branch receipt.
+1. Require green CI on the exact master release, scanned generator and reranker identities, authenticated private networking and matching owner-approved activation evidence. Use the private Gufo overlay and separate scanned generator and reranker digests. The classic single-image path cannot attest this pair. Never substitute a workstation loopback endpoint or reuse the original branch receipt.
 2. Check the corpus manifest against source bytes and obtain owner approval for the final snapshot. Verify both canonical and projection counts, ACLs and rollback release identity.
-3. Pair the fresh qualification and independent answer report with the exact deployed revision. Follow the signed shadow, canary and enabled transitions. Verify readiness, worker heartbeat, Polish and English answers with exact citations, missing evidence, injected instructions and cross-tenant denials at each transition.
+3. Pair the fresh qualification and independent answer report with the exact deployed revision. Follow the shadow, canary and enabled transitions using the [local activation receipt](ai-operations-automation.md#quality-drift-and-promotion). Verify readiness, worker heartbeat, Polish and English answers with exact citations, missing evidence, injected instructions and cross-tenant denials at each transition.
 4. On mismatch stop progression, disable responses and generation, restore the previous approved release and runtime pointer through the existing rollback procedure and repeat health and isolation checks.
 
 ## Rebuilt Gufo
