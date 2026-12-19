@@ -146,3 +146,11 @@ test("private release uses the canonical gate and the approved receipt only on r
   assert.match(deploy, /test -s "\$receipt"/);
   assert.match(deploy, /deploy\.sh release\/release-manifest.json "\$env_file" "\$receipt"/);
 });
+
+test("CI and release request the supported SDK packages explicitly", () => {
+  for (const workflow of ["ci.yml", "release.yml"]) {
+    const source = readWorkflow(workflow);
+    assert.match(source, /uses: android-actions\/setup-android@[^\n]+\n +with:\n +packages: platform-tools\n/);
+    assert.match(source, /sdkmanager [\\][\s\S]+?"platforms;android-36"/);
+  }
+});
