@@ -50,10 +50,19 @@ def _normalize(text):
 def supports_subject(question, leader):
   """Do not borrow a missing qualifier from an unrelated lower-ranked hit."""
   query = _normalize(question)
-  required = [pattern for pattern in _FACETS if pattern.search(query)]
   if not procedure_matches(query, _normalize(leader.title)):
     return False
   evidence = _normalize(f"{leader.title} {leader.text}")
+  return _covers_subject(query, evidence)
+
+
+def citation_covers_subject(question, text):
+  """A citation must establish domain qualifiers without metadata or neighbors."""
+  return _covers_subject(_normalize(question), _normalize(text))
+
+
+def _covers_subject(query, evidence):
+  required = [pattern for pattern in _FACETS if pattern.search(query)]
   if missing_joint_subject(query, evidence):
     return False
   return all(pattern.search(evidence) for pattern in required)

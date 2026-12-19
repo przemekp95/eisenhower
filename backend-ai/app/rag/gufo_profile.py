@@ -52,7 +52,7 @@ def profile_evidence():
           "source_effort": SOURCE_EFFORT, "source_max_tokens": SOURCE_TOKENS,
           "selector_and_sufficiency_zero_reasoning_retry": "once-xhigh",
           "record_integrity": "scalar-bindings-v1",
-          "sufficiency": "citation-only-bilingual-scope-v5",
+          "sufficiency": "citation-only-procedure-scope-v6",
           "input_accounting": "utf8-byte-budget-v1"}
 
 
@@ -183,7 +183,8 @@ class GufoClient(httpx.Client):
   def post(self, url, *, json, **kwargs):
     payload = dict(json, reasoning_effort="xhigh", chat_template_kwargs={"enable_thinking": True})
     schema = json.get("response_format", {}).get("json_schema", {}).get("schema", {})
-    stage = {"SourceSelection": "selector", "SufficiencyDecision": "sufficiency"}.get(schema.get("title"))
+    stage = {"SourceSelection": "selector", "ProcedureReview": "sufficiency",
+             "SufficiencyDecision": "sufficiency"}.get(schema.get("title"))
     if not stage or json.get("max_tokens") != SOURCE_TOKENS:
       return super().post(url, json=payload, **kwargs)
     payload.update(reasoning_effort=SOURCE_EFFORT)

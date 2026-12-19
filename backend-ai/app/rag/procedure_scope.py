@@ -28,7 +28,7 @@ _ACTIONS = _patterns(
   r"reset\w*|resetow\w*",
   r"delet\w*|remov\w*|eras\w*|usun\w*|kasow\w*",
   r"rotat\w*|replac\w*|swap\w*|chang\w*|switch\w*|exchang\w*|new|rotac\w*|wymian\w*|wymien\w*|zmian\w*|zmieni\w*|podmien\w*|zastap\w*|now[ayem]\w*",
-  r"restor\w*|recover\w*|revert\w*|bring (?:\w+ ){0,4}back|reload\w*|odtw\w*|odzysk\w*|przywro\w*|wroc\w*|powro\w*|cofn\w*",
+  r"restor\w*|recover\w*|revert\w*|bring(?:ing|s)? (?:\w+ ){0,4}back|reload\w*|odtw\w*|odzysk\w*|przywro\w*|wroc\w*|powro\w*|cofn\w*",
   r"clos\w*|finish\w*|wrap\w*|resolv\w*|complet\w*|zamkn\w*|zakoncz\w*|domkn\w*|finaliz\w*",
   r"archiv\w*|retention|long.term storage|archiw\w*|przechow\w*",
   r"verif\w*|check\w*|valid\w*|genuine|authentic\w*|confirm\w*|weryfik\w*|zweryfik\w*|potwierdz\w*|sprawdz\w*|wazn\w*|poprawn\w*|autentycz\w*|prawidlow\w*",
@@ -63,9 +63,15 @@ def procedure_matches(question, title):
   actions = [pattern for pattern in _ACTIONS if pattern.search(title)]
   if not objects or not actions:
     return True
+  # In a requirements question the temporal conjunction introduces the
+  # activity. Keep direct date requests and coordinated "i kiedy" intact.
+  constraints = re.sub(
+    r"^(jakie (?:wymogi|zasady|warunki|formalnosci)(?: proceduralne)? obowiazuja), kiedy ",
+    r"\1 gdy ", question,
+  )
   return (any(pattern.search(question) for pattern in objects)
           and any(pattern.search(question) for pattern in actions)
-          and all(not pattern.search(question) or pattern.search(title) for pattern in _CONSTRAINTS))
+          and all(not pattern.search(constraints) or pattern.search(title) for pattern in _CONSTRAINTS))
 
 
 def missing_joint_subject(question, evidence):

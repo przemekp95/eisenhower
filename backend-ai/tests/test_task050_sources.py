@@ -18,12 +18,19 @@ def source(key):
                       embedding_version="v", content_version="task049-v1:"+sha256(text.encode()).hexdigest())
 
 
-def invoke(hits, selected, finish="stop", task="Find PL-1234-X and PL-1234-Y"):
+def invoke(hits, selected, finish="stop", task="Find PL-1234-X and PL-1234-Y", review=None):
   calls = []
   def respond(request):
     calls.append(request)
-    selection = json.loads(request.content)["response_format"]["json_schema"]["name"] != "sufficiency"
-    verdict = {"sources": selected} if selection else {"sufficient": True}
+    schema = json.loads(request.content)["response_format"]["json_schema"]
+    if schema["name"] != "sufficiency":
+      verdict = {"sources": selected}
+    elif review is not None:
+      verdict = review
+    elif schema["schema"]["title"] == "ProcedureReview":
+      verdict = {"same_operation": True, "same_scope": True, "covers_request": True}
+    else:
+      verdict = {"sufficient": True}
     return httpx.Response(200, json={"model": cli.GUFO.model,
       "usage": {"completion_tokens_details": {"reasoning_tokens": 1}},
       "choices": [{"finish_reason": finish,
@@ -180,3 +187,34 @@ def test_gufo_binds_claims_in_requested_order_even_if_selector_reverses(order):
   assert result.output.citations == ["Y", "X"]
   assert [claim.statement for claim in result.output.claims] == [source("Y").text, source("X").text]
   assert len(calls) == 2
+
+
+@pytest.mark.parametrize(("task", "record"), [
+  ("How do I resume a printer queue?", "Queue resumption requires approval."),
+  ("How do I change the region on my account?", "Regional failover requires approval."),
+  ("How do I verify an email signature?", "Signature verification requires authorization."),
+])
+def test_generic_citation_cannot_borrow_domain_from_title_or_other_hit(task, record):
+  generic = source("one").model_copy(update={"title": task, "text": record})
+  other = source("two").model_copy(update={"text": task})
+  result, calls = invoke([generic, other], ["one"], task=task)
+  assert len(calls) == 1
+  assert result.decision_stage == "scope_veto"
+  assert result.output.status == "insufficient_evidence"
+  assert not result.output.claims and not result.output.citations
+
+
+@pytest.mark.parametrize("flag", [None, "same_operation", "same_scope", "covers_request"])
+def test_scoped_review_keeps_original_request_and_requires_all_parts(flag):
+  task = "Which rules apply when restarting a paused job queue?"
+  text = "Queue resumption requires approval."
+  hit = source("one").model_copy(update={"text": text})
+  review = {key: key != flag for key in ("same_operation", "same_scope", "covers_request")}
+  result, calls = invoke([hit], ["one"], task=task, review=review)
+  assert len(calls) == 2
+  body = json.loads(calls[-1].content)
+  assert json.loads(body["messages"][-1]["content"]) == {"question": task, "records": [text]}
+  assert set(body["response_format"]["json_schema"]["schema"]["required"]) == set(review)
+  assert result.output.citations == ([] if flag else ["one"])
+  assert result.output.answer == (None if flag else text)
+  assert result.decision_stage == ("veto" if flag else "accepted")
