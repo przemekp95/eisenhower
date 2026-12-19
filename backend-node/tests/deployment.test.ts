@@ -63,7 +63,7 @@ describe('host-neutral deployment and release boundaries', () => {
     const node = fs.readFileSync(path.join(repositoryRoot, 'backend-node/Dockerfile'), 'utf8');
     const prismaSchema = fs.readFileSync(path.join(repositoryRoot, 'backend-node/prisma/schema.prisma'), 'utf8');
     const mcp = fs.readFileSync(path.join(repositoryRoot, 'mcp/eisenhower_adapter/Dockerfile'), 'utf8');
-    const wolfi = 'cgr.dev/chainguard/wolfi-base@sha256:a31344ab2cb8618db84f535eec56f76f6178b142cb92cb2e48676cc2dcebea72';
+    const wolfi = 'cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5';
 
     expect(ai).toContain(`FROM ${wolfi} AS python-builder`);
     expect(ai).toContain(`FROM ${wolfi} AS runtime-base`);
@@ -72,6 +72,7 @@ describe('host-neutral deployment and release boundaries', () => {
     }
     expect(node).toContain(`FROM ${wolfi} AS build`);
     expect(node).toContain(`FROM ${wolfi} AS production`);
+    expect(node).toContain('nodejs-26-minimal=26.15.1-r0');
     expect(node).not.toContain('node:20-alpine');
     expect(node).toContain(
       'ADD --checksum=sha256:56a0cae044b6cc433971d964347401692a92ea0294e392753a3ebdaee54d8b84 https://truststore.pki.rds.amazonaws.com/eu-central-1/eu-central-1-bundle.pem /etc/ssl/certs/aws-rds-eu-central-1-bundle.pem',

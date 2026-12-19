@@ -1,9 +1,9 @@
 # Build stage
-FROM cgr.dev/chainguard/wolfi-base@sha256:a31344ab2cb8618db84f535eec56f76f6178b142cb92cb2e48676cc2dcebea72 AS build
+FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS build
 
 USER root
 RUN apk add --no-cache \
-      nodejs-24=24.19.0-r0 \
+      nodejs-26=26.15.1-r0 \
       npm=12.0.2-r0
 
 ENV NODE_ENV=development
@@ -20,13 +20,13 @@ COPY packages/api-client ../packages/api-client
 RUN npm run build && npm prune --omit=dev
 
 # Production stage
-FROM cgr.dev/chainguard/wolfi-base@sha256:a31344ab2cb8618db84f535eec56f76f6178b142cb92cb2e48676cc2dcebea72 AS production
+FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS production
 
 ARG RELEASE_SHA
 LABEL org.opencontainers.image.revision=$RELEASE_SHA
 
 USER root
-RUN apk add --no-cache nodejs-24-minimal=24.19.0-r0
+RUN apk add --no-cache nodejs-26-minimal=26.15.1-r0
 ADD --checksum=sha256:56a0cae044b6cc433971d964347401692a92ea0294e392753a3ebdaee54d8b84 https://truststore.pki.rds.amazonaws.com/eu-central-1/eu-central-1-bundle.pem /etc/ssl/certs/aws-rds-eu-central-1-bundle.pem
 RUN chmod 0444 /etc/ssl/certs/aws-rds-eu-central-1-bundle.pem
 

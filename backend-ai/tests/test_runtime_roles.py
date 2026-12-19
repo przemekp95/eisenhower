@@ -26,7 +26,7 @@ def test_ai_images_install_role_specific_dependencies_without_model_prefetch():
   assert "sha256=1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85" in requirements["ingest"]
   ingest_stage = dockerfile.split("FROM runtime-base AS ingest", maxsplit=1)[1]
   assert "COPY --from=dependencies-ingest /opt/python /opt/python" in ingest_stage
-  assert "mesa-gl=26.2.0-r0" in ingest_stage
+  assert "mesa-gl=26.3.2-r0" in ingest_stage
 
 
 def test_rocm_knowledge_image_is_dedicated_and_does_not_include_vllm_or_ingest_tools():
@@ -49,7 +49,7 @@ def test_rocm_response_image_is_hardened_pinned_and_built_for_both_response_role
   dockerfile = (ROOT / "backend-ai" / "Dockerfile.response-rocm").read_text(encoding="utf-8")
   provider = (ROOT / "deploy" / "inference" / "compose.amd.yaml").read_text(encoding="utf-8")
 
-  assert "cgr.dev/chainguard/python@sha256:14acabef9a759e7d07bf647afec92bc28cbe0f89c978fe426411c85035121c14" in dockerfile
+  assert "cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5" in dockerfile
   assert "torch==2.13.0+rocm7.2" in (ROOT / "backend-ai/requirements-response-rocm.txt").read_text()
   assert "requirements-response-rocm.txt" in dockerfile
   assert "libatomic" in dockerfile
