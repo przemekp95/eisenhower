@@ -1,11 +1,11 @@
-FROM cgr.dev/chainguard/wolfi-base@sha256:a31344ab2cb8618db84f535eec56f76f6178b142cb92cb2e48676cc2dcebea72 AS builder
+FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS builder
 
 ENV PIP_NO_CACHE_DIR=on \
     PIP_DISABLE_PIP_VERSION_CHECK=on
 
 WORKDIR /app/mcp
 RUN apk add --no-cache \
-      python-3.11=3.11.16-r1 \
+      python-3.11=3.11.18-r2 \
       py3.11-pip=26.2.1-r0 \
     && mkdir -p /opt/python
 
@@ -13,7 +13,7 @@ COPY mcp/eisenhower_adapter/pyproject.toml ./pyproject.toml
 COPY mcp/eisenhower_adapter/eisenhower_mcp ./eisenhower_mcp
 RUN python3.11 -m pip install --target /opt/python .
 
-FROM cgr.dev/chainguard/wolfi-base@sha256:a31344ab2cb8618db84f535eec56f76f6178b142cb92cb2e48676cc2dcebea72 AS production
+FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS production
 
 ARG RELEASE_SHA
 LABEL org.opencontainers.image.revision=$RELEASE_SHA
@@ -25,7 +25,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app/mcp
 USER root
-RUN apk add --no-cache python-3.11=3.11.16-r1 \
+RUN apk add --no-cache python-3.11=3.11.18-r2 \
     && mkdir -p /app/audit /app/backend-ai/app /run/eisenhower \
     && chown -R 65532:65532 /app /run/eisenhower
 

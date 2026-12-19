@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-19 — TASK-068 release rebuild. Refresh scanner-visible runtime packages and reuse pinned OCR data and SQLite check from PR 399. Qualification pending.
+
 2026-12-19 — TASK-068 owner decision. Accept the private Linux account release receipt without manual signatures only for the local RAG pointer. Keep release, report, phase, audit and quality checks.
 
 2026-12-19 — TASK-068 review. Separate full claim bounds from citation previews while preserving the original holdout limit. Normalize invalid initial Gufo responses without retrying identity failures. Revalidate the release SHA before activation.
