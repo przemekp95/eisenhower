@@ -86,6 +86,13 @@ jobs:
             target: ingest
             require_torch: true
             require_torchvision: true
+          - name: backend-ai-gufo-rocm
+            context: ./backend-ai
+            dockerfile: ./backend-ai/Dockerfile.gufo-rocm
+            tag: eisenhower-ai-gufo-rocm
+            target: gufo
+            require_torch: false
+            require_torchvision: false
           - name: backend-ai-response-rocm
             context: ./backend-ai
             dockerfile: ./backend-ai/Dockerfile.response-rocm
@@ -201,6 +208,9 @@ jobs:
         run: |
           set -euo pipefail
           sbom_path="release-security/${{ matrix.name }}-${RELEASE_SHA}.cdx.json"
+          if [ "${{ matrix.name }}" = backend-ai-gufo-rocm ]; then
+            jq -e 'any(.components[]?; .name == "bytes" and .version == "1.11.1")' "$sbom_path"
+          fi
           if [ "$REQUIRE_TORCH" = "true" ]; then
             jq -e \
               --arg version "2.13.0+cpu" \
@@ -299,12 +309,13 @@ jobs:
           backend-ai-classifier|eisenhower-ai-classifier
           backend-ai-knowledge|eisenhower-ai-knowledge
           backend-ai-ingest|eisenhower-ai-ingest
+          backend-ai-gufo-rocm|eisenhower-ai-gufo-rocm
           backend-ai-response-rocm|eisenhower-ai-response-rocm
           backend-node|eisenhower-api
           mcp|eisenhower-mcp
           web|eisenhower-web
           IMAGES
-          test "$(jq '.images | length' "$manifest")" -eq 8
+          test "$(jq '.images | length' "$manifest")" -eq 9
           (cd release-security && sha256sum release-manifest.json > release-manifest.json.sha256)
 
       - name: Upload immutable release manifest and security evidence

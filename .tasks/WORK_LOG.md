@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-19 — TASK-068 security and delivery: Renewed the authorized private 19-document snapshot through 2027-03-19. Patched dependency pins, preserved the OCR fixture, added separate image verification and a release-bound Gufo preflight. Activation remains contingent on independent evidence for the final release.
+
 2026-12-19 — TASK-068 integration milestone: Isolated the RAG candidate on master, added the opt-in Gufo v36 runtime and kept activation disabled pending fresh qualification, independent validation and release evidence.
 
 2026-09-08 — TASK-062 staging endpoint milestone: Issued the correct first-level ACM certificate, removed the unused nested-name certificate, exposed the existing Poland-hosted OIDC and AI services through Cloudflare Tunnel, preserved local and staging Keycloak callbacks, configured disabled GitHub staging inputs, added the missing web runtime contract under RED-GREEN, and kept deployment blocked on DNS convergence, a fresh exact SHA and commit/push authorization.

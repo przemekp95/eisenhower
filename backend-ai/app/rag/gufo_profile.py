@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 from hashlib import file_digest
 import json
+import os
+import re
 from pathlib import Path
 import subprocess
 
@@ -27,7 +29,9 @@ HISTORICAL = VerifierProfile("Qwen/Qwen3-4B-Instruct-2507", "cdbee75f17c01a7cc42
                              "1.0.0", False)
 PROFILES = (HISTORICAL, GUFO)
 PAIRED_SCHEMA = "task050-llm-inclusive-v4"
-URL = "http://127.0.0.1:18335/api/v1"
+ENGINE_REVISION = "37f2000f4a46aea9a63e481c1fa26c7b014d4f21"
+RELEASE_IMAGE = os.environ.get("GUFO_QUALIFICATION_IMAGE_ID")
+URL = "http://127.0.0.1:18336/api/v1" if RELEASE_IMAGE is not None else "http://127.0.0.1:18335/api/v1"
 REPO = "unsloth/Qwen4-35B-A3B-GGUF"
 QUANT = "UD-Q4_K_XL"
 IMAGE = "ghcr.io/gufo-org/toolboxes/gufo-runtime@sha256:5879bce86eafb25d8fcd2e60098461487b44084f5d31fd932ebf772038e7afec"
@@ -43,7 +47,7 @@ SOURCE_TOKENS = 4096
 
 
 def profile_evidence():
-  return {"backend": IMAGE, "quantization": QUANT, "weight_sha256": list(SHARDS),
+  return {"backend": IMAGE if RELEASE_IMAGE is None else RELEASE_IMAGE, "quantization": QUANT, "weight_sha256": list(SHARDS),
           "prompt_version": GUFO.prompt, "reasoning_effort": "xhigh", "thinking": True,
           "source_effort": SOURCE_EFFORT, "source_max_tokens": SOURCE_TOKENS,
           "selector_and_sufficiency_zero_reasoning_retry": "once-xhigh",
@@ -52,7 +56,47 @@ def profile_evidence():
           "input_accounting": "utf8-byte-budget-v1"}
 
 
+def qualification_key():
+  if RELEASE_IMAGE is None:
+    return "local-only"
+  key = os.environ.get("GUFO_QUALIFICATION_KEY")
+  if not key:
+    raise ValueError("Missing Gufo qualification credential")
+  return key
+
+
+def verify_release(runtime, image, head):
+  labels = runtime["Config"]["Labels"]
+  if (not re.fullmatch(r"sha256:[0-9a-f]{64}", image) or runtime["Image"] != image
+      or not re.fullmatch(r"[0-9a-f]{40}", head) or labels.get("org.opencontainers.image.revision") != head):
+    raise ValueError("Gufo release SHA mismatch")
+  if (labels.get("org.gufo.engine.revision") != ENGINE_REVISION or labels.get("org.gufo.bytes.version") != "1.11.1"
+      or runtime["Path"] != "/usr/local/bin/gufo-private" or runtime["Args"] or not runtime["State"]["Running"]):
+    raise ValueError("Gufo engine identity mismatch")
+  if runtime["NetworkSettings"]["Ports"] != {"18335/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18336"}]}:
+    raise ValueError("Gufo release identity mismatch")
+  mount, = runtime["Mounts"]
+  root = Path(mount["Source"])
+  if mount["RW"] or mount["Destination"] != "/mnt/models" or root.name != GUFO.revision:
+    raise ValueError("Gufo release mount mismatch")
+  for path, digest in zip(sorted((root / QUANT).glob("*.gguf")), SHARDS, strict=True):
+    with path.open("rb") as stream:
+      if file_digest(stream, "sha256").hexdigest() != digest:
+        raise ValueError("Gufo weight identity mismatch")
+
+
 def verify_runtime(profile):
+  if RELEASE_IMAGE is not None:
+    if profile != GUFO:
+      raise ValueError("Gufo runtime identity mismatch")
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, timeout=10).strip()
+    runtime, = json.loads(subprocess.check_output(
+      ["docker", "container", "inspect", "eisenhower-gufo-qualification"], timeout=15))
+    verify_release(runtime, RELEASE_IMAGE, head)
+    subprocess.run(["docker", "exec", runtime["Id"], "/usr/local/bin/gufo-private", "probe"],
+                   check=True, timeout=15)
+    warm_up()
+    return
   with httpx.Client(base_url=URL, trust_env=False, timeout=30) as client:
     info = client.get("system-info").raise_for_status().json()
     backend = info["recipes"]["gufo"]["backends"]["rocm"]
@@ -161,5 +205,6 @@ class GufoClient(httpx.Client):
 
 
 def gufo_client(*, transport=None):
-  return GufoClient(transport=transport, trust_env=False, timeout=httpx.Timeout(120, connect=5),
+  headers = {"Authorization": f"Bearer {qualification_key()}"} if RELEASE_IMAGE is not None else {}
+  return GufoClient(headers=headers, transport=transport, trust_env=False, timeout=httpx.Timeout(120, connect=5),
                       event_hooks={"response": [_check_response]})

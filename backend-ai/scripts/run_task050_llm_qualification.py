@@ -38,7 +38,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from scripts import run_task050_qualification as qual
 from app.generation.registry import PromptRegistry
 from app.generation.renderer import PromptRenderer
-from app.rag.gufo_profile import ByteBudget, GUFO, PAIRED_SCHEMA, PROFILES, URL, gufo_client, verify_runtime, profile_evidence, REPO
+from app.rag.gufo_profile import ByteBudget, GUFO, PAIRED_SCHEMA, PROFILES, URL, gufo_client, verify_runtime, profile_evidence, REPO, qualification_key
 from app.rag.task050_path import require_paired_path
 from app.rag.answer_audit import answer_checks
 from app.rag.gufo_sufficiency import VerifiedGufoProvider
@@ -186,7 +186,7 @@ def build_generator(args):
   prompt_renderer = PromptRenderer(ByteBudget())
   return VerifiedGufoProvider(
     base_url=URL,
-    api_key="local-only",
+    api_key=qualification_key(),
     client=gufo_client(),
     knowledge_prompt_version=profile.prompt,
     prompt_registry=prompt_registry,

@@ -187,7 +187,17 @@ def build_private_rag_activation(
     raise ActivationBlocked("owner approval project scope is not allowlisted")
   if not approval.collection.endswith("-candidate"):
     raise ActivationBlocked("owner approval collection must remain an isolated candidate")
-  if approval.models.generator.image_digest != approval.models.reranker.image_digest:
+  models = approval.models
+  if models.generator.name == "Qwen4-35B-A3B-Gufo":
+    if (models.generator.revision != "3260a77d6f04ad2a5b227b1915b6a1d148140fad"
+        or models.reranker.name != "BAAI/bge-reranker-v2-m3"
+        or models.reranker.revision != "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
+        or models.embedding.name != "BAAI/bge-m3"
+        or models.embedding.revision != "5617a9f61b028005a4858fdac845db406aefb181"):
+      raise ActivationBlocked("Gufo requires the qualified model identities")
+    if models.generator.image_digest.split("@")[-1] == models.reranker.image_digest.split("@")[-1]:
+      raise ActivationBlocked("Gufo requires the qualified model identities and distinct scanned images")
+  elif models.generator.image_digest != models.reranker.image_digest:
     raise ActivationBlocked("generator and reranker must use the same scanned response image")
 
   actual_digests = {

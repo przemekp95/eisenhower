@@ -26,15 +26,15 @@
     "@fastify/rate-limit": "11.2.0",
     "@nestjs/common": "11.2.1",
     "@nestjs/core": "11.2.1",
-    "@nestjs/platform-fastify": "11.2.1",
+    "@nestjs/platform-fastify": "11.2.14",
     "@prisma/adapter-pg": "7.10.0",
     "@prisma/client": "7.10.0",
     "class-transformer": "0.5.1",
     "class-validator": "0.15.1",
-    "fastify": "5.12.3",
+    "fastify": "5.12.8",
     "ioredis": "5.8.2",
     "jose": "^6.2.9",
-    "mongoose": "^9.9.2",
+    "mongoose": "^9.13.6",
     "pg": "8.23.0",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2"
@@ -54,8 +54,11 @@
   },
   "overrides": {
     "deepmerge-ts": "8.0.2",
-    "fastify": "5.12.3",
+    "fastify": "5.12.8",
     "mysql2": "3.24.3",
-    "qs": "6.16.0"
+    "qs": "6.16.0",
+    "@prisma/config": {
+      "effect": "3.22.6"
+    }
   }
 }

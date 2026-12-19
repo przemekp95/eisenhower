@@ -207,3 +207,25 @@ def test_mcp_secret_tmpfs_is_owned_by_the_image_runtime_user():
   mcp = _compose()["services"]["mcp-service"]
 
   assert mcp["tmpfs"] == ["/run/eisenhower:mode=0700,uid=65532,gid=65532"]
+
+
+def test_gufo_overlay_replaces_generator_only_and_keeps_private_authentication():
+  env = _safe_render_environment("production")
+  for key in re.findall(r"\$\{([A-Z][A-Z0-9_]*):\?", PROVIDER_STACKS[0].read_text()):
+    env.setdefault(key, "1g" if "MEMORY_LIMIT" in key else "1")
+  env.update(AMD_GUFO_IMAGE="registry/gufo@sha256:" + "a"*64,
+             AMD_RESPONSE_IMAGE="registry/rank@sha256:" + "b"*64)
+  result = subprocess.run(
+    ["docker", "compose", "--profile", "inference-amd", "-f", str(COMPOSE_PATH),
+     "-f", str(PROVIDER_STACKS[0]), "-f", "deploy/inference/compose.gufo.yaml", "config", "--format", "json"],
+    cwd=ROOT, env=env, check=True, capture_output=True, text=True)
+  services = json.loads(result.stdout)["services"]
+  gufo = services["inference"]
+  assert gufo["image"] == env["AMD_GUFO_IMAGE"]
+  assert not gufo.get("command") and not gufo.get("ports")
+  assert gufo["volumes"][0]["target"] == "/mnt/models" and gufo["volumes"][0]["read_only"]
+  assert "gufo-server" in gufo["networks"]["application"]["aliases"]
+  assert gufo["environment"]["INFERENCE_API_KEY"] == env["INFERENCE_API_KEY"]
+  assert gufo["healthcheck"]["test"] == ["CMD", "/usr/local/bin/gufo-private", "probe"]
+  assert services["reranker"]["image"] == env["AMD_RESPONSE_IMAGE"]
+  assert services["knowledge-service"]["environment"]["INFERENCE_BASE_URL"] == "http://gufo-server:18335/api/v1"

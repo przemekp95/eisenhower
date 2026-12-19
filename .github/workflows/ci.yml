@@ -646,7 +646,7 @@ jobs:
     needs: resolve-run-mode
     if: ${{ always() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 90
     steps:
       - name: Require a successful CI impact plan
         env:
@@ -795,6 +795,20 @@ jobs:
       - name: Enforce clean Python lint gate
         if: ${{ needs.resolve-run-mode.outputs.backend_ai == 'true' }}
         run: make lint-ai BACKEND_AI_PYTHON=python
+
+      - name: Set up Node for repository verification
+        if: needs.resolve-run-mode.outputs.full_ci == 'true'
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Set up uv for repository verification
+        if: needs.resolve-run-mode.outputs.full_ci == 'true'
+        uses: astral-sh/setup-uv@ae62891fec2bb8e7d6c99fc78c9fec3a63790f8d
+        with:
+          version: "0.11.17"
+      - name: Run repository gate
+        if: needs.resolve-run-mode.outputs.full_ci == 'true'
+        run: .codex/verify
 
   test-mobile:
     name: test-mobile

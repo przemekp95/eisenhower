@@ -127,3 +127,22 @@ test("release image analysis allows large ROCm layers to exceed Trivy's five-min
     assert.match(invocation, /\s+--timeout 15m \\\n/);
   }
 });
+
+test("release scans and publishes distinct Gufo and reranker artifacts", () => {
+  const release = readWorkflow("release.yml");
+  for (const kind of ["gufo", "response"]) {
+    assert.ok(release.includes("- name: backend-ai-" + kind + "-rocm"));
+    assert.ok(release.includes("backend-ai-" + kind + "-rocm|eisenhower-ai-" + kind + "-rocm"));
+  }
+  for (const workflow of [release, readWorkflow("deploy.yml")]) {
+    assert.match(workflow, /images \| length.*-eq 9/);
+  }
+});
+
+test("private release uses the canonical gate and the approved receipt only on request", () => {
+  assert.match(readWorkflow("ci.yml"), /run: \.codex\/verify$/m);
+  const deploy = readWorkflow("deploy.yml");
+  assert.match(deploy, /private_rag:\s+description:/);
+  assert.match(deploy, /test -s "\$receipt"/);
+  assert.match(deploy, /deploy\.sh release\/release-manifest.json "\$env_file" "\$receipt"/);
+});

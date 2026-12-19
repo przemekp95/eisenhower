@@ -1,7 +1,7 @@
 # Generic immutable deployment
 
 `deploy.sh` is the only application deployment adapter. It consumes the audited
-`release-manifest.json`, maps the eight published repository digests into the
+`release-manifest.json`, maps the published repository digests into the
 canonical `compose.yaml`, forces `APP_ENV=production` and `AUTH_MODE=oidc`, and
 verifies the running OCI revision labels before recording the active manifest.
 
@@ -10,7 +10,7 @@ The target host must provide a private environment file and an explicit
 `PRIVATE_RAG_ACTIVATION_RECEIPT` enables the private AMD provider profile.
 `verify-private-rag.sh` first binds that receipt to the release SHA, response
 image digest, corpus manifest, candidate collection, explicit cohort, enabled
-generation/response flags and disabled MAG/memory/public-release state. The AMD
+generation/response flags and disabled MAG/memory/public-release state. The legacy AMD
 generator and reranker use the same scanned exact-SHA
 `backend-ai-response-rocm` digest with distinct pinned model commands and
 separate required Hugging Face cache volumes mounted read-only. Neither service
@@ -37,3 +37,18 @@ complete. Prometheus retention data is operational and rebuilt
 from live scrape targets after restore. Qdrant is deliberately excluded because Mongo remains canonical;
 the projection must be rebuilt or restored through the separately verified
 Qdrant snapshot/reindex procedure before traffic acceptance.
+
+
+## Private Gufo v36
+
+For the owner-approved Qwen4-35B-A3B-Gufo profile the adapter adds
+`compose.gufo.yaml` after the AMD stack (Compose with !override support).
+The exact release must contain separate scanned `backend-ai-gufo-rocm` and
+`backend-ai-response-rocm` digests, each with Trivy and SBOM hashes. The
+first runs the authenticated Gufo entrypoint with the approved snapshot
+volume mounted read-only at /mnt/models. The second runs the pinned BGE
+reranker. Use the private gufo-server alias on port 18335 under /api/v1.
+Set RAG_RETRIEVAL_STRATEGY=hybrid-gufo-v36 and KNOWLEDGE_PROMPT_VERSION=3.6.0.
+Never point this profile at a development server. On failed rollout the
+previous application manifest is restored with generation and responses
+disabled. Verify recovery before authorizing a new activation.

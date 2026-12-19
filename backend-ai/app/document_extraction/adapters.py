@@ -381,7 +381,7 @@ def _docling_converter(request: ApprovedExtractionRequest):
     enable_remote_services=False,
     allow_external_plugins=False,
     do_ocr=request.ocr is not None,
-    ocr_options=TesseractCliOcrOptions(lang=languages, tesseract_cmd="tesseract"),
+    ocr_options=TesseractCliOcrOptions(lang=languages, tesseract_cmd="tesseract", scale=2.0),
     layout_options=layout_options,
   )
   return DocumentConverter(

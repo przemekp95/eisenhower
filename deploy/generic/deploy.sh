@@ -16,8 +16,18 @@ marker="$deploy_root/.eisenhower-deployment"
 test -f "$marker" || { echo "Deployment ownership marker is missing." >&2; exit 1; }
 test -s "$manifest_path"
 test -s "$source_env"
+# Compose gives inherited variables precedence over --env-file. Only use release values.
+unset AMD_GUFO_IMAGE AMD_RESPONSE_IMAGE RAG_RETRIEVAL_STRATEGY RAG_GENERATION_ENABLED RAG_RESPONSE_ENABLED
+gufo=false
 if [ -n "$activation_receipt" ]; then
   "$script_dir/verify-private-rag.sh" "$activation_receipt" "$manifest_path" "$source_env"
+  if jq -e '.models.generator.name == "Qwen4-35B-A3B-Gufo"' "$activation_receipt" >/dev/null; then
+    gufo=true
+  fi
+fi
+if ! "$gufo" && grep -q 'hybrid-gufo-v36' "$source_env"; then
+  echo "Gufo requires a matching activation receipt" >&2
+  exit 1
 fi
 mkdir -p "$state_dir"
 chmod 0700 "$state_dir"
@@ -54,6 +64,20 @@ compose=(docker compose --project-directory "$deploy_root" --env-file "$generate
 if [ -n "$activation_receipt" ]; then
   compose+=(-f "$deploy_root/deploy/inference/compose.amd.yaml" --profile inference-amd)
 fi
+if "$gufo"; then
+  require_digest "$manifest_path" "$generated_env" backend-ai-gufo-rocm AMD_GUFO_IMAGE
+  compose+=(-f "$deploy_root/deploy/inference/compose.gufo.yaml")
+  "${compose[@]}" config --format json | jq -e --slurpfile receipt "$activation_receipt" '
+    .services as $s | $receipt[0] as $r |
+    $s.inference.image == $r.models.generator.image_digest
+    and $s.reranker.image == $r.models.reranker.image_digest
+    and $s["knowledge-service"].environment.RAG_RESPONSE_ALLOWED_USERS == $r.response_users[0]
+    and $s["knowledge-service"].environment.RAG_ALLOWED_TENANTS == $r.tenant_id
+    and $s["knowledge-service"].environment.LLAMAINDEX_CANDIDATE_COLLECTION == $r.collection
+    and $s["knowledge-service"].environment.RAG_GENERATION_ENABLED == "true"
+    and $s["knowledge-service"].environment.RAG_RESPONSE_ENABLED == "true"
+  ' >/dev/null
+fi
 "${compose[@]}" config --quiet
 "${compose[@]}" pull
 
@@ -67,6 +91,9 @@ rollback() {
     rollback_env=$(mktemp "$state_dir/rollback-env.XXXXXX")
     chmod 0600 "$rollback_env"
     build_release_env "$rollback_manifest" "$rollback_env"
+    if "$gufo"; then
+      printf '\nRAG_RESPONSE_ENABLED=false\nRAG_GENERATION_ENABLED=false\nRAG_RETRIEVAL_STRATEGY=dense-v1\n' >> "$rollback_env"
+    fi
     set +e
     docker compose --project-directory "$deploy_root" --env-file "$rollback_env" \
       -f "$deploy_root/compose.yaml" pull
@@ -91,6 +118,12 @@ if [ -n "$activation_receipt" ]; then
   for service in inference reranker; do
     container_id=$("${compose[@]}" ps -q "$service")
     test -n "$container_id"
+    if "$gufo"; then
+      role=generator
+      if [ "$service" = reranker ]; then role=reranker; fi
+      expected=$(jq -er --arg role "$role" '.models[$role].image_digest' "$activation_receipt")
+      test "$(docker inspect --format '{{.Config.Image}}' "$container_id")" = "$expected"
+    fi
     test "$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$container_id")" = "$release_sha"
   done
 fi
