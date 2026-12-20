@@ -85,8 +85,8 @@ appendFileSync(process.env.PREPARE_LOG, 'pip:backend-ai\\n');
   return { root, log, npm, python, pip };
 }
 
-function runPrepare(fixture, extraEnvironment = {}) {
-  execFileSync(process.execPath, [PREPARE_SCRIPT, '--root', fixture.root], {
+function runPrepare(fixture, extraEnvironment = {}, args = []) {
+  execFileSync(process.execPath, [PREPARE_SCRIPT, '--root', fixture.root, ...args], {
     cwd: fixture.root,
     env: {
       ...process.env,
@@ -271,4 +271,16 @@ appendFileSync(process.env.PREPARE_LOG, 'pip:backend-ai\\n');
   } finally {
     rmSync(fixture.root, { recursive: true, force: true });
   }
+});
+
+test('independent CI preparation feeds the unchanged full verifier', t => {
+  const fixture = createFixture();
+  t.after(() => rmSync(fixture.root, { recursive: true, force: true }));
+  runPrepare(fixture, {}, ['--only', 'python']);
+  assert.deepEqual(readLog(fixture.log), ['python-venv:backend-ai/venv', 'pip:backend-ai']);
+  runPrepare(fixture, {}, ['--only', 'node']);
+  assert.deepEqual(readLog(fixture.log).slice(2), NODE_COMPONENTS.map(name => 'npm:' + name));
+  runPrepare(fixture);
+  assert.equal(readLog(fixture.log).length, 6);
+  assert.throws(() => runPrepare(fixture, {}, ['--only', 'typo']), /Unsupported argument/);
 });
