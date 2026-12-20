@@ -19,7 +19,7 @@ test("every workflow uses explicit least-privilege token permissions", () => {
 });
 
 test("every job has a bounded timeout and every external action is immutable", () => {
-  for (const name of ["ci.yml", "release.yml", "branch-policy.yml", "sync-master-into-dev.yml", "aws-deploy.yml"]) {
+  for (const name of ["ci.yml", "release.yml", "branch-policy.yml", "sync-master-into-dev.yml", "aws-deploy.yml", "pr-main-timing.yml"]) {
     const workflow = readWorkflow(name);
     const jobsBlock = workflow.split(/^jobs:\s*$/m)[1];
     const jobCount = (jobsBlock.match(/^  [a-z0-9][a-z0-9-]*:\s*$/gm) ?? []).length;
@@ -111,7 +111,7 @@ test("backend CI runs PostgreSQL and Redis integration coverage", () => {
   const ci = readWorkflow("ci.yml");
   const backendJob = ci.split(/^  test-backend-node:\s*$/m)[1].split(/^  test-api-client:\s*$/m)[0];
 
-  assert.match(backendJob, /pg_isready -U eisenhower -d eisenhower/);
+  assert.match(backendJob, /pg_isready -h 127\.0\.0\.1 -U eisenhower -d eisenhower/);
   assert.match(backendJob, /redis-cli ping/);
   assert.match(backendJob, /npx prisma migrate deploy/);
   assert.match(backendJob, /POSTGRES_TEST_URL: postgresql:\/\/eisenhower:eisenhower_test@127\.0\.0\.1:33196\/eisenhower/);
@@ -153,4 +153,57 @@ test("CI and release request the supported SDK packages explicitly", () => {
     assert.match(source, /uses: android-actions\/setup-android@[^\n]+\n +with:\n +packages: platform-tools\n/);
     assert.match(source, /sdkmanager [\\][\s\S]+?"platforms;android-36"/);
   }
+});
+
+test("template scopes, exact evidence, version pin and isolated browser shards", () => {
+  const ci = readWorkflow("ci.yml");
+  for (const required of ["node-version-file: .nvmrc", ".codex/verify --scope pipeline",
+    ".codex/verify --scope audit-node", "Full verification PR", "node .github/scripts/reuse.mjs",
+    "npm run format:check", "--shard=", "needs.browser-shards.result", "--build-cache"]) {
+    assert.ok(ci.includes(required), required);
+  }
+  assert.match(ci, /cancel-in-progress: \$\{\{ github.event_name == 'pull_request' \}\}/);
+  assert.match(readFileSync(".codex/verify", "utf8"), /audit --include=dev --audit-level=low/);
+  assert.match(readWorkflow("release.yml"), /node-version-file: .nvmrc/);
+});
+
+test("build images match the project Node toolchain", () => {
+  const version = readFileSync(".nvmrc", "utf8").trim();
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  const web = readFileSync("web/Dockerfile", "utf8");
+  const stages = web.split("\n").filter(line => line.startsWith("FROM node:"));
+  assert.equal(stages.length, 2);
+  assert.ok(stages.every(line => line.startsWith("FROM node:" + version + "-alpine@sha256:")));
+  const node = readFileSync("backend-node/Dockerfile", "utf8");
+  for (const suffix of ["", "-minimal"]) {
+    assert.ok(node.includes("nodejs-" + version.split(".")[0] + suffix + "=" + version + "-r"));
+  }
+});
+
+test("CI and release use the same Android tools and generated wrapper", () => {
+  for (const name of ["ci.yml", "release.yml"]) {
+    const source = readWorkflow(name);
+    for (const item of ["java-version: \"17\"", "build-tools;36.0.0", "ndk;27.1.12297006", "cmake;3.30.5", "gradle-9.3.1-bin.zip"]) {
+      assert.ok(source.includes(item), name + " missing " + item);
+    }
+    assert.ok(source.indexOf("gradle-9.3.1-bin.zip") > source.indexOf("expo prebuild"));
+    assert.ok(source.indexOf("gradle-9.3.1-bin.zip") < source.indexOf("./gradlew assembleRelease"));
+  }
+  assert.equal(readFileSync(".python-version","utf8").trim(),"3.11");
+  assert.match(readWorkflow("ci.yml"), /python-version-file: .python-version/);
+  const versions = [...readWorkflow("ci.yml").matchAll(/setup-uv@[^\n]+\n +with:\n +version: "([^"]+)"/g)];
+  assert.ok(versions.length >= 3);
+  assert.deepEqual([...new Set(versions.map(match=>match[1]))],["0.11.17"]);
+});
+
+test("Prisma readiness waits for TCP, not the temporary initialization socket", () => {
+  for (const source of [readWorkflow("ci.yml"),readFileSync("scripts/with-backend-test-stores.sh","utf8")]) {
+    assert.match(source, /pg_isready -h 127\.0\.0\.1 -U eisenhower -d eisenhower/);
+  }
+});
+
+test("full plans require canonical verification, including PR and push", () => {
+  const ci = readWorkflow("ci.yml");
+  assert.match(ci, /- name: Run repository gate\n +if: needs.resolve-run-mode.outputs.full_ci == 'true'\n +run: .codex\/verify/);
+  assert.match(readWorkflow("release.yml"), /backend-ai-response-rocm.*mode=min/);
 });

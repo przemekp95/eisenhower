@@ -7,6 +7,7 @@
     "test-n8n-workflows",
     "test-frontend",
     "test-frontend-integration",
+    "browser-shards",
     "test-frontend-e2e",
     "test-backend-ai",
     "test-mobile",
@@ -42,7 +43,8 @@
     "test-mobile-native-android": 0.9,
     "test-aws-infrastructure": 0.95,
     "test-mcp-adapter": 0.9,
-    "test-n8n-workflows": 0.9
+    "test-n8n-workflows": 0.9,
+    "browser-shards": 0.9
   },
   "rule_paths": {
     "backend-ai/": [
@@ -52,6 +54,7 @@
     "backend-node/": [
       "test-backend-node",
       "test-frontend-integration",
+      "browser-shards",
       "test-frontend-e2e"
     ],
     "infra/aws/": [
@@ -73,6 +76,7 @@
       "test-backend-node",
       "test-frontend",
       "test-frontend-integration",
+      "browser-shards",
       "test-frontend-e2e",
       "test-mobile",
       "test-mobile-native-android"
@@ -80,6 +84,7 @@
     "web/": [
       "test-frontend",
       "test-frontend-integration",
+      "browser-shards",
       "test-frontend-e2e"
     ]
   },

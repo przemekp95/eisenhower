@@ -3,6 +3,40 @@ set -eu
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
+toolchain() {
+  for component in backend-node packages/api-client web mobile/eisenhower-matrix infra/aws; do
+    .codex/check-toolchain npm "$component"
+  done
+}
+
+if [ "$#" -eq 2 ] && [ "$1" = "--scope" ] && [ "$2" = toolchain ]; then
+  toolchain
+  exit 0
+fi
+
+
+audit_node() {
+  for root in backend-node packages/api-client web mobile/eisenhower-matrix infra/aws; do
+    npm --prefix "$root" audit --include=dev --audit-level=low
+  done
+}
+
+if [ "$#" -eq 2 ] && [ "$1" = "--scope" ] && [ "$2" = audit-node ]; then
+  audit_node
+  exit 0
+fi
+
+pipeline() {
+  toolchain
+  actionlint
+  python3 -B .codex/check-adrs.py
+  node --test .github/scripts/*.test.mjs .github/scripts/*.test.cjs
+}
+
+if [ "$#" -eq 2 ] && [ "$1" = "--scope" ] && [ "$2" = pipeline ]; then
+  pipeline
+  exit 0
+fi
 
 if [ "${1:-}" = "--scope" ] && [ "${2:-}" = "aws" ] && [ "$#" -eq 2 ]; then
   cd infra/aws
@@ -23,10 +57,11 @@ if [ "${1:-}" = "--scope" ] && [ "${2:-}" = "aws" ] && [ "$#" -eq 2 ]; then
 fi
 
 if [ "$#" -ne 0 ]; then
-  echo "usage: .codex/verify [--scope aws]" >&2
+  echo "usage: .codex/verify [--scope aws|pipeline|audit-node|toolchain]" >&2
   exit 2
 fi
 
-# The test stores migrate before make verify can install its prerequisites.
+pipeline
+audit_node
 make prepare-verify
 exec scripts/with-backend-test-stores.sh make verify

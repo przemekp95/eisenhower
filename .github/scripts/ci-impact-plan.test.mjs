@@ -290,7 +290,7 @@ test("required contexts stay synchronized and expose explicit not-applicable job
   assert.doesNotMatch(workflow, /^\s+if:.*skip_full_ci/m);
   assert.match(
     workflow,
-    /- name: Enforce clean Python lint gate\n\s+if: \$\{\{ needs\.resolve-run-mode\.outputs\.backend_ai == 'true' \}\}/,
+    /- name: Enforce clean Python lint gate\n\s+if: \$\{\{ needs\.resolve-run-mode\.outputs\.backend_ai == 'true' && needs\.resolve-run-mode\.outputs\.full_ci != 'true' \}\}/,
   );
   assert.doesNotMatch(workflow, /security scan not applicable/i);
   assert.equal((workflow.match(/^    if: \$\{\{ always\(\) \}\}$/gm) ?? []).length, 11);

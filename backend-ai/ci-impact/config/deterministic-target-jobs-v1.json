@@ -6,7 +6,7 @@
     "backend-ai": ["test-backend-ai"],
     "backend-node": ["test-backend-node"],
     "dependency-audit": ["security-lint"],
-    "frontend-e2e": ["test-frontend-e2e"],
+    "frontend-e2e": ["browser-shards", "test-frontend-e2e"],
     "frontend-integration": ["test-frontend-integration"],
     "mcp": ["test-mcp-adapter"],
     "mobile": ["test-mobile"],

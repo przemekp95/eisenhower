@@ -1,0 +1,33 @@
+name: PR to green timing
+on:
+  workflow_run:
+    workflows: ['CI']
+    types: [completed]
+    branches: [master]
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+jobs:
+  report:
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.id == github.event.repository.id
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          INTEGRATION_BRANCH: ${{ vars.PR_TIMING_INTEGRATION_BRANCH }}
+          ENFORCE: ${{ vars.PR_TIMING_ENFORCE }}
+          REQUIRED_JOBS: ${{ vars.PR_TIMING_REQUIRED_JOBS }}
+          PRODUCTION_JOBS: ${{ vars.PR_TIMING_PRODUCTION_JOBS }}
+        with:
+          script: |
+            const report = require('./.github/scripts/report-pr-main.cjs');
+            const productionJobs = (process.env.PRODUCTION_JOBS || '').split(',').map(name => name.trim()).filter(Boolean);
+            const integrationBranch = process.env.INTEGRATION_BRANCH?.trim() || 'dev';
+            const requiredJobs = (process.env.REQUIRED_JOBS || '').split(',').map(name => name.trim()).filter(Boolean);
+            await report({ github, context, core, productionJobs, requiredJobs, integrationBranch, enforce: process.env.ENFORCE === 'true' });

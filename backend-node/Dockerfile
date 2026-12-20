@@ -1,10 +1,15 @@
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS npm-source
+
 # Build stage
 FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS build
 
 USER root
 RUN apk add --no-cache \
-      nodejs-26=26.15.1-r0 \
-      npm=12.0.2-r0
+      nodejs-26=26.15.1-r0
+COPY --from=npm-source /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN mkdir -p /usr/local/bin \
+    && ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
 ENV NODE_ENV=development
 WORKDIR /app/backend-node
@@ -13,7 +18,7 @@ COPY backend-node/package.json backend-node/package-lock.json ./
 COPY packages/api-client/package.json ../packages/api-client/package.json
 COPY packages/api-client/index.js ../packages/api-client/index.js
 COPY packages/api-client/index.d.ts ../packages/api-client/index.d.ts
-RUN npm ci --no-audit --no-fund
+RUN test "npm@$(npm -v)" = "$(node -p 'require("./package.json").packageManager')" && npm ci --no-audit --no-fund
 
 COPY backend-node ./
 COPY packages/api-client ../packages/api-client
