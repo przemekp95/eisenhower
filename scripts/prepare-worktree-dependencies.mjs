@@ -12,11 +12,14 @@ const NODE_COMPONENTS = ['backend-node', 'packages/api-client', 'web', 'mobile/e
 
 function parseArguments(argv) {
   let root = DEFAULT_ROOT;
+  let only;
   let force = false;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === '--force') {
       force = true;
+    } else if (argument === '--only' && !only && ['node', 'python'].includes(argv[index + 1])) {
+      only = argv[++index];
     } else if (argument === '--root' && argv[index + 1]) {
       root = resolve(argv[index + 1]);
       index += 1;
@@ -24,7 +27,7 @@ function parseArguments(argv) {
       throw new Error(`Unsupported argument: ${argument}`);
     }
   }
-  return { force, root };
+  return { force, root, only };
 }
 
 function resolveExecutable(root, value) {
@@ -180,13 +183,13 @@ function preparePythonDependencies({ force, pip, python, root, venv }) {
 }
 
 function main() {
-  const { force, root } = parseArguments(process.argv.slice(2));
+  const { force, root, only } = parseArguments(process.argv.slice(2));
   const npm = resolveExecutable(root, process.env.NPM || 'npm');
   const python = resolveExecutable(root, process.env.PYTHON || 'python3');
   const venv = resolve(root, process.env.BACKEND_AI_VENV || 'backend-ai/venv');
   const pip = resolveExecutable(root, process.env.BACKEND_AI_PIP || join(venv, 'bin', 'pip'));
-  prepareNodeDependencies({ force, npm, root });
-  preparePythonDependencies({ force, pip, python, root, venv });
+  if (only !== 'python') prepareNodeDependencies({ force, npm, root });
+  if (only !== 'node') preparePythonDependencies({ force, pip, python, root, venv });
 }
 
 try {

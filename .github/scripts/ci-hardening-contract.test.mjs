@@ -102,7 +102,9 @@ test("CI service and scanner images are immutable", () => {
   assert.match(ci, /mongo:7@sha256:[a-f0-9]{64}/);
   assert.match(ci, /postgres:16-alpine@sha256:[a-f0-9]{64}/);
   assert.match(ci, /redis:7-alpine@sha256:[a-f0-9]{64}/);
-  assert.match(ci, /qdrant\/qdrant:v1\.12\.0@sha256:[a-f0-9]{64}/);
+  const preparation = readFileSync(".github/scripts/prepare-ai-ci.sh", "utf8");
+  assert.match(preparation, /mongo:7@sha256:[a-f0-9]{64}/);
+  assert.match(preparation, /qdrant\/qdrant:v1\.12\.0@sha256:[a-f0-9]{64}/);
   assert.match(ci, /aquasec\/trivy:0\.71\.1@sha256:[a-f0-9]{64}/);
   assert.doesNotMatch(ci, /aquasec\/trivy:0\.63\.0/);
 });
@@ -233,4 +235,14 @@ test("restore the matching seed only in dev PRs without skipping assembly", () =
   assert.equal(keys.length, 2);
   assert.equal(keys[0], keys[1]);
   assert.match(ci, /steps.restore.outputs.cache-hit != 'true' && needs.resolve-run-mode.outputs.full_ci == 'true'/);
+});
+
+test("full CI prepares independent environments together and keeps the canonical gate", () => {
+  const lane = readWorkflow("ci.yml").split("  test-backend-ai:")[1].split("  test-mobile-native-android:")[0];
+  assert.match(lane, /bash .github\/scripts\/prepare-ai-ci.sh/);
+  const script = readFileSync(".github/scripts/prepare-ai-ci.sh", "utf8");
+  for (const command of ["--only python", "--only node", "mongosh", "6333/readyz", "tesseract-ocr-eng", "actionlint@v1.7.11"]) {
+    assert.ok(script.includes(command));
+  }
+  assert.match(lane, /- name: Run repository gate\n +if: needs.resolve-run-mode.outputs.full_ci == 'true'\n +run: .codex\/verify/);
 });
