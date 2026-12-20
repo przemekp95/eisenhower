@@ -42,6 +42,7 @@ jobs:
       actions: read
       pull-requests: read
     outputs:
+      verified_tree: ${{ steps.evidence.outputs.confirmed }}
       full_ci: ${{ steps.evidence.outputs.confirmed == 'true' && 'false' || steps.resolve.outputs.full_ci }}
       api_client: ${{ steps.evidence.outputs.confirmed == 'true' && 'false' || steps.resolve.outputs.api_client }}
       backend_ai: ${{ steps.evidence.outputs.confirmed == 'true' && 'false' || steps.resolve.outputs.backend_ai }}
@@ -753,8 +754,10 @@ jobs:
         if: ${{ needs.resolve-run-mode.outputs.backend_ai == 'true' }}
         working-directory: backend-ai
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+          python -m venv venv
+          echo "$PWD/venv/bin" >> "$GITHUB_PATH"
+          venv/bin/python -m pip install --upgrade pip
+          venv/bin/python -m pip install -r requirements-dev.txt
 
       - name: Isolate bundled NLTK data from group-writable runner caches
         if: ${{ needs.resolve-run-mode.outputs.backend_ai == 'true' }}
@@ -795,8 +798,25 @@ jobs:
           done
           exit 1
 
+      - name: Set up Node for repository verification
+        if: needs.resolve-run-mode.outputs.full_ci == 'true'
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version-file: .nvmrc
+      - name: Set up uv for repository verification
+        if: needs.resolve-run-mode.outputs.full_ci == 'true'
+        uses: astral-sh/setup-uv@ae62891fec2bb8e7d6c99fc78c9fec3a63790f8d
+        with:
+          version: "0.11.17"
+      - name: Install workflow linter for full verification
+        if: needs.resolve-run-mode.outputs.full_ci == 'true'
+        run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.11 && echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Run repository gate
+        if: needs.resolve-run-mode.outputs.full_ci == 'true'
+        run: .codex/verify
+
       - name: Run tests with coverage
-        if: ${{ needs.resolve-run-mode.outputs.backend_ai == 'true' }}
+        if: ${{ needs.resolve-run-mode.outputs.backend_ai == 'true' && needs.resolve-run-mode.outputs.full_ci != 'true' }}
         working-directory: backend-ai
         env:
           PYTHONPATH: ${{ github.workspace }}/backend-ai
@@ -851,25 +871,8 @@ jobs:
           retention-days: 14
 
       - name: Enforce clean Python lint gate
-        if: ${{ needs.resolve-run-mode.outputs.backend_ai == 'true' }}
+        if: ${{ needs.resolve-run-mode.outputs.backend_ai == 'true' && needs.resolve-run-mode.outputs.full_ci != 'true' }}
         run: make lint-ai BACKEND_AI_PYTHON=python
-
-      - name: Set up Node for repository verification
-        if: github.event_name == 'schedule'
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version-file: .nvmrc
-      - name: Set up uv for repository verification
-        if: github.event_name == 'schedule'
-        uses: astral-sh/setup-uv@ae62891fec2bb8e7d6c99fc78c9fec3a63790f8d
-        with:
-          version: "0.11.17"
-      - name: Install workflow linter for nightly verification
-        if: github.event_name == 'schedule'
-        run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.11 && echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-      - name: Run repository gate
-        if: github.event_name == 'schedule'
-        run: .codex/verify
 
   test-mobile:
     name: test-mobile
@@ -1100,23 +1103,31 @@ jobs:
           retention-days: 14
 
   test-aws-infrastructure:
+    needs: resolve-run-mode
     name: test-aws-infrastructure
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Checkout
+      - if: needs.resolve-run-mode.outputs.verified_tree != 'true'
+        name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Node.js
+      - if: needs.resolve-run-mode.outputs.verified_tree != 'true'
+        name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: infra/aws/package-lock.json
 
-      - name: Install pinned AWS infrastructure dependencies
+      - if: needs.resolve-run-mode.outputs.verified_tree != 'true'
+        name: Install pinned AWS infrastructure dependencies
         working-directory: infra/aws
         run: npm ci
 
-      - name: Run the repository AWS verification entry point offline
+      - if: needs.resolve-run-mode.outputs.verified_tree != 'true'
+        name: Run the repository AWS verification entry point offline
         run: .codex/verify --scope aws
+      - name: Verify AWS evidence from the original full run
+        if: needs.resolve-run-mode.outputs.verified_tree == 'true'
+        run: echo 'AWS synthesis passed for this exact tree in the linked full PR run.'

@@ -74,18 +74,21 @@ audit-production:
 	cd mobile/eisenhower-matrix && $(NPM) run audit:production
 	$(BACKEND_AI_PYTHON) backend-ai/scripts/production_dependency_audit.py
 
+# Keep operations that share generated Prisma sources in one ordered lane.
+.PHONY: verify-node verify-web verify-mobile
 verify: prepare-verify
-	$(MAKE) audit-production
-	$(MAKE) test-api-client
-	$(MAKE) test-mcp
-	$(MAKE) test-n8n
+	$(MAKE) -j3 --output-sync=target audit-production test-ai lint-ai verify-node verify-web verify-mobile test-api-client test-mcp test-n8n
+
+verify-node:
 	cd backend-node && $(NPM) run build && $(NPM) run test:coverage
 	$(MAKE) test-bdd
-	cd web && $(NPM) run format:check && $(NPM) run build && $(NPM) run test:coverage && $(NPM) run test:integration
-	$(BACKEND_AI_TEST_ENV) COVERAGE_RCFILE=backend-ai/.coveragerc $(BACKEND_AI_PYTHON) -m pytest backend-ai/tests
-	cd mobile/eisenhower-matrix && $(NPM) run test:coverage
 	$(MAKE) typecheck-node
-	$(MAKE) lint-ai
+
+verify-web:
+	cd web && $(NPM) run format:check && $(NPM) run build && $(NPM) run test:coverage && $(NPM) run test:integration
+
+verify-mobile:
+	cd mobile/eisenhower-matrix && $(NPM) run test:coverage
 
 dev-web:
 	cd web && $(NPM) run dev
