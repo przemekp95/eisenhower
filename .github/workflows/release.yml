@@ -15,9 +15,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  NODE_VERSION: "24"
-  PYTHON_VERSION: "3.11"
 
 jobs:
   release-preflight:
@@ -266,7 +263,7 @@ jobs:
       DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
     steps:
       - name: Download every scanned image candidate
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-image-security-*-${{ env.RELEASE_SHA }}
           path: release-security
@@ -384,7 +381,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: mobile/eisenhower-matrix/package-lock.json
 
@@ -425,7 +422,9 @@ jobs:
 
       - name: Install mobile dependencies
         working-directory: mobile/eisenhower-matrix
-        run: npm ci
+        run: |
+          (cd ../.. && .codex/check-toolchain npm mobile/eisenhower-matrix)
+          npm ci
 
       - name: Validate production mobile endpoints
         shell: bash
@@ -444,7 +443,9 @@ jobs:
           CI: "1"
           EXPO_NO_TELEMETRY: "1"
           NODE_ENV: production
-        run: npx expo prebuild --platform android --no-install --clean
+        run: |
+          npx expo prebuild --platform android --no-install --clean
+          grep -Fx 'distributionUrl=https\://services.gradle.org/distributions/gradle-9.3.1-bin.zip' android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Configure production signing
         working-directory: mobile/eisenhower-matrix
@@ -515,13 +516,13 @@ jobs:
       RELEASE_SHA: ${{ needs.release-preflight.outputs.release_sha }}
     steps:
       - name: Download container release manifest
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: eisenhower-release-${{ env.RELEASE_SHA }}
           path: release
 
       - name: Download signed Android release
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: eisenhower-matrix-android-release-${{ env.RELEASE_SHA }}
           path: android

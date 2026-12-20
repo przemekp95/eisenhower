@@ -49,6 +49,12 @@
     "vite": "^8.2.1"
   },
   "overrides": {
-    "@xmldom/xmldom": "0.8.15"
-  }
+    "@xmldom/xmldom": "0.8.15",
+    "glob": "14.0.9",
+    "test-exclude": {
+      ".": "8.0.0",
+      "minimatch": "11.0.19"
+    }
+  },
+  "packageManager": "npm@11.21.3"
 }

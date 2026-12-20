@@ -1,8 +1,8 @@
 name: CI
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -29,8 +29,6 @@ on:
     - cron: "23 3 * * 1"
 
 env:
-  NODE_VERSION: "24"
-  PYTHON_VERSION: "3.11"
   LOCAL_MODEL_REVISION: "e8f8c211226b894fcb81acc59f3b34ba3efd5f42"
 
 jobs:
@@ -41,25 +39,33 @@ jobs:
     permissions:
       contents: read
       statuses: read
+      actions: read
+      pull-requests: read
     outputs:
-      full_ci: ${{ steps.resolve.outputs.full_ci }}
-      api_client: ${{ steps.resolve.outputs.api_client }}
-      backend_ai: ${{ steps.resolve.outputs.backend_ai }}
-      backend_node: ${{ steps.resolve.outputs.backend_node }}
-      dependency_audit: ${{ steps.resolve.outputs.dependency_audit }}
-      frontend_e2e: ${{ steps.resolve.outputs.frontend_e2e }}
-      frontend_integration: ${{ steps.resolve.outputs.frontend_integration }}
-      mcp: ${{ steps.resolve.outputs.mcp }}
-      mobile: ${{ steps.resolve.outputs.mobile }}
-      mobile_native_android: ${{ steps.resolve.outputs.mobile_native_android }}
-      n8n: ${{ steps.resolve.outputs.n8n }}
-      security_lint: ${{ steps.resolve.outputs.security_lint }}
-      web: ${{ steps.resolve.outputs.web }}
+      full_ci: ${{ steps.evidence.outputs.confirmed == 'true' && 'false' || steps.resolve.outputs.full_ci }}
+      api_client: ${{ steps.evidence.outputs.confirmed == 'true' && 'false' || steps.resolve.outputs.api_client }}
+      backend_ai: ${{ steps.evidence.outputs.confirmed == 'true' && 'false' || steps.resolve.outputs.backend_ai }}
+      backend_node: ${{ steps.evidence.outputs.confirmed == 'true' && 'false' || steps.resolve.outputs.backend_node }}
+      dependency_audit: ${{ steps.evidence.outputs.confirmed == 'true' && 'false' || steps.resolve.outputs.dependency_audit }}
+      frontend_e2e: ${{ steps.evidence.outputs.confirmed == 'true' && 'false' || steps.resolve.outputs.frontend_e2e }}
+      frontend_integration: ${{ steps.evidence.outputs.confirmed == 'true' && 'false' || steps.resolve.outputs.frontend_integration }}
+      mcp: ${{ steps.evidence.outputs.confirmed == 'true' && 'false' || steps.resolve.outputs.mcp }}
+      mobile: ${{ steps.evidence.outputs.confirmed == 'true' && 'false' || steps.resolve.outputs.mobile }}
+      mobile_native_android: ${{ steps.evidence.outputs.confirmed == 'true' && 'false' || steps.resolve.outputs.mobile_native_android }}
+      n8n: ${{ steps.evidence.outputs.confirmed == 'true' && 'false' || steps.resolve.outputs.n8n }}
+      security_lint: ${{ steps.evidence.outputs.confirmed == 'true' && 'false' || steps.resolve.outputs.security_lint }}
+      web: ${{ steps.evidence.outputs.confirmed == 'true' && 'false' || steps.resolve.outputs.web }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: .codex/verify --scope toolchain
 
       - name: Check for trusted exact-master CI reuse
         id: master-ci-reuse
@@ -102,6 +108,23 @@ jobs:
             --head "$GITHUB_SHA" \
             --reuse-master-ci "${{ steps.master-ci-reuse.outputs.reusable }}" \
             --output ci-impact-plan.json
+
+      - name: Compare checked merge and proposed tree
+        id: trees
+        if: github.event_name == 'pull_request'
+        run: |
+          if git diff --quiet HEAD HEAD^2; then echo "same=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Full verification PR ${{ github.event.number }} base ${{ github.event.pull_request.base.sha }}
+        if: github.event_name == 'pull_request' && github.base_ref == 'dev' && steps.trees.outputs.same == 'true' && steps.resolve.outputs.full_ci == 'true'
+        run: git diff --quiet HEAD HEAD^2
+
+      - name: Verify identical full PR evidence
+        id: evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node .github/scripts/reuse.mjs
 
       - name: Summarize mode
         run: jq . ci-impact-plan.json
@@ -148,19 +171,19 @@ jobs:
 
       - name: Lint GitHub Actions workflows
         if: ${{ needs.resolve-run-mode.outputs.full_ci == 'true' }}
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.11
+        run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.11
 
       - name: Setup Node.js for continuous dependency audits
         if: ${{ needs.resolve-run-mode.outputs.dependency_audit == 'true' }}
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
 
       - name: Setup Python for continuous dependency audits
         if: ${{ needs.resolve-run-mode.outputs.dependency_audit == 'true' }}
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: ${{ env.PYTHON_VERSION }}
+          python-version-file: .python-version
           cache: pip
           cache-dependency-path: backend-ai/requirements-dev.txt
 
@@ -184,6 +207,14 @@ jobs:
         if: ${{ needs.resolve-run-mode.outputs.dependency_audit == 'true' }}
         working-directory: mobile/eisenhower-matrix
         run: npm ci --omit=dev --ignore-scripts --no-audit
+
+      - name: Validate pipeline and decisions
+        if: needs.resolve-run-mode.outputs.full_ci == 'true'
+        run: .codex/verify --scope pipeline
+
+      - name: Audit development and application dependencies
+        if: needs.resolve-run-mode.outputs.dependency_audit == 'true'
+        run: .codex/verify --scope audit-node
 
       - name: Audit every production dependency surface
         if: ${{ needs.resolve-run-mode.outputs.dependency_audit == 'true' }}
@@ -287,7 +318,7 @@ jobs:
           fi
 
           for _ in $(seq 1 30); do
-            if docker exec ci-backend-node-postgres pg_isready -U eisenhower -d eisenhower; then
+            if docker exec ci-backend-node-postgres pg_isready -h 127.0.0.1 -U eisenhower -d eisenhower; then
               postgres_ready=true
               break
             fi
@@ -314,7 +345,7 @@ jobs:
         if: ${{ needs.resolve-run-mode.outputs.backend_node == 'true' }}
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: backend-node/package-lock.json
 
@@ -378,7 +409,7 @@ jobs:
         if: ${{ needs.resolve-run-mode.outputs.api_client == 'true' }}
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: packages/api-client/package-lock.json
 
@@ -416,7 +447,7 @@ jobs:
         if: ${{ needs.resolve-run-mode.outputs.mcp == 'true' }}
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: ${{ env.PYTHON_VERSION }}
+          python-version-file: .python-version
 
       - name: Setup pinned uv runner
         if: ${{ needs.resolve-run-mode.outputs.mcp == 'true' }}
@@ -455,13 +486,13 @@ jobs:
         if: ${{ needs.resolve-run-mode.outputs.n8n == 'true' }}
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: ${{ env.PYTHON_VERSION }}
+          python-version-file: .python-version
 
       - name: Setup Node.js
         if: ${{ needs.resolve-run-mode.outputs.n8n == 'true' }}
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
 
       - name: Test n8n webhook and job contracts
         if: ${{ needs.resolve-run-mode.outputs.n8n == 'true' }}
@@ -496,7 +527,7 @@ jobs:
         if: ${{ needs.resolve-run-mode.outputs.web == 'true' }}
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
 
@@ -508,7 +539,7 @@ jobs:
       - name: Build
         if: ${{ needs.resolve-run-mode.outputs.web == 'true' }}
         working-directory: web
-        run: npm run build
+        run: npm run format:check && npm run build
 
       - name: Test with coverage
         if: ${{ needs.resolve-run-mode.outputs.web == 'true' }}
@@ -516,7 +547,7 @@ jobs:
         run: npm run test:coverage
 
   test-frontend-e2e:
-    needs: resolve-run-mode
+    needs: [resolve-run-mode, browser-shards]
     if: ${{ always() }}
     name: test-frontend-e2e
     runs-on: ubuntu-latest
@@ -532,6 +563,23 @@ jobs:
         if: ${{ needs.resolve-run-mode.outputs.frontend_e2e != 'true' }}
         run: echo "frontend E2E is not selected by the CI impact plan."
 
+      - name: Require every isolated Playwright shard
+        env:
+          RESULT: ${{ needs.browser-shards.result }}
+          SELECTED: ${{ needs.resolve-run-mode.outputs.frontend_e2e }}
+        run: |
+          if [ "$SELECTED" = true ]; then test "$RESULT" = success; else test "$RESULT" = skipped; fi
+
+  browser-shards:
+    needs: resolve-run-mode
+    if: needs.resolve-run-mode.outputs.frontend_e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
       - name: Checkout
         if: ${{ needs.resolve-run-mode.outputs.frontend_e2e == 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -540,7 +588,7 @@ jobs:
         if: ${{ needs.resolve-run-mode.outputs.frontend_e2e == 'true' }}
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: |
             backend-node/package-lock.json
@@ -582,13 +630,13 @@ jobs:
       - name: Run frontend E2E smoke suite
         if: ${{ needs.resolve-run-mode.outputs.frontend_e2e == 'true' }}
         working-directory: web
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
 
       - name: Upload Playwright artifacts
         if: ${{ always() && needs.resolve-run-mode.outputs.frontend_e2e == 'true' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             web/output/playwright/report
             web/output/playwright/test-results
@@ -620,7 +668,7 @@ jobs:
         if: ${{ needs.resolve-run-mode.outputs.frontend_integration == 'true' }}
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: |
             backend-node/package-lock.json
@@ -685,7 +733,7 @@ jobs:
         if: ${{ needs.resolve-run-mode.outputs.backend_ai == 'true' }}
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: ${{ env.PYTHON_VERSION }}
+          python-version-file: .python-version
           cache: pip
           cache-dependency-path: |
             backend-ai/requirements.txt
@@ -807,17 +855,20 @@ jobs:
         run: make lint-ai BACKEND_AI_PYTHON=python
 
       - name: Set up Node for repository verification
-        if: needs.resolve-run-mode.outputs.full_ci == 'true'
+        if: github.event_name == 'schedule'
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
       - name: Set up uv for repository verification
-        if: needs.resolve-run-mode.outputs.full_ci == 'true'
+        if: github.event_name == 'schedule'
         uses: astral-sh/setup-uv@ae62891fec2bb8e7d6c99fc78c9fec3a63790f8d
         with:
           version: "0.11.17"
+      - name: Install workflow linter for nightly verification
+        if: github.event_name == 'schedule'
+        run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.11 && echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Run repository gate
-        if: needs.resolve-run-mode.outputs.full_ci == 'true'
+        if: github.event_name == 'schedule'
         run: .codex/verify
 
   test-mobile:
@@ -845,7 +896,7 @@ jobs:
         if: ${{ needs.resolve-run-mode.outputs.mobile == 'true' }}
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: mobile/eisenhower-matrix/package-lock.json
 
@@ -888,7 +939,7 @@ jobs:
         if: ${{ needs.resolve-run-mode.outputs.mobile_native_android == 'true' }}
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: mobile/eisenhower-matrix/package-lock.json
 
@@ -986,7 +1037,9 @@ jobs:
           CI: "1"
           EXPO_NO_TELEMETRY: "1"
           NODE_ENV: production
-        run: npx expo prebuild --platform android --no-install --clean
+        run: |
+          npx expo prebuild --platform android --no-install --clean
+          grep -Fx 'distributionUrl=https\://services.gradle.org/distributions/gradle-9.3.1-bin.zip' android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Android native CI candidate APK
         if: ${{ needs.resolve-run-mode.outputs.mobile_native_android == 'true' }}
@@ -997,7 +1050,7 @@ jobs:
           NODE_ENV: production
         run: |
           export ANDROID_HOME="${ANDROID_SDK_ROOT}"
-          ./gradlew assembleRelease
+          ./gradlew assembleRelease --build-cache --parallel
 
       - name: Verify CI candidate APK integrity
         if: ${{ needs.resolve-run-mode.outputs.mobile_native_android == 'true' }}
@@ -1057,7 +1110,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: infra/aws/package-lock.json
 

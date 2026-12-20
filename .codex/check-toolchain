@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Check runtime and package manager before installing or running project scripts."""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+def require(tool, expected, actual):
+    if actual != expected:
+        sys.exit(f"{tool}: expected {expected}, found {actual}")
+
+
+def pin(path, pattern=r"\d+\.\d+\.\d+"):
+    value = Path(path).read_text().strip()
+    if not re.fullmatch(pattern, value):
+        sys.exit(f"{path}: invalid version pin {value!r}")
+    return value
+
+
+def check(manager, directory):
+    def output(*args):
+        return subprocess.check_output(args, cwd=directory, text=True).strip()
+
+    if manager == "composer":
+        php = pin(".php-version", r"\d+\.\d+(?:\.\d+)?")
+        actual = output("php", "-r", "echo PHP_VERSION;")
+        require("php", php, ".".join(actual.split(".")[:php.count(".") + 1]))
+        version = output("composer", "--no-plugins", "--no-ansi", "--version")
+        match = re.match(r"Composer version (\S+)", version)
+        require("composer", pin(".composer-version"), match[1] if match else version)
+        return
+
+    require("node", "v" + pin(".nvmrc"), output("node", "--version"))
+    spec = json.loads((directory / "package.json").read_text()).get("packageManager")
+    match = re.fullmatch(manager + r"@(\d+\.\d+\.\d+)(?:\+sha(?:224|256|384|512)\.[0-9a-f]+)?", str(spec))
+    if not match:
+        sys.exit(f"packageManager: expected {manager}@x.y.z, found {spec!r}")
+    if manager == "pnpm":
+        require("corepack", "0.37.0", output("corepack", "--version"))
+        require(manager, match[1], output("corepack", "pnpm", "--version"))
+    else:
+        require(manager, match[1], output("npm", "--version"))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("manager", choices=("npm", "pnpm", "composer"))
+    parser.add_argument("directory", nargs="?", type=Path, default=Path("."))
+    args = parser.parse_args()
+    try:
+        check(args.manager, args.directory)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"toolchain: {error}")
