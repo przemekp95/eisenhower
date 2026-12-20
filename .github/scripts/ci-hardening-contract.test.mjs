@@ -211,3 +211,26 @@ test("full plans require canonical verification, including PR and push", () => {
   assert.match(ci, /- name: Run repository gate\n +if: needs.resolve-run-mode.outputs.full_ci == 'true'\n +run: .codex\/verify/);
   assert.match(readWorkflow("release.yml"), /backend-ai-response-rocm.*mode=min/);
 });
+
+test("Gradle seed is isolated from releases and follows APK validation", () => {
+  const ci = readWorkflow("ci.yml");
+  const native = ci.split("  test-mobile-native-android:")[1].split("  test-aws-infrastructure:")[0];
+  assert.ok(native.indexOf("Upload Gradle seed") > native.indexOf("Upload APK artifact"));
+  assert.match(native, /gradlew assembleRelease --build-cache --parallel/);
+  assert.doesNotMatch(native, /cache: gradle|reactNativeArchitectures/);
+  assert.match(ci, /steps.evidence.outputs.seed_run/);
+  assert.match(ci, /actions\/cache\/save@[a-f0-9]{40}/);
+  assert.doesNotMatch(readWorkflow("release.yml"), /gradle-seed/);
+});
+
+test("restore the matching seed only in dev PRs without skipping assembly", () => {
+  const ci = readWorkflow("ci.yml");
+  const restore = ci.slice(ci.indexOf("      - name: Restore Gradle seed"),ci.indexOf("      - name: Android native CI candidate APK"));
+  assert.match(restore, /github.event_name == 'pull_request' && github.base_ref == 'dev'/);
+  assert.match(restore, /actions\/cache\/restore@[a-f0-9]{40}/);
+  assert.match(restore, /import-gradle.py/);
+  const keys = ci.match(/key: gradle-seed-v1-.+/g);
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0], keys[1]);
+  assert.match(ci, /steps.restore.outputs.cache-hit != 'true' && needs.resolve-run-mode.outputs.full_ci == 'true'/);
+});

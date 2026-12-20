@@ -4,6 +4,7 @@
 
 ### Plan
 Verify all 43 advisories, retain every gate, reuse trusted equivalent checks and measure PR to green master.
+Capture only reusable Gradle data on a full build, validate the merged run before sharing it, then measure a second full native build including all four ABIs.
 
 ## TASK-068: Isolate qualified RAG v36 for private deployment
 

@@ -36,6 +36,16 @@ export function evidenceSource({ current, outer, before, devPush }) {
   return { merge: devPush ? current : promoted, ancestor };
 }
 
+export function seedRun(env, data) {
+  if (env.GITHUB_EVENT_NAME !== 'push' || env.GITHUB_REF_NAME !== 'dev' ||
+      env.BASE_SHA !== data.merge || !verified(data)) return null;
+  const native = data.jobs.find(job => job.name === 'test-mobile-native-android');
+  const required = ['Android native CI candidate APK', 'Verify CI candidate APK integrity',
+    'Verify embedded mobile endpoints', 'Upload APK artifact', 'Upload Gradle seed'];
+  return required.every(name => native.steps?.some(step => step.name === name && passed(step)))
+    ? data.run.id : null;
+}
+
 function decide(env) {
   const {GITHUB_REPOSITORY:repo,GITHUB_SHA:current,GITHUB_EVENT_NAME:event,GITHUB_REF_NAME:ref}=env;
   const promotion=event==='pull_request' && env.GITHUB_BASE_REF==='master' && env.GITHUB_HEAD_REF==='dev';
@@ -66,7 +76,10 @@ function decide(env) {
   const age=Date.now()-Date.parse(run.updated_at);
   if(!Number.isFinite(age) || age < 0 || age > 3600000) return false;
   const page=api('actions/runs/'+run.id+'/attempts/1/jobs?per_page=100');
-  if(page.total_count!==page.jobs.length || !verified({repo,base,sha,tree,merge,pr:pulls[0],run,jobs:page.jobs})) return false;
+  const data = {repo,base,sha,tree,merge,pr:pulls[0],run,jobs:page.jobs};
+  if(page.total_count!==page.jobs.length || !verified(data)) return false;
+  const seed = seedRun(env, data);
+  if (Number.isSafeInteger(seed)) appendFileSync(env.GITHUB_OUTPUT, 'seed_run='+seed+'\n');
   console.log('Verified full CI run',run.id,'tree',tree);
   appendFileSync(env.GITHUB_STEP_SUMMARY,'Full verification [run '+run.id+'](https://github.com/'+repo+'/actions/runs/'+run.id+') for tree '+tree+'\n');
   return true;
