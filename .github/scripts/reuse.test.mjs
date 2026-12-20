@@ -29,3 +29,22 @@ test('dev fast-forward from the promoted parent resolves the original PR merge',
   assert.deepEqual(evidenceSource({...input, before: base}), { merge: current, ancestor: base });
   assert.deepEqual(evidenceSource({...input, before: base, devPush: false}), { merge, ancestor: base });
 });
+
+test('only synced dev may publish cache from a verified native build', async () => {
+  const { seedRun } = await import('./reuse.mjs');
+  const data = fixture();
+  const native = data.jobs.find(j => j.name === 'test-mobile-native-android');
+  native.steps = ['Android native CI candidate APK','Verify CI candidate APK integrity',
+    'Verify embedded mobile endpoints','Upload APK artifact','Upload Gradle seed'].map(name=>({...success,name}));
+  const env = {GITHUB_EVENT_NAME:'push',GITHUB_REF_NAME:'dev',BASE_SHA:merge};
+  assert.equal(seedRun(env, data), 42);
+  for (const change of [{GITHUB_EVENT_NAME:'pull_request'},{GITHUB_REF_NAME:'master'},{BASE_SHA:base}])
+    assert.equal(seedRun({...env,...change}, data), null);
+  for (const step of native.steps) {
+    step.conclusion='skipped';
+    assert.equal(seedRun(env, data), null);
+    step.conclusion='success';
+  }
+  data.run.run_attempt++;
+  assert.equal(seedRun(env, data), null);
+});

@@ -211,3 +211,14 @@ test("full plans require canonical verification, including PR and push", () => {
   assert.match(ci, /- name: Run repository gate\n +if: needs.resolve-run-mode.outputs.full_ci == 'true'\n +run: .codex\/verify/);
   assert.match(readWorkflow("release.yml"), /backend-ai-response-rocm.*mode=min/);
 });
+
+test("Gradle seed is isolated from releases and follows APK validation", () => {
+  const ci = readWorkflow("ci.yml");
+  const native = ci.split("  test-mobile-native-android:")[1].split("  test-aws-infrastructure:")[0];
+  assert.ok(native.indexOf("Upload Gradle seed") > native.indexOf("Upload APK artifact"));
+  assert.match(native, /gradlew assembleRelease --build-cache --parallel/);
+  assert.doesNotMatch(native, /cache: gradle|reactNativeArchitectures/);
+  assert.match(ci, /steps.evidence.outputs.seed_run/);
+  assert.match(ci, /actions\/cache\/save@[a-f0-9]{40}/);
+  assert.doesNotMatch(readWorkflow("release.yml"), /gradle-seed/);
+});

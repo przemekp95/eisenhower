@@ -138,6 +138,28 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # Keep the archive opaque on dev. Only unprivileged PR builds unpack it.
+      - name: Fetch seed from verified merged PR after master sync
+        id: seed
+        if: steps.evidence.outputs.confirmed == 'true' && steps.evidence.outputs.seed_run != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.evidence.outputs.seed_run }}
+        run: |
+          gh run download "$RUN_ID" -n gradle-seed -D "$RUNNER_TEMP/seed"
+          file="$RUNNER_TEMP/seed/gradle-seed.tar.zst"
+          test -f "$file" && test ! -L "$file" || exit 1
+          test "$(stat -c %s "$file")" -lt 1600000000
+
+      - name: Save verified Gradle seed for dev pull requests
+        if: steps.seed.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/seed/gradle-seed.tar.zst
+          key: gradle-seed-v1-linux-x64-jdk17-9.3.1-${{ hashFiles('mobile/eisenhower-matrix/package-lock.json') }}
+
   security-lint:
     name: security-lint
     needs: resolve-run-mode
@@ -952,11 +974,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
-          cache-dependency-path: |
-            mobile/eisenhower-matrix/package-lock.json
-            mobile/eisenhower-matrix/android/**/*.gradle*
-            mobile/eisenhower-matrix/android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Setup Android SDK
         if: ${{ needs.resolve-run-mode.outputs.mobile_native_android == 'true' }}
@@ -1101,6 +1118,29 @@ jobs:
           path: mobile/eisenhower-matrix/output/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Pack reusable Gradle data
+        id: pack
+        if: needs.resolve-run-mode.outputs.mobile_native_android == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.private == false
+        continue-on-error: true
+        run: |
+          (cd mobile/eisenhower-matrix/android && ./gradlew --stop)
+          cd "$HOME/.gradle"
+          tar --exclude='*.lock' --exclude='gc.properties' -cf - \
+            caches/build-cache-1 caches/modules-2 caches/9.3.1 wrapper/dists/gradle-9.3.1-bin | \
+            zstd -1 -T2 -o "$RUNNER_TEMP/gradle-seed.tar.zst"
+          test "$(stat -c %s "$RUNNER_TEMP/gradle-seed.tar.zst")" -lt 1600000000
+
+      - name: Upload Gradle seed
+        if: steps.pack.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: gradle-seed
+          path: ${{ runner.temp }}/gradle-seed.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
 
   test-aws-infrastructure:
     needs: resolve-run-mode
