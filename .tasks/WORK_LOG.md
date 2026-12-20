@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-20 — TASK-069. Replace per-PR Gradle snapshots with a bounded one-day transfer to the dev cache after verified master sync. Keep release isolation.
+
 2026-12-20 — TASK-069. Recheck original full PR evidence after dev fast-forwards to the master merge. Preserve offline AWS verification on any evidence gap. Install Android SDK packages once per native CI job.
 
 2026-12-20 — TASK-069. Align toolchains and audit development dependencies, isolate browser shards, validate recent identical-tree evidence and measure delivery through master.
