@@ -17,6 +17,10 @@ export function verified({repo,base,sha,tree,merge,pr,run,jobs}) {
     Date.parse(run.updated_at) <= Date.parse(pr.merged_at) &&
     jobs.every(j => passed(j) && j.run_id === run.id && j.run_attempt === 1 && j.head_sha === sha) &&
     REQUIRED_CI_JOBS.every(name => jobs.filter(j => j.name === name).length === 1) &&
+    jobs.find(j => j.name === 'test-backend-ai').steps.some(s =>
+      passed(s) && s.name === 'Run repository gate') &&
+    jobs.find(j => j.name === 'test-aws-infrastructure').steps.some(s =>
+      passed(s) && s.name === 'Run the repository AWS verification entry point offline') &&
     jobs.find(j => j.name === 'resolve-run-mode').steps.some(s =>
       passed(s) && s.name === 'Full verification PR '+pr.number+' base '+base);
 }
@@ -38,7 +42,7 @@ function decide(env) {
   if(pair.length!==2) return false;
   const [base,sha]=pair;
   if(rev(merge+'^{tree}')!==tree || rev(sha+'^{tree}')!==tree ||
-     rev(base+'^{tree}')!==rev(outer[0]+'^{tree}')) return false;
+     command('git','merge-base',base,outer[0])!==outer[0]) return false;
   const pulls=api('pulls?state=closed&base=dev&sort=updated&direction=desc&per_page=30')
     .filter(p=>p.merge_commit_sha===merge);
   if(pulls.length!==1) return false;

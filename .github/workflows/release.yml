@@ -158,7 +158,8 @@ jobs:
           build-args: |
             RELEASE_SHA=${{ env.RELEASE_SHA }}
           cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          # Avoid exporting both the intermediate and final copies of the ROCm wheel tree.
+          cache-to: ${{ matrix.name == 'backend-ai-response-rocm' && 'type=gha,mode=min,scope=backend-ai-response-rocm' || format('type=gha,mode=max,scope={0}', matrix.name) }}
 
       - name: Scan complete image for vulnerabilities
         shell: bash

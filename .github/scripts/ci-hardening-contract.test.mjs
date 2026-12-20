@@ -201,3 +201,9 @@ test("Prisma readiness waits for TCP, not the temporary initialization socket", 
     assert.match(source, /pg_isready -h 127\.0\.0\.1 -U eisenhower -d eisenhower/);
   }
 });
+
+test("full plans require canonical verification, including PR and push", () => {
+  const ci = readWorkflow("ci.yml");
+  assert.match(ci, /- name: Run repository gate\n +if: needs.resolve-run-mode.outputs.full_ci == 'true'\n +run: .codex\/verify/);
+  assert.match(readWorkflow("release.yml"), /backend-ai-response-rocm.*mode=min/);
+});
