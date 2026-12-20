@@ -21,3 +21,12 @@ test('seed import accepts Gradle data but rejects startup files and links', t =>
   assert.equal(unpack('init.gradle','startup').status,1);
   assert.equal(unpack('caches/build-cache-1/link','links').status,1);
 });
+
+test('SDK installation overlaps cache extraction and remains mandatory', () => {
+  const ci = readFileSync('.github/workflows/ci.yml','utf8');
+  const native = ci.split('  test-mobile-native-android:')[1].split('  test-aws-infrastructure:')[0];
+  const install = native.split('      - name: Install Android SDK packages')[1].split('      - name: Install dependencies')[0];
+  assert.match(install, /sdkmanager [\s\S]*"cmake;3.30.5" &\n +sdk_pid=\$![\s\S]*import-gradle.py[\s\S]*wait "\$sdk_pid"/);
+  assert.doesNotMatch(install, /continue-on-error/);
+  assert.match(native, /unzip -Z1 .*app-release.apk \| node .github\/scripts\/android-abi.mjs/);
+});

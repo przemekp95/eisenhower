@@ -984,15 +984,38 @@ jobs:
           packages: ''
           accept-android-sdk-licenses: true
 
+      - name: Restore Gradle seed
+        id: restore
+        if: needs.resolve-run-mode.outputs.mobile_native_android == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev'
+        timeout-minutes: 2
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/seed/gradle-seed.tar.zst
+          key: gradle-seed-v1-linux-x64-jdk17-9.3.1-${{ hashFiles('mobile/eisenhower-matrix/package-lock.json') }}
+
       - name: Install Android SDK packages
         if: ${{ needs.resolve-run-mode.outputs.mobile_native_android == 'true' }}
+        shell: bash
+        env:
+          SEED_HIT: ${{ steps.restore.outputs.cache-hit }}
         run: |
           sdkmanager \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0" \
             "ndk;27.1.12297006" \
-            "cmake;3.30.5"
+            "cmake;3.30.5" &
+          sdk_pid=$!
+          if [[ "$SEED_HIT" == true ]]; then
+            if zstd -dc "$RUNNER_TEMP/seed/gradle-seed.tar.zst" | \
+                timeout 120 python3 .github/scripts/import-gradle.py "$RUNNER_TEMP/gradle-pr"; then
+              echo "GRADLE_USER_HOME=$RUNNER_TEMP/gradle-pr" >> "$GITHUB_ENV"
+            else
+              echo "::warning::Seed unavailable. Running a cold Gradle build."
+            fi
+          fi
+          wait "$sdk_pid"
           echo "$ANDROID_SDK_ROOT/build-tools/36.0.0" >> "$GITHUB_PATH"
 
       - name: Install dependencies
@@ -1063,26 +1086,6 @@ jobs:
           npx expo prebuild --platform android --no-install --clean
           grep -Fx 'distributionUrl=https\://services.gradle.org/distributions/gradle-9.3.1-bin.zip' android/gradle/wrapper/gradle-wrapper.properties
 
-      - name: Restore Gradle seed
-        id: restore
-        if: needs.resolve-run-mode.outputs.mobile_native_android == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev'
-        timeout-minutes: 2
-        continue-on-error: true
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/seed/gradle-seed.tar.zst
-          key: gradle-seed-v1-linux-x64-jdk17-9.3.1-${{ hashFiles('mobile/eisenhower-matrix/package-lock.json') }}
-
-      - name: Activate complete Gradle cache only after successful extraction
-        if: steps.restore.outputs.cache-hit == 'true'
-        timeout-minutes: 2
-        continue-on-error: true
-        shell: bash
-        run: |
-          zstd -dc "$RUNNER_TEMP/seed/gradle-seed.tar.zst" | \
-            python3 .github/scripts/import-gradle.py "$RUNNER_TEMP/gradle-pr"
-          echo "GRADLE_USER_HOME=$RUNNER_TEMP/gradle-pr" >> "$GITHUB_ENV"
-
       - name: Android native CI candidate APK
         if: ${{ needs.resolve-run-mode.outputs.mobile_native_android == 'true' }}
         working-directory: mobile/eisenhower-matrix/android
@@ -1100,6 +1103,8 @@ jobs:
         run: |
           apksigner verify --verbose \
             mobile/eisenhower-matrix/android/app/build/outputs/apk/release/app-release.apk
+
+          unzip -Z1 mobile/eisenhower-matrix/android/app/build/outputs/apk/release/app-release.apk | node .github/scripts/android-abi.mjs
 
       - name: Verify embedded mobile endpoints
         if: ${{ needs.resolve-run-mode.outputs.mobile_native_android == 'true' }}
