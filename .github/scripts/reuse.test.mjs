@@ -17,3 +17,15 @@ test('only completed full same-tree PRs can supply evidence',()=>{
     const x=fixture();mutate(x);assert.equal(verified(x),false,String(mutate));
   }
 });
+
+test('dev fast-forward from the promoted parent resolves the original PR merge', async () => {
+  const { evidenceSource } = await import('./reuse.mjs');
+  const current = 'e'.repeat(40);
+  const input = { current, outer: [base, merge], before: merge, devPush: true };
+  assert.deepEqual(evidenceSource(input), { merge, ancestor: base });
+  assert.equal(evidenceSource({...input, before: sha}), null);
+  assert.equal(evidenceSource({...input, devPush: false}), null);
+  assert.equal(evidenceSource({...input, outer: [merge]}), null);
+  assert.deepEqual(evidenceSource({...input, before: base}), { merge: current, ancestor: base });
+  assert.deepEqual(evidenceSource({...input, before: base, devPush: false}), { merge, ancestor: base });
+});

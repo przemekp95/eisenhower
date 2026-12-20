@@ -150,7 +150,11 @@ test("private release uses the canonical gate and the approved receipt only on r
 test("CI and release request the supported SDK packages explicitly", () => {
   for (const workflow of ["ci.yml", "release.yml"]) {
     const source = readWorkflow(workflow);
-    assert.match(source, /uses: android-actions\/setup-android@[^\n]+\n +with:\n +packages: platform-tools\n/);
+    if (workflow === "ci.yml") {
+      assert.match(source, /uses: android-actions\/setup-android@[^\n]+\n +with:\n +packages: ''\n +accept-android-sdk-licenses: true/);
+      assert.doesNotMatch(source, /sdkmanager --licenses/);
+      assert.match(source, /sdkmanager [\\]\s+"platform-tools" [\\]\s+"platforms;android-36"/);
+    } else assert.match(source, /uses: android-actions\/setup-android@[^\n]+\n +with:\n +packages: platform-tools\n/);
     assert.match(source, /sdkmanager [\\][\s\S]+?"platforms;android-36"/);
   }
 });
