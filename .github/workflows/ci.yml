@@ -141,6 +141,7 @@ jobs:
       # Keep the archive opaque on dev. Only unprivileged PR builds unpack it.
       - name: Fetch seed from verified merged PR after master sync
         id: seed
+        timeout-minutes: 2
         if: steps.evidence.outputs.confirmed == 'true' && steps.evidence.outputs.seed_run != ''
         continue-on-error: true
         env:
@@ -153,6 +154,7 @@ jobs:
           test "$(stat -c %s "$file")" -lt 1600000000
 
       - name: Save verified Gradle seed for dev pull requests
+        timeout-minutes: 1
         if: steps.seed.outcome == 'success'
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1061,6 +1063,26 @@ jobs:
           npx expo prebuild --platform android --no-install --clean
           grep -Fx 'distributionUrl=https\://services.gradle.org/distributions/gradle-9.3.1-bin.zip' android/gradle/wrapper/gradle-wrapper.properties
 
+      - name: Restore Gradle seed
+        id: restore
+        if: needs.resolve-run-mode.outputs.mobile_native_android == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev'
+        timeout-minutes: 2
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/seed/gradle-seed.tar.zst
+          key: gradle-seed-v1-linux-x64-jdk17-9.3.1-${{ hashFiles('mobile/eisenhower-matrix/package-lock.json') }}
+
+      - name: Activate complete Gradle cache only after successful extraction
+        if: steps.restore.outputs.cache-hit == 'true'
+        timeout-minutes: 2
+        continue-on-error: true
+        shell: bash
+        run: |
+          zstd -dc "$RUNNER_TEMP/seed/gradle-seed.tar.zst" | \
+            python3 .github/scripts/import-gradle.py "$RUNNER_TEMP/gradle-pr"
+          echo "GRADLE_USER_HOME=$RUNNER_TEMP/gradle-pr" >> "$GITHUB_ENV"
+
       - name: Android native CI candidate APK
         if: ${{ needs.resolve-run-mode.outputs.mobile_native_android == 'true' }}
         working-directory: mobile/eisenhower-matrix/android
@@ -1121,12 +1143,12 @@ jobs:
 
       - name: Pack reusable Gradle data
         id: pack
-        if: needs.resolve-run-mode.outputs.mobile_native_android == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.private == false
+        if: steps.restore.outputs.cache-hit != 'true' && needs.resolve-run-mode.outputs.full_ci == 'true' && needs.resolve-run-mode.outputs.mobile_native_android == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.private == false
         continue-on-error: true
         run: |
           (cd mobile/eisenhower-matrix/android && ./gradlew --stop)
           cd "$HOME/.gradle"
-          tar --exclude='*.lock' --exclude='gc.properties' -cf - \
+          tar --hard-dereference --exclude='*.lock' --exclude='gc.properties' -cf - \
             caches/build-cache-1 caches/modules-2 caches/9.3.1 wrapper/dists/gradle-9.3.1-bin | \
             zstd -1 -T2 -o "$RUNNER_TEMP/gradle-seed.tar.zst"
           test "$(stat -c %s "$RUNNER_TEMP/gradle-seed.tar.zst")" -lt 1600000000

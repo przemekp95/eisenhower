@@ -222,3 +222,15 @@ test("Gradle seed is isolated from releases and follows APK validation", () => {
   assert.match(ci, /actions\/cache\/save@[a-f0-9]{40}/);
   assert.doesNotMatch(readWorkflow("release.yml"), /gradle-seed/);
 });
+
+test("restore the matching seed only in dev PRs without skipping assembly", () => {
+  const ci = readWorkflow("ci.yml");
+  const restore = ci.slice(ci.indexOf("      - name: Restore Gradle seed"),ci.indexOf("      - name: Android native CI candidate APK"));
+  assert.match(restore, /github.event_name == 'pull_request' && github.base_ref == 'dev'/);
+  assert.match(restore, /actions\/cache\/restore@[a-f0-9]{40}/);
+  assert.match(restore, /import-gradle.py/);
+  const keys = ci.match(/key: gradle-seed-v1-.+/g);
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0], keys[1]);
+  assert.match(ci, /steps.restore.outputs.cache-hit != 'true' && needs.resolve-run-mode.outputs.full_ci == 'true'/);
+});
