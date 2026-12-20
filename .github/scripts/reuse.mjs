@@ -27,6 +27,15 @@ export function verified({repo,base,sha,tree,merge,pr,run,jobs}) {
 function command(bin,...args) {
   return execFileSync(bin,args,{encoding:'utf8',timeout:15000,maxBuffer:8*1024*1024}).trim();
 }
+export function evidenceSource({ current, outer, before, devPush }) {
+  if (outer.length !== 2) return null;
+  const [ancestor, promoted] = outer;
+  // Sync advances dev from the second parent of the master merge.
+  if (devPush && before === promoted) return { merge: promoted, ancestor };
+  if (before !== ancestor) return null;
+  return { merge: devPush ? current : promoted, ancestor };
+}
+
 function decide(env) {
   const {GITHUB_REPOSITORY:repo,GITHUB_SHA:current,GITHUB_EVENT_NAME:event,GITHUB_REF_NAME:ref}=env;
   const promotion=event==='pull_request' && env.GITHUB_BASE_REF==='master' && env.GITHUB_HEAD_REF==='dev';
@@ -36,13 +45,16 @@ function decide(env) {
   const api = path => JSON.parse(command('gh','api','repos/'+repo+'/'+path));
   const tree=rev(current+'^{tree}');
   const outer=parents(current);
-  if(outer.length!==2 || outer[0]!==env.BASE_SHA) return false;
-  const merge=ref==='dev' && event==='push' ? current : outer[1];
+  const source = evidenceSource({
+    current, outer, before: env.BASE_SHA, devPush: ref === 'dev' && event === 'push',
+  });
+  if (!source) return false;
+  const { merge, ancestor } = source;
   const pair=parents(merge);
   if(pair.length!==2) return false;
   const [base,sha]=pair;
   if(rev(merge+'^{tree}')!==tree || rev(sha+'^{tree}')!==tree ||
-     command('git','merge-base',base,outer[0])!==outer[0]) return false;
+     command('git','merge-base',base,ancestor)!==ancestor) return false;
   const pulls=api('pulls?state=closed&base=dev&sort=updated&direction=desc&per_page=30')
     .filter(p=>p.merge_commit_sha===merge);
   if(pulls.length!==1) return false;
