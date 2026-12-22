@@ -11,6 +11,14 @@ All five npm audits passed. Checked jsdom HTML parsing, simple-plist round trips
 ### Temporary risk acceptance
 The repository owner approved only Pillow 13.0.0, CVE-2026-137940 (Medium), through 2026-12-31 Warsaw time. The backend-ai maintainer must replace the pin and retire the exception when a fix is available or before expiry. All Python AI images strip ImageMath and its native extension. CI rejects direct use, changed findings and reported fixes. Reassess immediately if exposure changes or exploitation is reported.
 
+## TASK-070: Keep the SQLite worker fix in the ingest image
+
+### Plan
+Reproduce transient WAL failures, close SQLite handles, verify bounded recovery and check the packaged worker against the release source.
+
+### Verification
+Three regression cases failed on the old queue. All 11 worker tests passed with the fix. The image check rejected the previous image and accepted the patched local image.
+
 ## TASK-067: Promote and deploy the NestJS/Fastify migration
 **Priority:** P1 | **Tags:** release, deployment, nestjs, fastify, fastapi
 
