@@ -7,6 +7,7 @@ RUN --mount=type=cache,target=/root/.cache/pip mkdir -p /opt/python \
     && python -m pip install --target=/opt/python \
       --requirement /tmp/requirements-response-rocm.txt \
     && PYTHONPATH=/opt/python python -m pip check
+RUN --mount=type=bind,source=scripts/remove_imagemath.py,target=/tmp/remove_imagemath.py PYTHONPATH=/opt/python python /tmp/remove_imagemath.py --image
 
 FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS response
 
