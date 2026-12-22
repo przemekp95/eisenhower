@@ -59,6 +59,7 @@
     },
     "image-size": "file:./vendor/metro-image-size",
     "plist": {
+      ".": "5.0.1",
       "@xmldom/xmldom": "0.9.12"
     },
     "jest-runtime": {
@@ -69,7 +70,8 @@
     },
     "@jest/reporters": {
       "glob": "14.0.9"
-    }
+    },
+    "parse5": "8.1.1"
   },
   "packageManager": "npm@11.21.3"
 }

@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-22 — TASK-071. Update mysql2, parse5 and plist for the Node builds and pin Transformers 5.25.0 across CPU and ROCm manifests. Strip Pillow ImageMath and guard the scoped CVE-2026-137940 exception through December 31. Reserve TASK-070 for the independent worker change in #417.
+
 2026-12-20 — TASK-069. After native Android fell to 316s, overlap independent setup on the same runner. Preserve failure propagation and canonical verification.
 
 2026-12-20 — TASK-069. Overlap Gradle extraction with mandatory SDK installation and check all four ABIs in the signed CI candidate.

@@ -1,5 +1,16 @@
 # Done
 
+## TASK-071: Resolve Node and Python dependency findings across CI
+
+### Plan
+Upgrade mysql2, parse5, plist and Transformers. Verify clean installs, CommonJS consumers, audits and CI. Apply the approved time-limited ImageMath mitigation below.
+
+### Verification
+All five npm audits passed. Checked jsdom HTML parsing, simple-plist round trips and loading mysql2 on the pinned Node version. Added regression tests for the exception, deadline, corrected releases, imports and module removal.
+
+### Temporary risk acceptance
+The repository owner approved only Pillow 13.0.0, CVE-2026-137940 (Medium), through 2026-12-31 Warsaw time. The backend-ai maintainer must replace the pin and retire the exception when a fix is available or before expiry. All Python AI images strip ImageMath and its native extension. CI rejects direct use, changed findings and reported fixes. Reassess immediately if exposure changes or exploitation is reported.
+
 ## TASK-067: Promote and deploy the NestJS/Fastify migration
 **Priority:** P1 | **Tags:** release, deployment, nestjs, fastify, fastapi
 
