@@ -17,18 +17,23 @@ COPY requirements-boundary.txt requirements-ml.txt requirements-classifier.txt r
 
 FROM requirements-source AS dependencies-boundary
 RUN python3.11 -m pip install --target /opt/python --requirement requirements-boundary.txt
+RUN --mount=type=bind,source=scripts/remove_imagemath.py,target=/tmp/remove_imagemath.py PYTHONPATH=/opt/python python3.11 /tmp/remove_imagemath.py --image
 
 FROM dependencies-boundary AS dependencies-ml
 RUN python3.11 -m pip install --target /opt/python --upgrade --requirement requirements-ml.txt
+RUN --mount=type=bind,source=scripts/remove_imagemath.py,target=/tmp/remove_imagemath.py PYTHONPATH=/opt/python python3.11 /tmp/remove_imagemath.py --image
 
 FROM dependencies-ml AS dependencies-classifier
 RUN python3.11 -m pip install --target /opt/python --upgrade --requirement requirements-classifier.txt
+RUN --mount=type=bind,source=scripts/remove_imagemath.py,target=/tmp/remove_imagemath.py PYTHONPATH=/opt/python python3.11 /tmp/remove_imagemath.py --image
 
 FROM dependencies-ml AS dependencies-knowledge
 RUN python3.11 -m pip install --target /opt/python --upgrade --requirement requirements-knowledge.txt
+RUN --mount=type=bind,source=scripts/remove_imagemath.py,target=/tmp/remove_imagemath.py PYTHONPATH=/opt/python python3.11 /tmp/remove_imagemath.py --image
 
 FROM dependencies-knowledge AS dependencies-ingest
 RUN python3.11 -m pip install --target /opt/python --upgrade --requirement requirements-ingest.txt
+RUN --mount=type=bind,source=scripts/remove_imagemath.py,target=/tmp/remove_imagemath.py PYTHONPATH=/opt/python python3.11 /tmp/remove_imagemath.py --image
 
 FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS runtime-base
 
@@ -123,6 +128,7 @@ FROM classifier AS production
 FROM dependencies-ingest AS development
 COPY --chown=65532:65532 . .
 RUN python3.11 -m pip install --target /opt/python --upgrade --requirement requirements-dev.txt
+RUN --mount=type=bind,source=scripts/remove_imagemath.py,target=/tmp/remove_imagemath.py PYTHONPATH=/opt/python python3.11 /tmp/remove_imagemath.py --image
 ENV PYTHONPATH=/opt/python
 USER 65532:65532
 CMD ["python3.11", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]

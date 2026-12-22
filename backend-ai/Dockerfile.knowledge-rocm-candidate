@@ -18,6 +18,7 @@ RUN apt-get update \
     && chown -R ubuntu:ubuntu /app /home/ubuntu
 COPY requirements-boundary.txt requirements-knowledge-rocm.txt ./
 RUN python -m pip install --no-cache-dir -r requirements-knowledge-rocm.txt
+RUN --mount=type=bind,source=scripts/remove_imagemath.py,target=/tmp/remove_imagemath.py python /tmp/remove_imagemath.py --image
 COPY --chown=ubuntu:ubuntu . .
 USER ubuntu
 HEALTHCHECK --interval=30s --timeout=5s --start-period=300s --retries=5 \

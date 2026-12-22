@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -195,6 +196,29 @@ def read_requirements_tree(path: Path, *, _seen: set[Path] | None = None) -> str
   return "\n".join(flattened)
 
 
+def _utc_now() -> datetime:
+  return datetime.now(timezone.utc)
+
+
+def _validate_pillow_exception(version, findings, direct_requirements):
+  # Midnight on 1 January 2027 in Warsaw.
+  if _utc_now() >= datetime(2026, 12, 31, 23, tzinfo=timezone.utc):
+    raise AuditPolicyError("The Pillow ImageMath exception has expired.")
+  if version != "13.0.0" or direct_requirements.get("pillow", ("", ""))[1] != version:
+    raise AuditPolicyError("The ImageMath exception requires direct Pillow==13.0.0.")
+  advisory = "CVE-2026-137940"
+  if not (
+    len(findings) == 1
+    and isinstance(findings[0], dict)
+    and findings[0].get("id") == advisory
+    and findings[0].get("aliases") == ["GHSA-rr9w-vmjp-9cg9"]
+    and isinstance(findings[0].get("description"), str)
+    and findings[0].get("fix_versions") == []
+  ):
+    raise AuditPolicyError("Pillow evidence changed or a fix is available. Review ImageMath.")
+  return f"{version}/{advisory}"
+
+
 def validate_audit_report(
   report: dict,
   direct_requirements: dict[str, tuple[str, str]],
@@ -237,6 +261,9 @@ def validate_audit_report(
     vulnerabilities = dependency.get("vulns")
     if not isinstance(version, str) or not isinstance(vulnerabilities, list):
       raise AuditPolicyError(f"pip-audit returned malformed evidence for {display_name}.")
+    if vulnerabilities and name == "pillow":
+      accepted_exceptions[name] = _validate_pillow_exception(version, vulnerabilities, direct_requirements)
+      continue
     if vulnerabilities:
       exception = TEMPORARY_VULNERABILITY_EXCEPTIONS.get(name)
       if exception is None:
@@ -307,6 +334,19 @@ def validate_exception_usage_boundaries(source_roots: Iterable[Path]) -> None:
       except (OSError, SyntaxError) as error:
         raise AuditPolicyError(f"Could not inspect Python source {source_path}.") from error
       for node in ast.walk(tree):
+        forbidden = {"PIL.ImageMath", "PIL._imagingmath"}
+        if (
+          isinstance(node, ast.Import) and any(item.name in forbidden for item in node.names)
+          or isinstance(node, ast.ImportFrom) and (
+            node.module in forbidden
+            or node.module == "PIL" and any(f"PIL.{item.name}" in forbidden for item in node.names)
+          )
+          or isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant)
+          and node.args[0].value in forbidden
+          and (getattr(node.func, "id", None) in {"__import__", "import_module"}
+               or getattr(node.func, "attr", None) == "import_module")
+        ):
+          raise AuditPolicyError(f"Pillow ImageMath use is forbidden: {source_path}:{node.lineno}.")
         imports_nltk = (
           isinstance(node, ast.Import)
           and any(alias.name == "nltk" or alias.name.startswith("nltk.") for alias in node.names)
@@ -570,8 +610,8 @@ def main() -> int:
       for name, value in sorted(accepted_exceptions.items())
     )
     print(
-      f"Owner-approved temporary exceptions: {exceptions}. Each package remains "
-      "transitive-only, project-owned use of the affected APIs is forbidden, and this "
+      f"Owner-approved temporary exceptions: {exceptions}. Project-owned use of the affected "
+      "APIs is forbidden, and this "
       "gate fails closed when pip-audit reports a fixed version, another advisory, or "
       "dependency drift."
     )
