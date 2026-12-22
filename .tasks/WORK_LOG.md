@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-22 — TASK-071. Update transitive mysql2, parse5 and plist dependencies for the backend, web and mobile builds. Reserve TASK-070 for the independent worker change in #417.
+
 2026-12-20 — TASK-069. After native Android fell to 316s, overlap independent setup on the same runner. Preserve failure propagation and canonical verification.
 
 2026-12-20 — TASK-069. Overlap Gradle extraction with mandatory SDK installation and check all four ABIs in the signed CI candidate.
