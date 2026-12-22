@@ -161,6 +161,16 @@ jobs:
           # Avoid exporting both the intermediate and final copies of the ROCm wheel tree.
           cache-to: ${{ matrix.name == 'backend-ai-response-rocm' && 'type=gha,mode=min,scope=backend-ai-response-rocm' || format('type=gha,mode=max,scope={0}', matrix.name) }}
 
+      - name: Verify the worker imports the tested SQLite queue
+        if: matrix.name == 'backend-ai-ingest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          image_ref="${DOCKER_HUB_USERNAME}/${{ matrix.tag }}:${RELEASE_SHA}"
+          docker run --rm -i --network none --read-only --entrypoint python3.11 "$image_ref" \
+            -B -c 'import sys, pathlib, app.jobs; sys.exit(0 if pathlib.Path(app.jobs.__file__).read_bytes() == sys.stdin.buffer.read() else "Worker SQLite module differs from release source")' \
+            < backend-ai/app/jobs.py
+
       - name: Scan complete image for vulnerabilities
         shell: bash
         run: |

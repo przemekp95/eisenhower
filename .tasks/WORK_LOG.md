@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-22 — TASK-070. Close SQLite connections and retry only transient WAL setup failures before claiming jobs. Verify the imported queue against the tested source before publishing ingest images.
+
 2026-12-20 — TASK-069. After native Android fell to 316s, overlap independent setup on the same runner. Preserve failure propagation and canonical verification.
 
 2026-12-20 — TASK-069. Overlap Gradle extraction with mandatory SDK installation and check all four ABIs in the signed CI candidate.

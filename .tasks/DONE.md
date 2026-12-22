@@ -1,5 +1,13 @@
 # Done
 
+## TASK-070: Keep the SQLite worker fix in the ingest image
+
+### Plan
+Reproduce transient WAL failures, close SQLite handles, verify bounded recovery and check the packaged worker against the release source.
+
+### Verification
+Three regression cases failed on the old queue. All 11 worker tests passed with the fix. The image check rejected the previous image and accepted the patched local image.
+
 ## TASK-067: Promote and deploy the NestJS/Fastify migration
 **Priority:** P1 | **Tags:** release, deployment, nestjs, fastify, fastapi
 
