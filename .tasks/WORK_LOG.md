@@ -1,6 +1,6 @@
 # Completion log
 
-2026-12-22 — TASK-071. Update transitive mysql2, parse5 and plist dependencies for the backend, web and mobile builds. Reserve TASK-070 for the independent worker change in #417.
+2026-12-22 — TASK-071. Update mysql2, parse5 and plist for the Node builds and pin Transformers 5.25.0 across CPU and ROCm manifests. Reserve TASK-070 for the independent worker change in #417.
 
 2026-12-22 — TASK-070. Close SQLite connections and retry only transient WAL setup failures before claiming jobs. Verify the imported queue against the tested source before publishing ingest images.
 
