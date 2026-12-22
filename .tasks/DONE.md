@@ -3,7 +3,7 @@
 ## TASK-071: Resolve npm audit findings across CI
 
 ### Plan
-Upgrade mysql2, parse5 and plist. Verify clean installs, CommonJS consumers, audits and CI without exceptions.
+Upgrade mysql2, parse5, plist and Transformers. Verify clean installs, CommonJS consumers, audits and CI without exceptions.
 
 ### Verification
 All five npm audits passed. Checked jsdom HTML parsing, simple-plist round trips and loading mysql2 on the pinned Node version.

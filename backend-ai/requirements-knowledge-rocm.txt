@@ -3,7 +3,7 @@
 -r requirements-boundary.txt
 python-multipart==0.0.32
 sentence-transformers==5.7.0
-transformers==5.15.0
+transformers==5.25.0
 qdrant-client==1.19.0
 grpcio==1.83.0
 grpcio-tools==1.83.0
