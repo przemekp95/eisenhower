@@ -217,3 +217,57 @@ def test_claim_query_uses_indexes_for_queued_and_expired_running_jobs(tmp_path):
   rendered = " ".join(str(row) for row in plan)
   assert "jobs_queued_claim_idx" in rendered
   assert "jobs_running_claim_idx" in rendered
+
+
+def test_queue_closes_connections_after_commit_and_rollback(tmp_path):
+  queue = SqliteJobQueue(tmp_path / "jobs.sqlite3")
+  with queue._connect() as committed:
+    committed.execute("INSERT INTO worker_heartbeats VALUES ('worker', 'first')")
+  with pytest.raises(sqlite3.ProgrammingError):
+    committed.execute("SELECT 1")
+
+  with pytest.raises(sqlite3.OperationalError, match="transaction failed"):
+    with queue._connect() as failed:
+      failed.execute("DELETE FROM worker_heartbeats")
+      error = sqlite3.OperationalError("transaction failed")
+      error.sqlite_errorcode = sqlite3.SQLITE_CANTOPEN
+      raise error
+  with pytest.raises(sqlite3.ProgrammingError):
+    failed.execute("SELECT 1")
+  with queue._connect() as check:
+    assert check.execute("SELECT updated_at FROM worker_heartbeats").fetchone() == ("first",)
+
+
+@pytest.mark.parametrize("failures", [1, 3])
+def test_worker_recovers_only_from_brief_wal_open_failures(tmp_path, monkeypatch, failures):
+  queue = SqliteJobQueue(tmp_path / "jobs.sqlite3")
+  job = queue.enqueue("event", "rag.upsert", {})
+  connections = []
+  original_connect = sqlite3.connect
+
+  class IntermittentConnection(sqlite3.Connection):
+    def execute(self, sql, *args):
+      if sql == "PRAGMA journal_mode = WAL" and len(connections) <= failures:
+        error = sqlite3.OperationalError("unable to open database file")
+        error.sqlite_errorcode = sqlite3.SQLITE_CANTOPEN
+        raise error
+      return super().execute(sql, *args)
+
+  def connect(*args, **kwargs):
+    connection = original_connect(*args, **kwargs, factory=IntermittentConnection)
+    connections.append(connection)
+    return connection
+
+  monkeypatch.setattr(sqlite3, "connect", connect)
+  if failures == 1:
+    claimed = queue.claim_next("worker")
+    assert claimed.job_id == job.job_id
+    assert claimed.attempts == 1
+    assert len(connections) == 2
+  else:
+    with pytest.raises(sqlite3.OperationalError, match="unable to open"):
+      queue.claim_next("worker")
+    assert len(connections) == 3
+  for connection in connections:
+    with pytest.raises(sqlite3.ProgrammingError):
+      connection.execute("SELECT 1")
