@@ -46,8 +46,12 @@ describe('host-neutral deployment and release boundaries', () => {
       ['backend-node', 'production'], ['mcp', 'production'], ['web', 'production'],
     ]) expect(build).toMatch(new RegExp(`- name: ${name}[\\s\\S]*?target: ${target}`));
     expect(build).toContain('push: false');
-    expect(build).toContain('--severity LOW,MEDIUM,HIGH,CRITICAL');
-    expect(build).toContain('--exit-code 1');
+    expect(build).toContain('--severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL');
+    expect(build).toContain('--exit-code 42');
+    expect(build).toContain('if [ "$status" = 42 ]; then');
+    expect(build).toContain('node .github/scripts/release-image-policy.mjs');
+    expect(build).toContain('exit "$status"');
+    expect(publish).toContain('node .github/scripts/release-image-policy.mjs "$trivy" "$tag" "$name"');
     expect(build).toContain('--format cyclonedx');
     expect(build).not.toContain('docker push');
     expect(publish).toContain('needs:\n      - docker-build-scan');

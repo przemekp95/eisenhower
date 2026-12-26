@@ -21,3 +21,11 @@ test('allow only an unpatched, stripped Pillow image until the deadline', () => 
     assert.throws(() => approve(...valid.with(0, { Results: [{ Type: 'python-pkg', Vulnerabilities: [{ ...finding, ...patch }] }] })));
   }
 });
+
+test('scan all severities and recheck saved findings before registry publication', async () => {
+  const { readFileSync } = await import('node:fs');
+  const release = readFileSync('.github/workflows/release.yml', 'utf8');
+  assert.match(release, /--severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL/);
+  const publisher = release.split('  publish-release:')[1].split('docker push "$tag"')[0];
+  assert.match(publisher, /docker load[\s\S]*node .github\/scripts\/release-image-policy.mjs "\$trivy" "\$tag" "\$name"/);
+});
