@@ -4,10 +4,13 @@ import GroundedAIAnalysis from './ai/GroundedAIAnalysis';
 import TaskPrioritySuggestion from './ai/TaskPrioritySuggestion';
 import { AICapabilities, getCapabilities } from '../services/api';
 import { useLanguage } from '../i18n/LanguageContext';
+import type { TaskDelegationStatus } from '../types';
 
 interface Props {
   taskTitle: string;
   taskDescription?: string;
+  dueAt?: string;
+  delegationStatus?: TaskDelegationStatus;
   currentUrgent?: boolean;
   currentImportant?: boolean;
   onClose: () => void;
@@ -30,6 +33,8 @@ const FOCUSABLE_SELECTOR =
 export default function AITools({
   taskTitle,
   taskDescription = '',
+  dueAt,
+  delegationStatus,
   currentUrgent = false,
   currentImportant = false,
   onClose,
@@ -239,6 +244,9 @@ export default function AITools({
                   </section>
                   {classificationAvailable ? (
                     <TaskPrioritySuggestion
+                      delegationStatus={delegationStatus}
+                      taskDescription={taskDescription}
+                      dueAt={dueAt}
                       taskTitle={taskTitle}
                       currentUrgent={currentUrgent}
                       currentImportant={currentImportant}

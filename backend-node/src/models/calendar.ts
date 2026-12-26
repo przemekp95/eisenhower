@@ -76,6 +76,8 @@ const outboxSchema = new Schema({
   type: { type: String, required: true },
   payload: { type: Schema.Types.Mixed, required: true },
   status: { type: String, required: true, enum: ['pending', 'leased', 'delivered', 'dead_letter'] },
+  replacement: { type: Schema.Types.Mixed },
+  providerReceipt: { type: Schema.Types.Mixed },
   attempts: { type: Number, required: true, default: 0 },
   availableAt: { type: Date, required: true, default: Date.now },
   leaseUntil: { type: Date },

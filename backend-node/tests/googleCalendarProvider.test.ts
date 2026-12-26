@@ -1,3 +1,4 @@
+import { MongooseTaskRepository } from '../src/repositories/mongooseTaskRepository';
 import request from './helpers/http-test-client';
 import { createApp } from '../src/app';
 import {
@@ -39,18 +40,19 @@ function signed(path: string, body: unknown, requestId: string = randomUUID()) {
 describe('Google Calendar provider boundary', () => {
   const oauth = new OAuthFake();
   const calendar = new CalendarFake();
-  const app = createApp({
+  const providerApp = () => createApp({
     aiHealthChecker: async () => 'healthy', databaseStatusResolver: () => 'connected',
     calendarInternalHmacKey: hmacKey, googleOAuthPort: oauth, googleCalendarPort: calendar,
     googleOAuthConfig: { clientId: 'client', clientSecret: 'secret', callbackUrl: 'https://app.example.com/calendar/oauth/callback', encryptionKeys: { v1: Buffer.alloc(32, 9) }, currentKeyVersion: 'v1', returnOrigins: ['https://app.example.com'] },
     googleCalendarConfig: { watchCallbackUrls: ['https://hooks.example.com/google-calendar'] },
   });
+  const app = providerApp();
   beforeAll(startMongo); afterEach(async () => { calendar.calls = []; oauth.expiresSoon = false; await clearMongo(); }); afterAll(stopMongo);
 
-  async function connect(preserveStartup = false) {
-    const start = await request(app).post('/calendar/oauth/start').set('Authorization', 'Bearer test-api-token').send({ returnPath: '/' });
+  async function connect(preserveStartup = false, client = app) {
+    const start = await request(client).post('/calendar/oauth/start').set('Authorization', 'Bearer test-api-token').send({ returnPath: '/' });
     const state = new URL(start.body.authorizationUrl).searchParams.get('state')!;
-    await request(app).get('/calendar/oauth/callback').query({ state, code: 'code' });
+    await request(client).get('/calendar/oauth/callback').query({ state, code: 'code' });
     const connection = await CalendarConnectionModel.findOne();
     if (!preserveStartup && connection) {
       await CalendarSyncStateModel.deleteOne({ connectionId: connection._id });
@@ -59,7 +61,61 @@ describe('Google Calendar provider boundary', () => {
     }
     return connection;
   }
-  async function post(path: string, body: Record<string, unknown>) { const auth = signed(path, body); return request(app).post(path).set('X-Eisenhower-Timestamp', auth.timestamp).set('X-Eisenhower-Request-Id', auth.requestId).set('X-Eisenhower-Signature', auth.signature).send(body); }
+  async function post(path: string, body: Record<string, unknown>, client = app) { const auth = signed(path, body); return request(client).post(path).set('X-Eisenhower-Timestamp', auth.timestamp).set('X-Eisenhower-Request-Id', auth.requestId).set('X-Eisenhower-Signature', auth.signature).send(body); }
+
+  it.each(['pending', 'claimed', 'sent'] as const)(
+    'reconciles a %s calendar creation with the latest schedule',
+    async phase => {
+      const client = providerApp();
+      await connect(false, client);
+      const scope = { tenantId: 'local', ownerId: 'local-user' };
+      const repository = new MongooseTaskRepository();
+      const claim = () => post('/internal/calendar/outbox/claim', {}, client);
+      const send = async (eventId: string) => {
+        const response = await post('/internal/calendar/provider/outbound', { eventId }, client);
+        expect(response.status).toBe(200);
+        return response.body;
+      };
+      const acknowledge = async (event: {eventId: string; leaseId: string}, provider: Record<string, unknown>) => {
+        const response = await post('/internal/calendar/outbox/acknowledge', {
+          eventId: event.eventId, leaseId: event.leaseId, delivered: true, ...provider,
+        }, client);
+        expect(response.status).toBe(200);
+      };
+      for (const action of ['clear', 'reschedule', 'archive']) {
+        calendar.calls = [];
+        const task = await TaskModel.create({ ...scope, title: action });
+        const first = { dueAt: new Date('2027-01-03T11:00:00Z'), timeZone: 'Europe/Warsaw' };
+        const second = { ...first, dueAt: new Date('2027-01-04T11:00:00Z') };
+        await repository.updateSchedule(scope, task.id, 0, first);
+        const leased = phase === 'pending' ? null : (await claim()).body;
+        const dispatched = phase === 'sent' ? await send(leased.eventId) : null;
+
+        if (action === 'archive') await repository.transitionLifecycle(scope, task.id, 1, 'archive');
+        else await repository.updateSchedule(scope, task.id, 1, action === 'clear' ? null : second);
+
+        if (leased) {
+          const outcome = await send(leased.eventId);
+          if (dispatched) expect(outcome).toEqual(dispatched);
+          await acknowledge(leased, outcome);
+        }
+        const next = await claim();
+        if (next.status === 200) await acknowledge(next.body, await send(next.body.eventId));
+        expect((await claim()).status).toBe(204);
+        const wanted = action === 'reschedule';
+        expect(calendar.calls.map(call => call.kind)).toEqual(
+          dispatched ? ['create', wanted ? 'update' : 'delete'] : wanted ? ['create'] : [],
+        );
+        const binding = await CalendarBindingModel.findOne({ ...scope, taskId: task.id });
+        if (wanted) {
+          expect(calendar.calls.at(-1)?.payload).toMatchObject({ schedule: second });
+          expect(binding?.lastTaskRevision).toBe(2);
+        } else {
+          expect(!binding || !!binding.providerDeletedAt).toBe(true);
+        }
+      }
+    },
+  );
 
   it('resolves an outbox event through its own OAuth grant and returns no tokens', async () => {
     const connection = await connect();

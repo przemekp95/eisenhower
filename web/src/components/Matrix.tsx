@@ -1,3 +1,4 @@
+import PriorityChoices from './ai/PriorityChoices';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { DragDropContext, Draggable, Droppable } from '@hello-pangea/dnd';
 import {
@@ -86,6 +87,9 @@ export default function Matrix({
   const [assistantTarget, setAssistantTarget] = useState<string | null>(null);
   const [utilityTarget, setUtilityTarget] = useState<'ocr' | 'bulk' | null>(null);
   const {
+    review,
+    context,
+    choosePriority,
     aiError,
     aiLoading,
     createError,
@@ -103,6 +107,20 @@ export default function Matrix({
     onUpdateTask,
     translate: t,
   });
+
+  const matchingTasks =
+    taskView === 'owned' && newTask.title.trim()
+      ? tasks.filter(
+          (task) =>
+            task.lifecycleState !== 'trashed' &&
+            task.title.trim() === newTask.title.trim() &&
+            task.description.trim() === newTask.description.trim()
+        )
+      : [];
+  const precedent =
+    matchingTasks.length > 0
+      ? quadrants.find((quadrant) => matchingTasks.every(quadrant.filter))
+      : undefined;
 
   const assistantTask = tasks.find((task) => task._id === assistantTarget) ?? null;
 
@@ -392,6 +410,16 @@ export default function Matrix({
             >
               {aiLoading ? t('ai.suggesting') : t('ai.suggest')}
             </button>
+            {context ? (
+              <button
+                type="button"
+                disabled={createPending || aiLoading}
+                onClick={() => void handleSuggest(context.text)}
+                className="min-h-11 rounded-full bg-white/10 px-4 py-2 text-sm text-white hover:bg-white/15 disabled:opacity-50"
+              >
+                {t(context.excerpt ? 'ai.review.excerpt' : 'ai.review.description')}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => setUtilityTarget('ocr')}
@@ -407,6 +435,18 @@ export default function Matrix({
               {t('actions.bulkAdd')}
             </button>
           </div>
+          {review ? (
+            <PriorityChoices
+              review={review}
+              disabled={createPending || aiLoading}
+              onChoose={choosePriority}
+            />
+          ) : null}
+          {precedent ? (
+            <p className="md:col-span-2 text-sm text-cyan-100" role="status">
+              {t('form.precedent').replace('{quadrant}', precedent.label)}
+            </p>
+          ) : null}
           {aiError ? <p className="md:col-span-2 text-sm text-red-200">{aiError}</p> : null}
           {createError ? (
             <p role="alert" className="md:col-span-2 text-sm text-red-200">
@@ -416,7 +456,7 @@ export default function Matrix({
         </form>
 
         <nav
-          aria-label={t('lifecycle.filter.label')}
+          aria-label={t('lifecycle.filters.label')}
           className="flex gap-2 overflow-x-auto rounded-2xl border border-white/10 bg-black/20 p-2"
         >
           {LIFECYCLE_FILTERS.map((filter) => (
@@ -752,8 +792,11 @@ export default function Matrix({
           }
         >
           <AIToolsComponent
+            key={assistantTarget}
+            delegationStatus={assistantTask.delegation?.status}
             taskTitle={assistantTask.title}
             taskDescription={assistantTask.description}
+            dueAt={assistantTask.schedule?.dueAt}
             currentUrgent={assistantTask.urgent}
             currentImportant={assistantTask.important}
             onClose={() => setAssistantTarget(null)}

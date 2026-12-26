@@ -30,6 +30,14 @@ Check the loaded head for four finite scores while keeping encoder loading lazy.
 
 ---
 
+## TASK-075: Integrate application changes from the pre-v36 branches
+
+### Plan
+Preserve current dependencies, test scoped task pagination and client behavior, and verify retry safety for calendar, OCR and mobile changes.
+
+### Verification
+The shared client, web and mobile tests passed. MongoDB tests cover tenant isolation, one find per page and retries. The integrated gate and PostgreSQL checks remain separate.
+
 ## TASK-073: Update pypdf for the ingestion worker
 
 ### Plan

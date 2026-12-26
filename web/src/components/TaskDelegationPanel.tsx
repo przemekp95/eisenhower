@@ -9,7 +9,7 @@ interface Props {
   onStatus: (id: string, status: TaskDelegationStatus) => Promise<void>;
 }
 
-const STATUS_ACTIONS: Record<TaskDelegationStatus, TaskDelegationStatus[]> = {
+const STATUS_ACTIONS: Record<TaskDelegationStatus, Exclude<TaskDelegationStatus, 'offered'>[]> = {
   offered: ['accepted', 'declined'],
   accepted: ['in_progress', 'declined'],
   in_progress: ['blocked', 'completed'],

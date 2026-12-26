@@ -451,6 +451,9 @@ export class GoogleCalendarService {
     if (!event || !['event_create', 'event_update', 'event_delete'].includes(event.type)) {
       throw new Error('calendar_outbox_event_unavailable');
     }
+    // A worker can lose its response after the provider has succeeded.
+    if (event.providerReceipt) return event.providerReceipt as GoogleProviderResult & { connectionId: string };
+    if (event.replacement) return { superseded: true };
     const connection = await CalendarConnectionModel.findOne({ tenantId: event.tenantId, ownerId: event.ownerId, status: 'active' });
     if (!connection) throw new Error('calendar_connection_unavailable');
     const resolved = await this.resolveConnection(connection.id);
@@ -464,7 +467,14 @@ export class GoogleCalendarService {
       const input = { ...common, providerEventId: binding.providerEventId, providerEtag: binding.providerEtag };
       result = event.type === 'event_update' ? await this.port.updateEvent(input) : await this.port.deleteEvent(input);
     }
-    return { ...result, connectionId: connection.id };
+    const receipt = { ...result, connectionId: connection.id };
+    if (event.type === 'event_create' && event.status === 'leased') {
+      await CalendarOutboxModel.updateOne(
+        { _id: event._id, status: 'leased', leaseId: event.leaseId },
+        { $set: { providerReceipt: receipt } },
+      );
+    }
+    return receipt;
   }
 
   async changes(connectionId: string, checkpoint: string) {

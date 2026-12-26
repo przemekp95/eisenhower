@@ -516,6 +516,84 @@ afterEach(async () => {
     expect(queryByTestId('sync-pending-local-1')).toBeNull();
   });
 
+  it.each(['success', 'offline'])('submits one operation and preserves later edits on %s', async outcome => {
+    storage.loadTasks.mockResolvedValue([]);
+    tasksApi.fetchRemoteTasks.mockResolvedValue([]);
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    tasksApi.createRemoteTask.mockImplementation(async task => {
+      await pending;
+      if (outcome === 'offline') throw new Error('offline');
+      return remoteTask(task);
+    });
+    const ui = await render(<App />);
+    await waitFor(() => expect(ui.getAllByText('Brak zadań w tym kwadrancie.')).toHaveLength(4));
+    const title = () => ui.getByPlaceholderText('Tytuł zadania');
+    const press = () => fireEvent.press(ui.getByTestId('add-task-button'));
+    await fireEvent.changeText(title(), 'Draft A');
+    await act(async () => { void press(); void press(); });
+    await waitFor(() => expect(tasksApi.createRemoteTask).toHaveBeenCalled());
+    await fireEvent.changeText(title(), 'Draft B');
+    await act(async () => release());
+    expect(title().props.value).toBe('Draft B');
+    expect(tasksApi.createRemoteTask).toHaveBeenCalledTimes(1);
+    const key = tasksApi.createRemoteTask.mock.calls[0][2];
+    if (outcome === 'offline') {
+      const queued = storage.saveTasks.mock.calls.at(-1)[0];
+      expect(queued).toMatchObject([{ title: 'Draft A', clientOperationId: key }]);
+    }
+    await fireEvent.changeText(title(), 'Draft A');
+    await press();
+    expect(tasksApi.createRemoteTask).toHaveBeenCalledTimes(2);
+    expect(tasksApi.createRemoteTask.mock.calls[1][2]).not.toBe(key);
+  });
+
+  it('protects edits made before the device finishes persisting the previous draft', async () => {
+    storage.loadTasks.mockResolvedValue([]);
+    tasksApi.fetchRemoteTasks.mockResolvedValue([]);
+    const ui = await render(<App />);
+    await waitFor(() => expect(ui.getAllByText('Brak zadań w tym kwadrancie.')).toHaveLength(4));
+    let release;
+    storage.saveTasks.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+    const title = () => ui.getByPlaceholderText('Tytuł zadania');
+    await fireEvent.changeText(title(), 'First');
+    await act(async () => { void fireEvent.press(ui.getByTestId('add-task-button')); });
+    expect(tasksApi.createRemoteTask).not.toHaveBeenCalled();
+    await fireEvent.changeText(title(), 'Next');
+    await act(async () => release());
+    expect(tasksApi.createRemoteTask).toHaveBeenCalledTimes(1);
+    expect(title().props.value).toBe('Next');
+  });
+
+  it('keeps a draft retryable when the initial local write fails', async () => {
+    storage.loadTasks.mockResolvedValue([]);
+    tasksApi.fetchRemoteTasks.mockResolvedValue([]);
+    const ui = await render(<App />);
+    await waitFor(() => expect(ui.getAllByText('Brak zadań w tym kwadrancie.')).toHaveLength(4));
+    storage.saveTasks.mockRejectedValueOnce(new Error('disk full'));
+    await fireEvent.changeText(ui.getByPlaceholderText('Tytuł zadania'), 'Retry draft');
+    await fireEvent.press(ui.getByTestId('add-task-button'));
+    expect(ui.getByPlaceholderText('Tytuł zadania').props.value).toBe('Retry draft');
+    expect(tasksApi.createRemoteTask).not.toHaveBeenCalled();
+    await fireEvent.press(ui.getByTestId('add-task-button'));
+    expect(tasksApi.createRemoteTask).toHaveBeenCalledTimes(1);
+    expect(storage.saveTasks.mock.calls.at(-1)[0]).toHaveLength(1);
+  });
+
+  it('does not requeue an acknowledged create if refreshing storage fails', async () => {
+    storage.loadTasks.mockResolvedValue([]);
+    tasksApi.fetchRemoteTasks.mockResolvedValue([]);
+    const ui = await render(<App />);
+    await waitFor(() => expect(ui.getAllByText('Brak zadań w tym kwadrancie.')).toHaveLength(4));
+    storage.saveTasks.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('disk full'));
+    await fireEvent.changeText(ui.getByPlaceholderText('Tytuł zadania'), 'Sent once');
+    await fireEvent.press(ui.getByTestId('add-task-button'));
+    expect(ui.getAllByText('Sent once')).toHaveLength(1);
+    tasksApi.fetchRemoteTasks.mockResolvedValue([remoteTask({ title: 'Sent once' })]);
+    await fireEvent.press(ui.getByTestId('retry-sync-button'));
+    expect(tasksApi.createRemoteTask).toHaveBeenCalledTimes(1);
+  });
+
   it('adds and deletes remote tasks', async () => {
     storage.loadTasks.mockResolvedValue([]);
     tasksApi.fetchRemoteTasks.mockResolvedValue([]);
@@ -829,6 +907,69 @@ afterEach(async () => {
     await waitFor(() => expect(purgeView.getByTestId(`conflict-keep-remote-${purgeId}`)).toBeTruthy(), {
       timeout: ASYNC_TIMEOUT,
     });
+  });
+
+  it('offers two priorities for the same draft without making another request', async () => {
+    const review = {question:'owner', options:[{value:0,urgent:true,important:true},{value:1,urgent:true,important:false}]};
+    ai.suggestTaskQuadrant.mockResolvedValue({urgent:true,important:true,review});
+    const {getByPlaceholderText,getByTestId,queryByTestId,findByText} = await render(<App />);
+    await findByText('Seed task');
+    await fireEvent.changeText(getByPlaceholderText('Tytuł zadania'), 'Rozmowa');
+    await fireEvent.press(getByTestId('suggest-task-button'));
+    await findByText(/Kto powinien/);
+    expect(getByTestId('new-task-urgent-switch').props.value).toBe(false);
+    await fireEvent.press(getByTestId('choose-priority-1'));
+    expect(ai.suggestTaskQuadrant).toHaveBeenCalledTimes(1);
+    expect(getByTestId('new-task-urgent-switch').props.value).toBe(true);
+    expect(getByTestId('new-task-important-switch').props.value).toBe(false);
+    expect(queryByTestId('choose-priority-1')).toBeNull();
+    await fireEvent.press(getByTestId('suggest-task-button'));
+    await fireEvent.changeText(getByPlaceholderText('Opis'), 'Nowa informacja');
+    expect(queryByTestId('choose-priority-0')).toBeNull();
+  });
+
+  it('sends a bounded description only for the specific contextual suggestion', async () => {
+    const { getByPlaceholderText, getByTestId, queryByTestId, findByText } = await render(<App />);
+    await findByText('Seed task');
+    expect(queryByTestId('suggest-context-button')).toBeNull();
+    await fireEvent.changeText(getByPlaceholderText('Tytuł zadania'), '  Opinia ');
+    await fireEvent.changeText(getByPlaceholderText('Opis'), '   ');
+    expect(queryByTestId('suggest-context-button')).toBeNull();
+    await fireEvent.changeText(getByPlaceholderText('Opis'), '  Tylko ja  ');
+    await fireEvent.press(getByTestId('suggest-task-button'));
+    await fireEvent.press(getByTestId('suggest-context-button'));
+    await fireEvent.press(getByTestId('suggest-task-button'));
+    expect(ai.suggestTaskQuadrant.mock.calls).toEqual([
+      ['Opinia'], ['Opinia\nContext: Tylko ja', true], ['Opinia'],
+    ]);
+    const long = '🌍'.repeat(600);
+    await fireEvent.changeText(getByPlaceholderText('Opis'), long);
+    await fireEvent.press(getByTestId('suggest-context-button'));
+    expect(ai.suggestTaskQuadrant).toHaveBeenLastCalledWith('Opinia\nContext: ' + '🌍'.repeat(484), true);
+    expect(getByPlaceholderText('Opis').props.value).toBe(long);
+  });
+
+  it('keeps a priority edited while a quick suggestion is pending', async () => {
+    let finish;
+    ai.suggestTaskQuadrant.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const { getByPlaceholderText, getByTestId, findByText } = await render(<App />);
+    await findByText('Seed task');
+    await fireEvent.changeText(getByPlaceholderText('Tytuł zadania'), 'Pilny termin');
+    await act(async () => { void fireEvent.press(getByTestId('suggest-task-button')); });
+    await fireEvent(getByTestId('new-task-urgent-switch'), 'valueChange', true);
+    await act(async () => finish({ urgent: false, important: false }));
+    expect(getByTestId('new-task-urgent-switch').props.value).toBe(true);
+  });
+
+  it('leaves the draft unchanged when a suggestion requires confirmation', async () => {
+    ai.suggestTaskQuadrant.mockResolvedValueOnce({ urgent: true, important: true, requiresConfirmation: true });
+    const { getByPlaceholderText, getByTestId, findByText } = await render(<App />);
+    await findByText('Seed task');
+    await fireEvent.changeText(getByPlaceholderText('Tytuł zadania'), 'Pilny termin');
+    await fireEvent.press(getByTestId('suggest-task-button'));
+    await findByText('Sprawdź priorytet. Sugestia AI jest niepewna.');
+    expect(getByTestId('new-task-urgent-switch').props.value).toBe(false);
+    expect(getByTestId('new-task-important-switch').props.value).toBe(false);
   });
 
   it('requests quick AI suggestions, toggles remote flags and changes language', async () => {

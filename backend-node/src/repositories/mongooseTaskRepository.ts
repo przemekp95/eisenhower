@@ -1,3 +1,4 @@
+import { enqueueCalendarTaskEvent, reviseUnboundCreation } from '../application/calendarTaskOutbox';
 import mongoose, { type QueryFilter } from 'mongoose';
 import {
   CreateOperation,
@@ -6,6 +7,7 @@ import {
   LifecycleTransitionResult,
   StoredTask,
   TaskPageCursor,
+  taskPage,
   TaskPayload,
   TaskDelegationAssignment,
   TaskDelegationStatus,
@@ -24,7 +26,6 @@ import {
   CalendarBindingModel,
   CalendarConnectionModel,
   CalendarDomainAuditModel,
-  CalendarOutboxModel,
 } from '../models/calendar';
 
 type PersistedTask = Omit<Task, 'lifecycleState'> & {
@@ -42,28 +43,6 @@ function revisionFilter(expectedRevision: number) {
     return { $or: [{ revision: 0 }, { revision: { $exists: false } }] };
   }
   return { revision: expectedRevision };
-}
-
-async function enqueueCalendarTaskEvent(
-  session: mongoose.ClientSession,
-  scope: TaskScope,
-  task: StoredTask,
-  type: 'event_create' | 'event_update' | 'event_delete',
-) {
-  await CalendarOutboxModel.create([{
-    eventId: `task:${task._id}:${type}:${task.revision}`,
-    ...scope,
-    aggregateId: task._id,
-    aggregateRevision: task.revision,
-    type,
-    payload: {
-      taskId: task._id,
-      title: task.title,
-      lifecycleState: task.lifecycleState,
-      schedule: task.schedule ?? null,
-    },
-    status: 'pending',
-  }], { session });
 }
 
 function toStoredTask(task: PersistedTask): StoredTask {
@@ -85,6 +64,39 @@ function toStoredTask(task: PersistedTask): StoredTask {
   };
 }
 
+async function readTaskPage(
+  scope: QueryFilter<Task>,
+  lifecycle: TaskLifecycleFilter,
+  limit: number,
+  cursor: TaskPageCursor | undefined,
+  order: 'createdAt' | 'delegation.statusUpdatedAt',
+) {
+  const constraints = [scope];
+  if (lifecycle === 'active') {
+    constraints.push({ $or: [{ lifecycleState: 'active' }, { lifecycleState: { $exists: false } }] });
+  } else if (lifecycle !== 'all') {
+    constraints.push({ lifecycleState: lifecycle });
+  }
+  if (cursor) {
+    constraints.push({
+      $or: [
+        { [order]: { $lt: cursor.orderedAt } },
+        { [order]: cursor.orderedAt, _id: { $lt: cursor.id } },
+      ],
+    });
+  }
+  const rows = await TaskModel.find({ $and: constraints })
+    .sort({ [order]: -1, _id: -1 })
+    .limit(limit + 1)
+    .batchSize(limit + 1)
+    .lean();
+  return taskPage(
+    rows.map(row => toStoredTask(row as PersistedTask)),
+    limit,
+    task => order === 'createdAt' ? task.createdAt : task.delegation!.statusUpdatedAt,
+  );
+}
+
 export class MongooseTaskRepository implements TaskRepository {
   async get(scope: TaskScope, id: string) {
     const task = await TaskModel.findOne({ _id: id, ...scope, deletedAt: { $exists: false } }).lean();
@@ -96,36 +108,9 @@ export class MongooseTaskRepository implements TaskRepository {
     cursor?: TaskPageCursor,
     lifecycle: TaskLifecycleFilter = 'active'
   ) {
-    const lifecycleScope: QueryFilter<Task> =
-      lifecycle === 'all'
-        ? {}
-        : lifecycle === 'active'
-          ? { $or: [{ lifecycleState: 'active' as const }, { lifecycleState: { $exists: false } }] }
-          : { lifecycleState: lifecycle };
-    const constraints: QueryFilter<Task>[] = [
-      { ...scope, deletedAt: { $exists: false } },
-      lifecycleScope,
-    ];
-    if (cursor) {
-      constraints.push({
-        $or: [
-          { createdAt: { $lt: cursor.createdAt } },
-          { createdAt: cursor.createdAt, _id: { $lt: cursor.id } },
-        ],
-      });
-    }
-    const filter: QueryFilter<Task> = { $and: constraints };
-    const page = await TaskModel.find(filter)
-      .sort({ createdAt: -1, _id: -1 })
-      .limit(limit + 1)
-      .lean();
-    const hasNextPage = page.length > limit;
-    return {
-      tasks: (hasNextPage ? page.slice(0, limit) : page).map((task) =>
-        toStoredTask(task as PersistedTask)
-      ),
-      hasNextPage,
-    };
+    return readTaskPage(
+      { ...scope, deletedAt: { $exists: false } }, lifecycle, limit, cursor, 'createdAt',
+    );
   }
 
   async create(
@@ -185,6 +170,7 @@ export class MongooseTaskRepository implements TaskRepository {
         stored = toStoredTask(task.toObject() as PersistedTask);
         const binding = await CalendarBindingModel.exists({ ...scope, taskId: id }).session(session);
         if (binding) await enqueueCalendarTaskEvent(session, scope, stored, 'event_update');
+        else await reviseUnboundCreation(session, scope, stored);
       });
       return stored;
     } finally { await session.endSession(); }
@@ -231,6 +217,10 @@ export class MongooseTaskRepository implements TaskRepository {
         if (binding) {
           const type = ['archived', 'trashed'].includes(stored.lifecycleState) ? 'event_delete' : 'event_update';
           await enqueueCalendarTaskEvent(session, scope, stored, type);
+        } else {
+          const restoreScheduled = action === 'restore' && !!stored.schedule
+            && !!await CalendarConnectionModel.exists({ ...scope, status: 'active' }).session(session);
+          await reviseUnboundCreation(session, scope, stored, restoreScheduled);
         }
       });
       return stored ? { status: 'updated', task: stored } : { status: 'revision_conflict' };
@@ -257,19 +247,12 @@ export class MongooseTaskRepository implements TaskRepository {
         if (!task) return;
         stored = toStoredTask(task.toObject() as PersistedTask);
         const binding = await CalendarBindingModel.exists({ ...scope, taskId: id }).session(session);
-        const connection = binding
-          ? null
-          : await CalendarConnectionModel.exists({ ...scope, status: 'active' }).session(session);
-        const eventType = schedule
-          ? binding
-            ? 'event_update'
-            : connection
-              ? 'event_create'
-              : null
-          : binding
-            ? 'event_delete'
-            : null;
-        if (eventType) await enqueueCalendarTaskEvent(session, scope, stored, eventType);
+        if (binding) {
+          await enqueueCalendarTaskEvent(session, scope, stored, schedule ? 'event_update' : 'event_delete');
+        } else {
+          const connected = !!schedule && !!await CalendarConnectionModel.exists({ ...scope, status: 'active' }).session(session);
+          await reviseUnboundCreation(session, scope, stored, connected);
+        }
         await CalendarDomainAuditModel.create([{
           eventId: `task:${id}:schedule:${stored.revision}`,
           ...scope,
@@ -290,28 +273,14 @@ export class MongooseTaskRepository implements TaskRepository {
   async listDelegated(
     scope: TaskPrincipalScope,
     limit: number,
-    lifecycle: TaskLifecycleFilter
+    lifecycle: TaskLifecycleFilter,
+    cursor?: TaskPageCursor,
   ) {
-    const lifecycleScope: QueryFilter<Task> =
-      lifecycle === 'all'
-        ? {}
-        : lifecycle === 'active'
-          ? { $or: [{ lifecycleState: 'active' as const }, { lifecycleState: { $exists: false } }] }
-          : { lifecycleState: lifecycle };
-    const tasks = await TaskModel.find({
-      $and: [
-        {
-          tenantId: scope.tenantId,
-          'delegation.assigneeUserId': scope.userId,
-          deletedAt: { $exists: false },
-        },
-        lifecycleScope,
-      ],
-    })
-      .sort({ 'delegation.statusUpdatedAt': -1, _id: -1 })
-      .limit(limit)
-      .lean();
-    return tasks.map((task) => toStoredTask(task as PersistedTask));
+    return readTaskPage({
+      tenantId: scope.tenantId,
+      'delegation.assigneeUserId': scope.userId,
+      deletedAt: { $exists: false },
+    }, lifecycle, limit, cursor, 'delegation.statusUpdatedAt');
   }
 
   async updateDelegation(

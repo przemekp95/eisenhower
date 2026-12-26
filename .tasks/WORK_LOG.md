@@ -6,6 +6,8 @@
 
 2026-12-26 — TASK-076. Check classifier head output on startup and restrict the Torch compatibility retry.
 
+2026-12-26 — TASK-075. Port task pages, priority review, opt-in context and mobile, calendar and OCR retry handling from the pre-v36 branches. Preserve dependency versions, the active RAG contract and existing gateway policy.
+
 2026-12-26 — TASK-073. Update ingestion to pypdf 7.4.2 and verify PDF inspection.
 
 2026-12-26 — TASK-072. Limit inference scraping to compatible provider deployments and retain the application targets and alert rules.

@@ -3,6 +3,7 @@ import type {
   CalendarConflictDto,
   CalendarDeletedBindingDto,
   CalendarStatusDto,
+  TaskDto,
 } from '@eisenhower/api-client';
 import {
   disconnectCalendar,
@@ -38,6 +39,7 @@ function safeGoogleAuthorizationUrl(value: string) {
 }
 
 interface Props {
+  activeTasks?: TaskDto[];
   pollIntervalMs?: number;
   maxPollAttempts?: number;
   navigate?: (url: string) => void;
@@ -47,6 +49,7 @@ export const DEFAULT_CALENDAR_POLL_INTERVAL_MS = 1_500;
 export const DEFAULT_CALENDAR_MAX_POLL_ATTEMPTS = 30;
 
 export default function CalendarSyncPanel({
+  activeTasks,
   pollIntervalMs = DEFAULT_CALENDAR_POLL_INTERVAL_MS,
   maxPollAttempts = DEFAULT_CALENDAR_MAX_POLL_ATTEMPTS,
   navigate = (url) => void window.open(url, '_self'),
@@ -394,7 +397,7 @@ export default function CalendarSyncPanel({
           ))}
         </div>
       ) : null}
-      {status?.status === 'connected' ? <CalendarEventManager /> : null}
+      {status?.status === 'connected' ? <CalendarEventManager activeTasks={activeTasks} /> : null}
     </section>
   );
 }
