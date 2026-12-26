@@ -45,6 +45,8 @@ export function loadGoogleCalendarConfig(env: NodeJS.ProcessEnv): GoogleCalendar
   return { watchCallbackUrls };
 }
 
+class GoogleEventNotFound extends Error {}
+
 export class GoogleCalendarHttpAdapter implements GoogleCalendarPort {
   private async request(url: string, init: RequestInit, attempt = 0): Promise<Response> {
     const response = await fetch(url, { ...init, signal: AbortSignal.timeout(10_000) });
@@ -208,6 +210,7 @@ export class GoogleCalendarHttpAdapter implements GoogleCalendarPort {
     const response = await this.request(url, {
       headers: { Authorization: `Bearer ${input.accessToken}` },
     });
+    if (response.status === 404) throw new GoogleEventNotFound('google_calendar_event_failed');
     if (!response.ok) throw new Error('google_calendar_event_failed');
     return this.eventCandidate(await response.json());
   }
@@ -453,14 +456,39 @@ export class GoogleCalendarService {
     }
     // A worker can lose its response after the provider has succeeded.
     if (event.providerReceipt) return event.providerReceipt as GoogleProviderResult & { connectionId: string };
-    if (event.replacement) return { superseded: true };
+    if (event.replacement && !event.creationTarget) return { superseded: true };
     const connection = await CalendarConnectionModel.findOne({ tenantId: event.tenantId, ownerId: event.ownerId, status: 'active' });
     if (!connection) throw new Error('calendar_connection_unavailable');
     const resolved = await this.resolveConnection(connection.id);
     const common = { accessToken: resolved.tokens.accessToken, calendarId: connection.calendarId, payload: event.payload };
     let result: GoogleProviderResult;
     if (event.type === 'event_create') {
-      result = await this.port.createEvent({ ...common, deterministicId: createHash('sha256').update(`eisenhower:${event.aggregateId}`).digest('hex').slice(0, 32) });
+      const deterministicId = createHash('sha256').update(`eisenhower:${event.aggregateId}`).digest('hex').slice(0, 32);
+      const target = createHash('sha256').update(JSON.stringify([
+        event.tenantId, event.ownerId, connection.id, connection.calendarId, resolved.tokens.googleSubject,
+      ])).digest('hex');
+      if (event.creationTarget) {
+        if (event.creationTarget !== target) throw new Error('calendar_creation_target_mismatch');
+        // A failed POST may have reached Google. Recover its identity and etag before
+        // acknowledgement decides whether the latest schedule needs an update or deletion.
+        try {
+          const existing = await this.port.getEvent({ ...common, providerEventId: deterministicId });
+          if (existing.id !== deterministicId || !existing.etag) throw new Error('calendar_event_mismatch');
+          result = { providerEventId: existing.id, providerEtag: existing.etag };
+        } catch (error) {
+          if (!(error instanceof GoogleEventNotFound)) throw error;
+          if (event.replacement) return { superseded: true };
+          result = await this.port.createEvent({ ...common, deterministicId });
+        }
+      } else {
+        const marked = await CalendarOutboxModel.updateOne(
+          { _id: event._id, status: event.status, leaseId: event.leaseId,
+            creationTarget: { $exists: false }, replacement: { $exists: false } },
+          { $set: { creationTarget: target } },
+        );
+        if (!marked.matchedCount) throw new Error('calendar_outbox_event_unavailable');
+        result = await this.port.createEvent({ ...common, deterministicId });
+      }
     } else {
       const binding = await CalendarBindingModel.findOne({ tenantId: event.tenantId, ownerId: event.ownerId, taskId: event.aggregateId });
       if (!binding || binding.connectionId.toString() !== connection.id) throw new Error('calendar_binding_unavailable');

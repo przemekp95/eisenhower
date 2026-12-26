@@ -36,7 +36,7 @@ Check the loaded head for four finite scores while keeping encoder loading lazy.
 Preserve current dependencies, test scoped task pagination and client behavior, and verify retry safety for calendar, OCR and mobile changes.
 
 ### Verification
-The shared client, web and mobile tests passed. MongoDB tests cover tenant isolation, one find per page and retries. The integrated gate and PostgreSQL checks remain separate.
+The shared client, web and mobile tests passed. MongoDB and PostgreSQL tests cover tenant isolation and one query per page. The calendar provider tests cover lost create responses, cleanup after schedule removal, mismatched calendars and IDs, and failed lookups. The integrated gate remains separate.
 
 ## TASK-073: Update pypdf for the ingestion worker
 

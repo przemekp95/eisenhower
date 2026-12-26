@@ -117,6 +117,92 @@ describe('Google Calendar provider boundary', () => {
     },
   );
 
+  it('recovers a lost Google create response before deleting the cleared schedule', async () => {
+    const client = providerApp();
+    const connection = await connect(false, client);
+    const scope = { tenantId: 'local', ownerId: 'local-user' };
+    const task = await TaskModel.create({ ...scope, title: 'Meeting' });
+    const repository = new MongooseTaskRepository();
+    await repository.updateSchedule(scope, task.id, 0, {
+      dueAt: new Date('2027-01-03T11:00:00Z'), timeZone: 'Europe/Warsaw',
+    });
+    const leased = (await post('/internal/calendar/outbox/claim', {}, client)).body;
+    const outbound = (eventId: string) => post('/internal/calendar/provider/outbound', { eventId }, client);
+    const ack = (lease: typeof leased, receipt: object) => post('/internal/calendar/outbox/acknowledge', {
+      eventId: lease.eventId, leaseId: lease.leaseId, delivered: true, ...receipt,
+    }, client);
+    let remoteId: string | undefined;
+    jest.spyOn(calendar, 'createEvent').mockImplementationOnce(async input => {
+      remoteId = String(input.deterministicId);
+      throw new Error('lost response after provider commit');
+    });
+    expect((await outbound(leased.eventId)).status).toBeGreaterThanOrEqual(400);
+    expect(remoteId).toMatch(/^[a-f0-9]{32}$/);
+    await repository.updateSchedule(scope, task.id, 1, null);
+    const recovered = await outbound(leased.eventId);
+    expect(recovered.body).toEqual({
+      connectionId: connection!.id, providerEventId: remoteId, providerEtag: 'etag-candidate',
+    });
+    expect((await ack(leased, recovered.body)).status).toBe(200);
+    const cleanup = (await post('/internal/calendar/outbox/claim', {}, client)).body;
+    expect(cleanup.type).toBe('event_delete');
+    expect((await ack(cleanup, (await outbound(cleanup.eventId)).body)).status).toBe(200);
+    expect(calendar.calls).toEqual(['get-event', 'delete'].map(kind => expect.objectContaining({
+      kind, calendarId: 'primary', providerEventId: remoteId, accessToken: 'access-secret',
+    })));
+    expect((await CalendarBindingModel.findOne({ ...scope, taskId: task.id }))?.providerDeletedAt).toBeDefined();
+  });
+
+  it('refuses to recover an uncertain create through a different calendar or a mismatched event', async () => {
+    const client = providerApp();
+    const connection = await connect(false, client);
+    const scope = { tenantId: 'local', ownerId: 'local-user' };
+    const task = await TaskModel.create({ ...scope, title: 'Meeting' });
+    const repository = new MongooseTaskRepository();
+    await repository.updateSchedule(scope, task.id, 0, {
+      dueAt: new Date('2027-01-03T11:00:00Z'), timeZone: 'Europe/Warsaw',
+    });
+    const { eventId } = (await post('/internal/calendar/outbox/claim', {}, client)).body;
+    const outbound = () => post('/internal/calendar/provider/outbound', { eventId }, client);
+    jest.spyOn(calendar, 'createEvent').mockRejectedValueOnce(new Error('timeout'));
+    expect((await outbound()).status).toBe(500);
+    await repository.updateSchedule(scope, task.id, 1, null);
+    await CalendarConnectionModel.updateOne({ _id: connection!._id }, { calendarId: 'another' });
+    expect((await outbound()).status).toBe(409);
+    expect(calendar.calls).toEqual([]);
+    await CalendarConnectionModel.updateOne({ _id: connection!._id }, { calendarId: 'primary' });
+    jest.spyOn(calendar, 'getEvent').mockImplementationOnce(async () => ({
+      id: 'foreign', etag: 'etag', title: 'Other', start: '', end: '', timeZone: 'UTC',
+    }));
+    expect((await outbound()).status).toBe(409);
+    expect(await CalendarBindingModel.countDocuments()).toBe(0);
+    expect((await CalendarOutboxModel.findOne({ eventId }))?.providerReceipt).toBeUndefined();
+  });
+
+  it('only treats a confirmed missing event as absent after a failed POST', async () => {
+    const client = providerApp();
+    await connect(false, client);
+    const scope = { tenantId: 'local', ownerId: 'local-user' };
+    const task = await TaskModel.create({ ...scope, title: 'Meeting' });
+    const repository = new MongooseTaskRepository();
+    await repository.updateSchedule(scope, task.id, 0, {
+      dueAt: new Date('2027-01-03T11:00:00Z'), timeZone: 'Europe/Warsaw',
+    });
+    const { eventId } = (await post('/internal/calendar/outbox/claim', {}, client)).body;
+    const outbound = () => post('/internal/calendar/provider/outbound', { eventId }, client);
+    jest.spyOn(calendar, 'createEvent').mockRejectedValueOnce(new Error('timeout'));
+    expect((await outbound()).status).toBe(500);
+    await repository.updateSchedule(scope, task.id, 1, null);
+    const adapter = new GoogleCalendarHttpAdapter();
+    jest.spyOn(calendar, 'getEvent').mockImplementation(input => adapter.getEvent(input));
+    jest.spyOn(global, 'fetch')
+      .mockResolvedValueOnce(new Response('', { status: 403 }))
+      .mockResolvedValueOnce(new Response('', { status: 404 }));
+    expect((await outbound()).status).toBe(500);
+    expect((await outbound()).body).toEqual({ superseded: true });
+    expect(calendar.calls).toEqual([]);
+  });
+
   it('resolves an outbox event through its own OAuth grant and returns no tokens', async () => {
     const connection = await connect();
     const status = await request(app).get('/calendar/status').set('Authorization', 'Bearer test-api-token');
