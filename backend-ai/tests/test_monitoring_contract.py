@@ -6,15 +6,34 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_prometheus_scrapes_the_real_private_inference_service():
+def test_prometheus_default_scrapes_only_application_services():
   config = yaml.safe_load((ROOT / "monitoring" / "prometheus.yml").read_text())
   jobs = {item["job_name"]: item for item in config["scrape_configs"]}
 
   assert jobs["prometheus"]["static_configs"] == [{"targets": ["localhost:9090"]}]
   assert jobs["prometheus"]["metrics_path"] == "/admin/prometheus/metrics"
   assert jobs["eisenhower-ai"]["static_configs"] == [{"targets": ["ai-service:8000"]}]
-  assert jobs["inference"]["static_configs"] == [{"targets": ["inference:8000"]}]
+  assert jobs["qdrant"]["static_configs"] == [{"targets": ["qdrant:6333"]}]
+  assert "inference" not in jobs
+  assert all(
+    "inference:8000" not in group["targets"]
+    for job in jobs.values() for group in job.get("static_configs", [])
+  )
   assert config["rule_files"] == ["alert_rules.yml"]
+
+
+def test_inference_scrape_is_loaded_only_from_the_provider_mount():
+  config = yaml.safe_load((ROOT / "monitoring/prometheus.yml").read_text())
+  overlay = yaml.safe_load((ROOT / "deploy/inference/compose.metrics.yaml").read_text())
+  mount, = overlay["services"]["prometheus"]["volumes"]
+  source, destination, mode = mount.split(":")
+  assert mode == "ro"
+  assert any(Path(destination).match(pattern) for pattern in config["scrape_config_files"])
+  default = yaml.safe_load((ROOT / "compose.yaml").read_text())
+  assert all(destination not in item for item in default["services"]["prometheus"]["volumes"])
+  job, = yaml.safe_load((ROOT / source).read_text())["scrape_configs"]
+  assert job["job_name"] == "inference"
+  assert job["static_configs"] == [{"targets": ["inference:8000"]}]
 
 
 def test_alerts_use_real_inference_job_and_cover_worker_heartbeat():

@@ -1,5 +1,25 @@
 # Done
 
+## TASK-073: Update pypdf for the ingestion worker
+
+### Plan
+Pin pypdf 7.4.2 and check PDF extraction, dependency consistency and CI.
+
+### Verification
+Confirmed the pin test failed before the update. Checked PDF inspection and pip dependency consistency with 7.4.2 installed.
+
+---
+
+## TASK-072: Scope Prometheus scraping to the deployed provider
+
+### Plan
+Keep the default targets and load the optional scrape file for the port 8000 provider.
+
+### Verification
+Checked both configurations with promtool and isolated Prometheus instances. Verified the default deployment and rollback omit the metrics overlay.
+
+---
+
 ## TASK-071: Resolve Node and Python dependency findings across CI
 
 ### Plan

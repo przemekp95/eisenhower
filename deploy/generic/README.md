@@ -5,6 +5,12 @@
 canonical `compose.yaml`, forces `APP_ENV=production` and `AUTH_MODE=oidc`, and
 verifies the running OCI revision labels before recording the active manifest.
 
+Prometheus scrapes itself, the AI service and Qdrant by default. The deployment
+adapter adds `deploy/inference/compose.metrics.yaml` for the legacy AMD generator
+that serves metrics at `inference:8000/metrics`. Gufo uses a different port.
+For a manually composed vLLM stack, include the metrics overlay only when
+that endpoint is available on the application network.
+
 The target host must provide a private environment file and an explicit
 `.eisenhower-deployment` ownership marker. Passing a third
 `PRIVATE_RAG_ACTIVATION_RECEIPT` enables the private AMD provider profile.
