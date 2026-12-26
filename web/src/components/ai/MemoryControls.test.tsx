@@ -189,7 +189,7 @@ describe('MemoryControls', () => {
           created_at: '2026-08-17T00:00:00Z',
           updated_at: '2026-08-17T00:00:00Z',
           expires_at: '2026-09-17T00:00:00Z',
-          status: 'revoked',
+          status: 'consent_revoked',
           supersedes_id: null,
           superseded_by_id: null,
           consent_action: 'revoke',

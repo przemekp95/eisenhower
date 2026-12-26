@@ -491,10 +491,16 @@ class LocalMiniLMClassifier:
     head = self._build_head(embedding_dim)
     try:
       state = torch.load(self.head_path, map_location="cpu", weights_only=True)
-    except TypeError:
+    except TypeError as issue:
+      if "weights_only" not in str(issue):
+        raise
       state = torch.load(self.head_path, map_location="cpu")
     head.load_state_dict(state)
     head.eval()
+    # Exercise the head without loading the encoder into the startup memory budget.
+    scores = self._logits_for_head(head, [[0.0] * embedding_dim])
+    if len(scores) != 1 or len(scores[0]) != len(QUADRANT_NAMES) or not all(map(math.isfinite, scores[0])):
+      raise ModelNotReadyError("Invalid classifier startup prediction.")
     self._head = head
     self._temperature = float(metadata.get("temperature", 1.0))
     self._calibration_fitted = bool(metadata.get("confidence_calibrated", False))

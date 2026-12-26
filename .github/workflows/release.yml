@@ -173,10 +173,13 @@ jobs:
 
       - name: Scan complete image for vulnerabilities
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           image_ref="${DOCKER_HUB_USERNAME}/${{ matrix.tag }}:${RELEASE_SHA}"
           mkdir -p release-security "$RUNNER_TEMP/trivy-cache"
+          status=0
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock:ro \
             -v "$RUNNER_TEMP/trivy-cache:/root/.cache/" \
@@ -184,11 +187,26 @@ jobs:
             "$TRIVY_IMAGE" image \
             --timeout 15m \
             --scanners vuln \
-            --severity LOW,MEDIUM,HIGH,CRITICAL \
-            --exit-code 1 \
+            --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL \
+            --exit-code 42 \
             --format json \
             --output "/evidence/${{ matrix.name }}-${RELEASE_SHA}.trivy.json" \
-            "$image_ref"
+            "$image_ref" || status=$?
+          if [ "$status" = 42 ]; then
+            node .github/scripts/release-image-policy.mjs \
+              "release-security/${{ matrix.name }}-${RELEASE_SHA}.trivy.json" "$image_ref" "${{ matrix.name }}"
+          else
+            exit "$status"
+          fi
+
+      - name: Preserve failed scan evidence
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: failed-scan-${{ matrix.name }}-${{ github.run_attempt }}
+          path: release-security/*.trivy.json
+          retention-days: 3
+          if-no-files-found: warn
 
       - name: Generate image SBOM
         if: ${{ always() && steps.build.outcome == 'success' }}
@@ -273,6 +291,12 @@ jobs:
       DOCKER_HUB_USERNAME: ${{ secrets.DOCKER_HUB_USERNAME }}
       DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
     steps:
+      - name: Checkout release policy at the scanned SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+
       - name: Download every scanned image candidate
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -287,6 +311,8 @@ jobs:
           password: ${{ env.DOCKER_HUB_TOKEN }}
 
       - name: Publish scanned images and bind registry digests
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -302,6 +328,10 @@ jobs:
             test -s "$sbom"
             docker load --input "$archive"
             tag="${DOCKER_HUB_USERNAME}/${repository}:${RELEASE_SHA}"
+            findings=$(jq -er 'select(.SchemaVersion == 2) | [.Results[]?.Vulnerabilities[]?] | length' "$trivy")
+            if [ "$findings" -gt 0 ]; then
+              node .github/scripts/release-image-policy.mjs "$trivy" "$tag" "$name"
+            fi
             docker push "$tag"
             digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")"
             test -n "$digest"

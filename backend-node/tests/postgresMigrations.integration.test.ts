@@ -57,7 +57,11 @@ describeIfPostgres('PostgreSQL deployment migrations', () => {
     const migrated = await databaseAdmin.query(
       'SELECT migration_name FROM _eisenhower_migrations ORDER BY migration_name',
     );
-    expect(migrated.rows).toHaveLength(1);
+    expect(migrated.rows).toHaveLength(2);
+    const index = await databaseAdmin.query(
+      "SELECT indexname FROM pg_indexes WHERE tablename = 'tasks' AND indexname = 'tasks_delegated_page_idx'",
+    );
+    expect(index.rowCount).toBe(1);
     await databaseAdmin.end();
   });
 });
