@@ -11,6 +11,15 @@ Ran the pinned policy against the repository and confirmed weekly GitHub Actions
 
 ---
 
+## TASK-076: Verify classifier head before readiness
+
+Check the loaded head for four finite scores while keeping encoder loading lazy. Preserve the approved artifact and thresholds. Restrict the legacy Torch retry to errors mentioning weights_only.
+
+### Verification
+48 classifier and evaluation tests passed. Pylint scored 10/10 for local_model.py.
+
+---
+
 ## TASK-073: Update pypdf for the ingestion worker
 
 ### Plan

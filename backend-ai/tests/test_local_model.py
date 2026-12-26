@@ -2,6 +2,7 @@ from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import math
+import pytest
 
 from app.config import Settings
 from app.local_model import (
@@ -666,3 +667,42 @@ def test_production_profile_rejects_self_declared_development_evaluation(tmp_pat
     assert "quality gate" in str(issue)
   else:
     raise AssertionError("Development evaluation must not promote production artifacts")
+
+
+def test_startup_keeps_encoder_lazy(tmp_path):
+  settings = build_settings(tmp_path)
+  LocalMiniLMClassifier(settings=settings, encoder=FakeEncoder()).train(records())
+  encoder = FakeEncoder()
+  model = LocalMiniLMClassifier(settings=settings, encoder=encoder)
+  model.ensure_ready(records())
+  assert model.status()["ready"]
+  assert not encoder.calls
+
+
+def test_startup_does_not_retry_unrelated_torch_load_errors(tmp_path, monkeypatch):
+  import torch
+  settings = build_settings(tmp_path)
+  LocalMiniLMClassifier(settings=settings, encoder=FakeEncoder()).train(records())
+  model = LocalMiniLMClassifier(settings=settings, encoder=FakeEncoder())
+  attempts = []
+
+  def invalid_load(*args, **kwargs):
+    attempts.append(kwargs.get("weights_only"))
+    raise TypeError("invalid metadata")
+
+  monkeypatch.setattr(torch, "load", invalid_load)
+  with pytest.raises(ModelNotReadyError, match="invalid metadata"):
+    model.ensure_ready(records())
+  assert attempts == [True]
+  assert not model.status()["ready"]
+
+
+@pytest.mark.parametrize("scores", [[], [[0, 0, 0]], [[0, 0, 0, math.nan]], [[0, 0, 0, math.inf]]])
+def test_startup_rejects_invalid_classifier_scores(tmp_path, monkeypatch, scores):
+  settings = build_settings(tmp_path)
+  LocalMiniLMClassifier(settings=settings, encoder=FakeEncoder()).train(records())
+  model = LocalMiniLMClassifier(settings=settings, encoder=FakeEncoder())
+  monkeypatch.setattr(model, "_logits_for_head", lambda *_: scores)
+  with pytest.raises(ModelNotReadyError, match="Invalid classifier startup prediction"):
+    model.ensure_ready(records())
+  assert not model.status()["ready"]
