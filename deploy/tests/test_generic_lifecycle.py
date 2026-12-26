@@ -87,6 +87,7 @@ def test_failed_rollout_executes_previous_manifest_rollback(tmp_path):
   assert f"RELEASE_SHA={'2' * 40}" in log
   assert f"RELEASE_SHA={'1' * 40}" in log
   assert "--profile n8n" not in log
+  assert "compose.metrics.yaml" not in log
   assert not (host / ".deploy" / "active-n8n-profile").exists()
 
 

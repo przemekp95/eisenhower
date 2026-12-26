@@ -1,0 +1,4 @@
+services:
+  prometheus:
+    volumes:
+      - ./monitoring/provider-inference.yml:/etc/prometheus/provider-inference.yml:ro
