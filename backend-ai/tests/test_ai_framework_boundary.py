@@ -29,8 +29,7 @@ def test_standard_dev_dependencies_do_not_install_experimental_frameworks():
 def test_ingest_uses_the_patched_pypdf_release():
   requirements = ROOT.joinpath("requirements-ingest.txt").read_text(encoding="utf-8")
 
-  assert "pypdf==6.21.4" in requirements
-  assert "pypdf==6.16.0" not in requirements
+  assert "pypdf==7.4.2" in requirements.splitlines()
 
 
 def test_experimental_langchain_core_is_pinned_outside_known_vulnerable_ranges():

@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-26 — TASK-073. Update ingestion to pypdf 7.4.2 and verify PDF inspection.
+
 2026-12-26 — TASK-072. Limit inference scraping to compatible provider deployments and retain the application targets and alert rules.
 
 2026-12-22 — TASK-071. Update mysql2, parse5 and plist for the Node builds and pin Transformers 5.25.0 across CPU and ROCm manifests. Strip Pillow ImageMath and guard the scoped CVE-2026-137940 exception through December 31. Reserve TASK-070 for the independent worker change in #417.
