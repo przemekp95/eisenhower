@@ -63,6 +63,9 @@ build_release_env "$manifest_path" "$generated_env"
 compose=(docker compose --project-directory "$deploy_root" --env-file "$generated_env" -f "$deploy_root/compose.yaml")
 if [ -n "$activation_receipt" ]; then
   compose+=(-f "$deploy_root/deploy/inference/compose.amd.yaml" --profile inference-amd)
+  if ! "$gufo"; then
+    compose+=(-f "$deploy_root/deploy/inference/compose.metrics.yaml")
+  fi
 fi
 if "$gufo"; then
   require_digest "$manifest_path" "$generated_env" backend-ai-gufo-rocm AMD_GUFO_IMAGE

@@ -1,5 +1,15 @@
 # Done
 
+## TASK-072: Scope Prometheus scraping to the deployed provider
+
+### Plan
+Keep the default targets and load the optional scrape file for the port 8000 provider.
+
+### Verification
+Checked both configurations with promtool and isolated Prometheus instances. Verified the default deployment and rollback omit the metrics overlay.
+
+---
+
 ## TASK-071: Resolve Node and Python dependency findings across CI
 
 ### Plan
