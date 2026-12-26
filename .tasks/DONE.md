@@ -1,5 +1,16 @@
 # Done
 
+## TASK-074: Check GitHub configuration with the shared policy workflow
+**Priority:** P1 | **Tags:** ci-cd
+
+Add read-only validation for GitHub configuration changes.
+
+### Verification
+
+Ran the pinned policy against the repository and confirmed weekly GitHub Actions updates still target dev. The pipeline gate passed all 57 tests.
+
+---
+
 ## TASK-073: Update pypdf for the ingestion worker
 
 ### Plan

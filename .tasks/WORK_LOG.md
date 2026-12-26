@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-26 — TASK-074: Integrated the read-only shared CI policy from #401 and verified the pinned checker and pipeline contracts.
+
 2026-12-26 — TASK-073. Update ingestion to pypdf 7.4.2 and verify PDF inspection.
 
 2026-12-26 — TASK-072. Limit inference scraping to compatible provider deployments and retain the application targets and alert rules.
