@@ -182,6 +182,8 @@ function AppContent() {
   const [taskView, setTaskView] = useState<TaskView>('owned');
   const [activeSection, setActiveSection] = useState<AppSection>('tasks');
 
+  const activeScope = useRef<string | null>(null);
+  const pendingWrites = useRef<Set<string> | null>(null);
   const currentLoad = useRef<AbortController | null>(null);
   const loadTasks = async (
     filter: TaskLifecycleFilter = lifecycleFilter,
@@ -190,7 +192,12 @@ function AppContent() {
     currentLoad.current?.abort();
     currentLoad.current = new AbortController();
     const { signal } = currentLoad.current;
-    setTasks([]);
+    const scope = JSON.stringify([view, filter]);
+    const refreshing = activeScope.current === scope;
+    activeScope.current = scope;
+    const writes = new Set<string>();
+    pendingWrites.current = writes;
+    if (!refreshing) setTasks([]);
     setLoadState('loading');
     setLoadError('');
     try {
@@ -206,20 +213,36 @@ function AppContent() {
       const nextTasks = await list(filter, {
         signal,
         onPage(page, hasMore) {
-          if (signal.aborted || !hasMore) return;
+          if (signal.aborted || refreshing || !hasMore) return;
           append(page);
           received += page.length;
         },
       });
       if (signal.aborted) return;
-      append(nextTasks.slice(received));
+      if (refreshing) {
+        // Keep the previous board until the whole refresh succeeds. A newer
+        // write (including a deletion) wins over this request's snapshot.
+        setTasks((current) => [
+          ...current.filter((task) => writes.has(task._id)),
+          ...nextTasks.filter((task) => !writes.has(task._id)),
+        ]);
+      } else {
+        append(nextTasks.slice(received));
+      }
       setLastSyncedAt(new Date());
       setLoadState('ready');
     } catch (issue) {
       if (signal.aborted) return;
+      const status = (issue as RequestError | null)?.status;
+      if (status === 401 || status === 403) {
+        activeScope.current = null;
+        setTasks([]);
+      }
       const message = safeMessage(issue, 'load', t);
       setLoadError(message);
       setLoadState(message === t('status.offline') ? 'offline' : 'error');
+    } finally {
+      if (pendingWrites.current === writes) pendingWrites.current = null;
     }
   };
 
@@ -245,9 +268,10 @@ function AppContent() {
 
   const handleAddTask = async (task: TaskInput, idempotencyKey?: string) => {
     try {
-      const scope = currentLoad.current;
+      const scope = activeScope.current;
       const created = await createTask(task, idempotencyKey);
-      if (scope !== currentLoad.current) return;
+      if (scope !== activeScope.current) return;
+      pendingWrites.current?.add(created._id);
       setTasks((current) => [created, ...current.filter((row) => row._id !== created._id)]);
       setLastSyncedAt(new Date());
     } catch (issue) {
@@ -259,6 +283,7 @@ function AppContent() {
     try {
       const revision = tasks.find((task) => task._id === id)?.revision;
       const updated = await updateTask(id, patch, revision);
+      pendingWrites.current?.add(id);
       setTasks((current) => replaceTaskById(current, id, updated));
       setLastSyncedAt(new Date());
     } catch (issue) {
@@ -270,6 +295,7 @@ function AppContent() {
     try {
       const revision = tasks.find((task) => task._id === id)?.revision;
       await deleteTask(id, revision);
+      pendingWrites.current?.add(id);
       setTasks((current) => current.filter((task) => task._id !== id));
       setLastSyncedAt(new Date());
     } catch (issue) {
@@ -281,6 +307,7 @@ function AppContent() {
     try {
       const revision = tasks.find((task) => task._id === id)?.revision;
       const updated = await transitionTaskLifecycle(id, action, revision);
+      pendingWrites.current?.add(id);
       setTasks((current) => {
         if (lifecycleFilter !== 'all' && updated.lifecycleState !== lifecycleFilter) {
           return current.filter((task) => task._id !== id);
@@ -297,6 +324,7 @@ function AppContent() {
     try {
       const revision = tasks.find((task) => task._id === id)?.revision;
       const updated = await updateTaskSchedule(id, schedule, revision);
+      pendingWrites.current?.add(id);
       setTasks((current) => replaceTaskById(current, id, updated));
       setLastSyncedAt(new Date());
     } catch (issue) {
@@ -311,6 +339,7 @@ function AppContent() {
     try {
       const revision = tasks.find((task) => task._id === id)?.revision;
       const updated = await updateTaskDelegation(id, delegation, revision);
+      pendingWrites.current?.add(id);
       setTasks((current) => replaceTaskById(current, id, updated));
       setLastSyncedAt(new Date());
     } catch (issue) {
@@ -322,6 +351,7 @@ function AppContent() {
     try {
       const revision = tasks.find((task) => task._id === id)?.revision;
       const updated = await transitionTaskDelegation(id, status, revision);
+      pendingWrites.current?.add(id);
       setTasks((current) => replaceTaskById(current, id, updated));
       setLastSyncedAt(new Date());
     } catch (issue) {

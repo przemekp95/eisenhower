@@ -429,6 +429,68 @@ describe('App', () => {
     await act(async () => cancel(new Error('abort')));
   });
 
+  it('keeps loaded tasks if a refresh fails and replaces them on success', async () => {
+    render(<App />);
+    await screen.findByText('Existing task');
+    mockedApi.getTasks.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    fireEvent(window, new Event('online'));
+    await screen.findByRole('alert');
+    expect(screen.getByText('Existing task')).toBeVisible();
+    mockedApi.getTasks.mockResolvedValueOnce([]);
+    fireEvent(window, new Event('online'));
+    await screen.findByText('board-ready');
+    expect(screen.queryByText('Existing task')).toBeNull();
+  });
+
+  it.each([true, false])('keeps creates across refresh, save first: %s', async (saveFirst) => {
+    let save!: (task: typeof initialTask) => void;
+    let refresh!: (tasks: (typeof initialTask)[]) => void;
+    mockedApi.createTask.mockReturnValueOnce(
+      new Promise((resolve) => {
+        save = resolve;
+      })
+    );
+    render(<App />);
+    await screen.findByText('Existing task');
+    fireEvent.click(screen.getByText('test-add'));
+    mockedApi.getTasks.mockReturnValueOnce(
+      new Promise((resolve) => {
+        refresh = resolve;
+      })
+    );
+    fireEvent(window, new Event('online'));
+    const created = { ...initialTask, _id: '2', title: 'Saved during refresh' };
+    if (saveFirst) await act(async () => save(created));
+    await act(async () => refresh([initialTask]));
+    if (!saveFirst) await act(async () => save(created));
+    expect(screen.getByText('Saved during refresh')).toBeVisible();
+  });
+
+  it('clears loaded tasks when the refreshed scope is no longer authorized', async () => {
+    render(<App />);
+    await screen.findByText('Existing task');
+    mockedApi.getTasks.mockRejectedValueOnce(Object.assign(new Error(), { status: 403 }));
+    fireEvent(window, new Event('online'));
+    await screen.findByRole('alert');
+    expect(screen.queryByText('Existing task')).toBeNull();
+  });
+
+  it('does not revive a task deleted during a refresh', async () => {
+    render(<App />);
+    await screen.findByText('Existing task');
+    let refresh!: (tasks: (typeof initialTask)[]) => void;
+    mockedApi.getTasks.mockReturnValueOnce(
+      new Promise((resolve) => {
+        refresh = resolve;
+      })
+    );
+    fireEvent(window, new Event('online'));
+    fireEvent.click(screen.getByText('test-delete'));
+    await waitFor(() => expect(screen.queryByText('Existing task')).toBeNull());
+    await act(async () => refresh([initialTask]));
+    expect(screen.queryByText('Existing task')).toBeNull();
+  });
+
   it('does not insert a late owned creation into delegated tasks', async () => {
     let save!: (task: typeof initialTask) => void;
     mockedApi.createTask.mockReturnValueOnce(
