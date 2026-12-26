@@ -4,7 +4,7 @@
   "upgradeChecks": ["3.0"],
   "readmeAttribution": true,
   "idPrefix": "TASK",
-  "nextId": 77,
+  "nextId": 78,
   "states": {
     "Backlog": "BACKLOG.md",
     "Next": "NEXT.md",

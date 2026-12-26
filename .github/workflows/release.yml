@@ -173,10 +173,13 @@ jobs:
 
       - name: Scan complete image for vulnerabilities
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           image_ref="${DOCKER_HUB_USERNAME}/${{ matrix.tag }}:${RELEASE_SHA}"
           mkdir -p release-security "$RUNNER_TEMP/trivy-cache"
+          status=0
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock:ro \
             -v "$RUNNER_TEMP/trivy-cache:/root/.cache/" \
@@ -185,10 +188,25 @@ jobs:
             --timeout 15m \
             --scanners vuln \
             --severity LOW,MEDIUM,HIGH,CRITICAL \
-            --exit-code 1 \
+            --exit-code 42 \
             --format json \
             --output "/evidence/${{ matrix.name }}-${RELEASE_SHA}.trivy.json" \
-            "$image_ref"
+            "$image_ref" || status=$?
+          if [ "$status" = 42 ]; then
+            node .github/scripts/release-image-policy.mjs \
+              "release-security/${{ matrix.name }}-${RELEASE_SHA}.trivy.json" "$image_ref" "${{ matrix.name }}"
+          else
+            exit "$status"
+          fi
+
+      - name: Preserve failed scan evidence
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: failed-scan-${{ matrix.name }}-${{ github.run_attempt }}
+          path: release-security/*.trivy.json
+          retention-days: 3
+          if-no-files-found: warn
 
       - name: Generate image SBOM
         if: ${{ always() && steps.build.outcome == 'success' }}

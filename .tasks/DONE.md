@@ -1,5 +1,15 @@
 # Done
 
+## TASK-077: Verify the scoped Pillow mitigation on release images
+
+### Release conditions
+Keep the full scan report, fail on all other findings and verify the owner-approved ImageMath removal, advisory and expiry on each affected image.
+
+### Verification
+58 pipeline tests passed, including denial of other findings, a fix, missing proof and expiry. The actual release requires the same checks against the final images.
+
+---
+
 ## TASK-074: Check GitHub configuration with the shared policy workflow
 **Priority:** P1 | **Tags:** ci-cd
 

@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-26 — TASK-077. Apply the owner-approved CVE-2026-137940 exception through 2026-12-31 23:00 UTC only for stripped Pillow 13.0.0 without a released fix. Preserve failed scan evidence.
+
 2026-12-26 — TASK-074: Integrated the read-only shared CI policy from #401 and verified the pinned checker and pipeline contracts.
 
 2026-12-26 — TASK-076. Check classifier head output on startup and restrict the Torch compatibility retry.
