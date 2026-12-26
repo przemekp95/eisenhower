@@ -1,3 +1,4 @@
+import { createApp } from '../src/app';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { PrismaTaskRepository } from '../src/repositories/prismaTaskRepository';
@@ -8,9 +9,15 @@ const describePostgres = databaseUrl ? describe : describe.skip;
 describePostgres('PrismaTaskRepository on PostgreSQL', () => {
   let prisma: PrismaClient;
   let repository: PrismaTaskRepository;
+  const queries: string[] = [];
 
   beforeAll(async () => {
-    prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl! }) });
+    const client = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: databaseUrl! }),
+      log: [{ level: 'query', emit: 'event' }],
+    });
+    client.$on('query', event => queries.push(event.query));
+    prisma = client;
     repository = new PrismaTaskRepository(prisma);
   });
 
@@ -105,11 +112,10 @@ describePostgres('PrismaTaskRepository on PostgreSQL', () => {
     await prisma.task.updateMany({ where: { id: { in: ids } }, data: { createdAt: sameTimestamp } });
     const firstPage = await repository.listPage(scope, 2, undefined, 'active');
     expect(firstPage.tasks.map((task) => task._id)).toEqual([...ids].sort().reverse().slice(0, 2));
-    expect(firstPage.hasNextPage).toBe(true);
-    const last = firstPage.tasks[1];
-    const secondPage = await repository.listPage(scope, 2, { createdAt: last.createdAt, id: last._id }, 'active');
+    expect(firstPage.nextCursor).toBeDefined();
+    const secondPage = await repository.listPage(scope, 2, firstPage.nextCursor, 'active');
     expect(secondPage.tasks.map((task) => task._id)).toEqual([...ids].sort().reverse().slice(2));
-    expect(secondPage.hasNextPage).toBe(false);
+    expect(secondPage.nextCursor).toBeUndefined();
   });
 
   it('round-trips schedules and enforces delegated-user transitions', async () => {
@@ -127,12 +133,60 @@ describePostgres('PrismaTaskRepository on PostgreSQL', () => {
     })).resolves.toMatchObject({ delegation: { status: 'offered', assigneeUserId: 'owner-b' }, revision: 2 });
     await expect(repository.listDelegated(
       { tenantId: 'tenant-a', userId: 'owner-b' }, 10, 'active'
-    )).resolves.toHaveLength(1);
+    )).resolves.toMatchObject({ tasks: [{ _id: created.task._id }] });
     await expect(repository.transitionDelegation(
       { tenantId: 'tenant-a', userId: 'owner-b' }, created.task._id, 2, 'accepted'
     )).resolves.toMatchObject({ status: 'updated', task: { delegation: { status: 'accepted' }, revision: 3 } });
     await expect(repository.transitionDelegation(
       { tenantId: 'tenant-b', userId: 'owner-b' }, created.task._id, 3, 'in_progress'
     )).resolves.toEqual({ status: 'not_found' });
+  });
+
+  it.each(['/tasks', '/tasks/delegated'])('paginates %s in one SQL request per HTTP page', async path => {
+    const app = await createApp({ taskRepository: repository, calendarEnabled: false });
+    const date = new Date('2026-09-10T12:00:00Z');
+    const rows = Array.from({ length: 250 }, (_, i) => ({
+      id: i.toString(16).padStart(24, '0'), title: String(i),
+      tenantId: 'local', ownerId: 'local-user', important: true, urgent: false,
+      createdAt: date, updatedAt: i === 0 ? new Date(date.getTime() + 1000) : date,
+      delegation: {
+        assigneeUserId: 'local-user', displayLabel: 'Pat', handoffNote: '', status: 'offered',
+        offeredAt: date.toISOString(), statusUpdatedAt: date.toISOString(),
+      },
+    }));
+    async function read(cursor?: string) {
+      queries.length = 0;
+      const response = await app.inject({
+        method: 'GET', url: path + '?limit=200' + (cursor ? '&cursor=' + cursor : ''),
+        headers: { authorization: 'Bearer test-api-token' },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(queries).toHaveLength(1);
+      return response;
+    }
+
+    try {
+      await prisma.task.createMany({ data: rows.slice(0, 5) });
+      const small = await read();
+      expect(small.json()).toHaveLength(5);
+      expect(small.headers.link).toBeUndefined();
+      await prisma.task.createMany({ data: [
+        ...rows.slice(5),
+        { ...rows[0], id: 'a'.repeat(24), tenantId: 'other' },
+        { ...rows[0], id: 'b'.repeat(24), deletedAt: date },
+        { ...rows[0], id: 'c'.repeat(24), lifecycleState: 'completed' },
+        { ...rows[0], id: 'd'.repeat(24), ownerId: 'other', delegation: { ...rows[0].delegation, assigneeUserId: 'other' } },
+      ] });
+      const first = await read();
+      expect(first.json()).toHaveLength(200);
+      expect(first.headers['x-next-cursor']).toBeDefined();
+      const last = await read(String(first.headers['x-next-cursor']));
+      expect(last.headers.link).toBeUndefined();
+      const expected = rows.map(row => row.title).reverse();
+      if (path === '/tasks/delegated') expected.unshift(expected.pop()!);
+      expect([...first.json(), ...last.json()].map(task => task.title)).toEqual(expected);
+    } finally {
+      await app.close();
+    }
   });
 });

@@ -33,6 +33,8 @@ function AuthenticatedApp() {
     handleResolveConflict,
     handleSchedule,
     handleSuggest,
+    choosePriority,
+    review,
     handleToggle,
     importScannedTasks,
     language,
@@ -478,6 +480,8 @@ function AuthenticatedApp() {
           onChangeTask={updateTaskDraftField}
           onAddTask={handleAddTask}
           onSuggest={handleSuggest}
+          review={review}
+          onChoose={choosePriority}
           onScan={() => {
             openAITools('ocr');
           }}

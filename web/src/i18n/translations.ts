@@ -213,6 +213,9 @@ export const translations = {
     'ai.summary.batch': 'Bulk review processed {count} tasks.',
     'ai.analysis.run': 'Get a task suggestion',
     'ai.analysis.running': 'Running analysis...',
+    'ai.analysis.uncertain':
+      'Low confidence. Review urgency and importance manually. Your choices are unchanged.',
+    'form.precedent': 'A matching task on this board is in “{quadrant}”.',
     'ai.analysis.failed': 'Analysis failed',
     'ai.analysis.timeout': 'The suggestion took too long and was stopped.',
     'ai.analysis.unavailable': 'This suggestion is currently unavailable.',
@@ -224,8 +227,29 @@ export const translations = {
     'ai.analysis.addFailed': 'Adding to matrix failed',
     'ai.analysis.suggestedQuadrant': 'Suggested quadrant: {quadrant}',
     'ai.priority.title': 'Task priority',
+    'ai.priority.soon': 'Due within 24 hours. Check whether you need to act now.',
+    'ai.priority.handoff': 'Delegation status: {status}',
+    'ai.priority.delegate':
+      'Check who can take this on. Changing the quadrant does not assign the task.',
+    'ai.priority.choice': 'Final quadrant',
+    'ai.review.owner': 'Who should handle this now?',
+    'ai.review.deadline': 'Does this need action today or can it wait?',
+    'ai.review.importance': 'Is this worth setting time aside for?',
+    'ai.review.priority': 'Which priority fits the consequences and deadline?',
+    'ai.review.handoff': 'Has someone taken responsibility for this task?',
+    'ai.review.context':
+      'Add a deadline or an owner to the description, or choose the priority manually.',
+    'ai.review.choose': 'Choose: {label}',
+    'ai.review.more':
+      'You can choose manually. Choosing a priority never deletes or assigns a task.',
+    'ai.review.description': 'Suggest with description',
+    'ai.review.excerpt': 'Suggest with description excerpt',
+
+    'ai.priority.overdue': 'This task is past due. Check urgency before applying the suggestion.',
+    'ai.priority.include':
+      'Include the beginning of the description in the classifier request (500 characters total)',
     'ai.priority.description':
-      'Get a MiniLM embedding plus PyTorch/MLP classifier suggestion for this task. It is never applied automatically.',
+      'The model uses the title and any description you choose to include. You can revise its suggestion before confirming.',
     'ai.priority.failed': 'The task priority could not be checked. Try again.',
     'ai.priority.suggested': 'Suggested quadrant: {quadrant}',
     'ai.priority.lowConfidence':
@@ -532,6 +556,9 @@ export const translations = {
     'ai.summary.batch': 'Przetworzono zbiorczo {count} zadań.',
     'ai.analysis.run': 'Uzyskaj podpowiedź dla zadania',
     'ai.analysis.running': 'Uruchamiam analizę...',
+    'ai.analysis.uncertain':
+      'Niska pewność oceny. Sprawdź pilność i ważność zadania. Twoje ustawienia pozostały bez zmian.',
+    'form.precedent': 'Takie samo zadanie na tej tablicy jest w ćwiartce „{quadrant}”.',
     'ai.analysis.failed': 'Analiza nie powiodła się',
     'ai.analysis.timeout': 'Podpowiedź trwała zbyt długo i została zatrzymana.',
     'ai.analysis.unavailable': 'Ta podpowiedź jest teraz niedostępna.',
@@ -543,8 +570,29 @@ export const translations = {
     'ai.analysis.addFailed': 'Dodanie do macierzy nie powiodło się',
     'ai.analysis.suggestedQuadrant': 'Sugerowany kwadrant: {quadrant}',
     'ai.priority.title': 'Priorytet zadania',
+    'ai.priority.soon': 'Termin upływa w ciągu 24 godzin. Sprawdź, czy trzeba działać teraz.',
+    'ai.priority.handoff': 'Status delegowania: {status}',
+    'ai.priority.delegate':
+      'Sprawdź, kto może przejąć zadanie. Zmiana kwadrantu nie przypisuje wykonawcy.',
+    'ai.priority.choice': 'Docelowy kwadrant',
+    'ai.review.owner': 'Kto powinien się tym zająć teraz?',
+    'ai.review.deadline': 'Czy trzeba działać dziś, czy sprawa może poczekać?',
+    'ai.review.importance': 'Czy warto zarezerwować na to czas?',
+    'ai.review.priority': 'Który priorytet pasuje do konsekwencji i terminu?',
+    'ai.review.handoff': 'Czy ktoś przejął odpowiedzialność za to zadanie?',
+    'ai.review.context':
+      'Dopisz w opisie termin lub osobę odpowiedzialną albo wybierz priorytet ręcznie.',
+    'ai.review.choose': 'Wybierz: {label}',
+    'ai.review.more':
+      'Możesz wybrać ręcznie. Wybór priorytetu nie kasuje zadania ani nie przypisuje go innej osobie.',
+    'ai.review.description': 'Zasugeruj z opisem',
+    'ai.review.excerpt': 'Zasugeruj z fragmentem opisu',
+
+    'ai.priority.overdue': 'Termin minął. Przed zatwierdzeniem sugestii sprawdź pilność zadania.',
+    'ai.priority.include':
+      'Dołącz początek opisu do zapytania do klasyfikatora (łącznie do 500 znaków)',
     'ai.priority.description':
-      'Sprawdź sugestię klasyfikatora MiniLM embedding + PyTorch/MLP. Nigdy nie zastosuje się automatycznie.',
+      'Model uwzględnia tytuł i opcjonalnie opis. Możesz zmienić sugerowany kwadrant przed zatwierdzeniem.',
     'ai.priority.failed': 'Nie udało się sprawdzić priorytetu zadania. Spróbuj ponownie.',
     'ai.priority.suggested': 'Sugerowany kwadrant: {quadrant}',
     'ai.priority.lowConfidence':

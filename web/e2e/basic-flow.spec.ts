@@ -75,13 +75,16 @@ test('shows offline state, never claims current data, and recovers locally', asy
   await expect(page.getByText('Dane są aktualne', { exact: false })).toBeVisible();
 
   let failTaskLoad = true;
-  await page.route('**/tasks', async (route) => {
-    if (failTaskLoad && route.request().method() === 'GET') {
-      await route.abort('internetdisconnected');
-      return;
+  await page.route(
+    (url) => url.pathname.endsWith('/tasks'),
+    async (route) => {
+      if (failTaskLoad && route.request().method() === 'GET') {
+        await route.abort('internetdisconnected');
+        return;
+      }
+      await route.continue();
     }
-    await route.continue();
-  });
+  );
   await page.getByRole('button', { name: 'Odśwież tablicę' }).click();
   await expect(page.getByRole('alert')).toContainText('Brak połączenia');
   await expect(page.getByText('Dane są aktualne')).toHaveCount(0);

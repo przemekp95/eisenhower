@@ -25,10 +25,10 @@ function lifecycle(value: string | undefined): TaskLifecycleFilter {
   return selected as TaskLifecycleFilter;
 }
 
-export function parseTaskListQuery(rawUrl: string): TaskListQuery {
+export function parseTaskListQuery(rawUrl: string, defaultLimit = DEFAULT_TASK_PAGE_LIMIT): TaskListQuery {
   const parameters = new URL(rawUrl, 'http://eisenhower.local').searchParams;
   const rawLimit = singleton(parameters, 'limit');
-  const limit = rawLimit === undefined ? DEFAULT_TASK_PAGE_LIMIT : Number(rawLimit);
+  const limit = rawLimit === undefined ? defaultLimit : Number(rawLimit);
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_TASK_PAGE_LIMIT) {
     throw invalidTaskLimitError();
   }
@@ -36,13 +36,5 @@ export function parseTaskListQuery(rawUrl: string): TaskListQuery {
     limit,
     lifecycle: lifecycle(singleton(parameters, 'lifecycle')),
     ...(parameters.has('cursor') ? { cursor: singleton(parameters, 'cursor') ?? '' } : {}),
-  };
-}
-
-export function parseDelegatedTaskQuery(rawUrl: string): Pick<TaskListQuery, 'limit' | 'lifecycle'> {
-  const parameters = new URL(rawUrl, 'http://eisenhower.local').searchParams;
-  return {
-    limit: MAX_TASK_PAGE_LIMIT,
-    lifecycle: lifecycle(singleton(parameters, 'lifecycle')),
   };
 }

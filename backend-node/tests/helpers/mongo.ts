@@ -4,10 +4,10 @@ import { connectToDatabase, disconnectFromDatabase } from '../../src/db';
 
 let mongoServer: MongoMemoryReplSet | null = null;
 
-export async function startMongo() {
+export async function startMongo(options: mongoose.ConnectOptions = {}) {
   mongoServer = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   const uri = mongoServer.getUri();
-  await connectToDatabase(uri);
+  await connectToDatabase(uri, options);
   return uri;
 }
 

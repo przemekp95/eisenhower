@@ -1,5 +1,43 @@
 # Done
 
+## TASK-077: Verify the scoped Pillow mitigation on release images
+
+### Release conditions
+Keep the full scan report, fail on all other findings and verify the owner-approved ImageMath removal, advisory and expiry on each affected image.
+
+### Verification
+58 pipeline tests passed, including denial of other findings, a fix, missing proof and expiry. The actual release requires the same checks against the final images.
+
+---
+
+## TASK-074: Check GitHub configuration with the shared policy workflow
+**Priority:** P1 | **Tags:** ci-cd
+
+Add read-only validation for GitHub configuration changes.
+
+### Verification
+
+Ran the pinned policy against the repository and confirmed weekly GitHub Actions updates still target dev. The pipeline gate passed all 57 tests.
+
+---
+
+## TASK-076: Verify classifier head before readiness
+
+Check the loaded head for four finite scores while keeping encoder loading lazy. Preserve the approved artifact and thresholds. Restrict the legacy Torch retry to errors mentioning weights_only.
+
+### Verification
+48 classifier and evaluation tests passed. Pylint scored 10/10 for local_model.py.
+
+---
+
+## TASK-075: Integrate application changes from the pre-v36 branches
+
+### Plan
+Preserve current dependencies, test scoped task pagination and client behavior, and verify retry safety for calendar, OCR and mobile changes.
+
+### Verification
+The shared client, web and mobile tests passed. MongoDB and PostgreSQL tests cover tenant isolation and one query per page. The calendar provider tests cover lost create responses, cleanup after schedule removal, mismatched calendars and IDs, and failed lookups. The integrated gate remains separate.
+
 ## TASK-073: Update pypdf for the ingestion worker
 
 ### Plan

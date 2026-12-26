@@ -14,7 +14,7 @@ describe('application composition root', () => {
   });
 
   it('routes task reads through the injected repository', async () => {
-    const listPage = jest.fn().mockResolvedValue({ tasks: [], hasNextPage: false });
+    const listPage = jest.fn().mockResolvedValue({ tasks: [] });
     const repository = { listPage } as unknown as TaskRepository;
     const app = createApp({
       taskRepository: repository,
@@ -36,7 +36,7 @@ describe('application composition root', () => {
   });
 
   it('exposes the same task contract through the ALB /api prefix', async () => {
-    const listPage = jest.fn().mockResolvedValue({ tasks: [], hasNextPage: false });
+    const listPage = jest.fn().mockResolvedValue({ tasks: [] });
     const repository = { listPage } as unknown as TaskRepository;
     const app = createApp({
       taskRepository: repository,
@@ -62,7 +62,7 @@ describe('application composition root', () => {
     process.env.RELEASE_SHA = 'a'.repeat(40);
     const logSink = jest.fn();
     const repository = {
-      listPage: jest.fn().mockResolvedValue({ tasks: [], hasNextPage: false }),
+      listPage: jest.fn().mockResolvedValue({ tasks: [] }),
     } as unknown as TaskRepository;
     const app = createApp({
       taskRepository: repository,

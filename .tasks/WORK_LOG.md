@@ -1,5 +1,17 @@
 # Completion log
 
+2026-12-26 — TASK-075. Keep the last board on failed same-scope refresh, discard unauthorized data and preserve writes while reloading.
+
+2026-12-26 — TASK-077. Apply the owner-approved CVE-2026-137940 exception through 2026-12-31 23:00 UTC only for stripped Pillow 13.0.0 without a released fix. Preserve failed scan evidence.
+
+2026-12-26 — TASK-074: Integrated the read-only shared CI policy from #401 and verified the pinned checker and pipeline contracts.
+
+2026-12-26 — TASK-076. Check classifier head output on startup and restrict the Torch compatibility retry.
+
+2026-12-26 — TASK-075 follow-up. Persist the Google calendar target before dispatch and reconcile uncertain creates by deterministic event ID before scheduling cleanup.
+
+2026-12-26 — TASK-075. Port task pages, priority review, opt-in context and mobile, calendar and OCR retry handling from the pre-v36 branches. Preserve dependency versions, the active RAG contract and existing gateway policy.
+
 2026-12-26 — TASK-073. Update ingestion to pypdf 7.4.2 and verify PDF inspection.
 
 2026-12-26 — TASK-072. Limit inference scraping to compatible provider deployments and retain the application targets and alert rules.

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import AdvancedAIAnalysis from './AdvancedAIAnalysis';
 import BatchAnalysis from './BatchAnalysis';
 import ImageUpload from './ImageUpload';
+import { useMatrixController } from '../../hooks/useMatrixController';
 import * as api from '../../services/api';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { useLanguage } from '../../i18n/LanguageContext';
@@ -440,7 +441,12 @@ describe('AI component error paths', () => {
             task: 'old task',
             analyses: {
               rag: { quadrant: 0, confidence: 0.9, quadrant_name: 'Do Now' },
-              langchain: { quadrant: 0, confidence: 0.9, reasoning: 'Old response' },
+              langchain: {
+                method: 'local',
+                quadrant: 0,
+                confidence: 0.9,
+                reasoning: 'Old response',
+              },
             },
           },
         ],
@@ -481,8 +487,10 @@ describe('AI component error paths', () => {
         {
           task: 'odd task',
           analyses: {
+            // @ts-expect-error Deliberately simulate a malformed quadrant from the server.
             rag: { quadrant: 9, confidence: 0.4, quadrant_name: 'Unknown' },
-            langchain: { quadrant: 9, confidence: 0.4, reasoning: 'Unexpected' },
+            // @ts-expect-error Deliberately simulate a malformed quadrant from the server.
+            langchain: { method: 'local', quadrant: 9, confidence: 0.4, reasoning: 'Unexpected' },
           },
         },
       ],
@@ -559,6 +567,49 @@ describe('AI component error paths', () => {
     });
   });
 
+  it('retries only failed rows of the reviewed scan and starts fresh on a new upload', async () => {
+    const onAddTask = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(undefined);
+    function Review() {
+      const { handleOCRImport } = useMatrixController({
+        tasks: [],
+        onAddTask,
+        onUpdateTask: jest.fn(),
+        translate: (key) => key,
+      });
+      return <ImageUpload onTasksExtracted={handleOCRImport} />;
+    }
+    renderWithLanguage(<Review />);
+    const upload = async () => {
+      mockedApi.extractTasksFromImage.mockResolvedValueOnce(reviewedOcrPayload());
+      fireEvent.change(screen.getByTestId('image-upload-input'), {
+        target: { files: [new File(['tasks'], 'tasks.png', { type: 'image/png' })] },
+      });
+      await screen.findByDisplayValue('second');
+    };
+    const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Import selected' }));
+    await upload();
+    submit();
+    expect(await screen.findByRole('status')).toHaveTextContent('Added: 1. Not added: 1.');
+    expect(screen.queryByDisplayValue('second')).not.toBeInTheDocument();
+    expect(screen.getByDisplayValue('first')).toBeInTheDocument();
+    submit();
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('Added: 1. Not added: 0.')
+    );
+    expect(onAddTask.mock.calls.map(([task]) => task.title)).toEqual(['first', 'second', 'first']);
+    expect(onAddTask.mock.calls[2][1]).toBe(onAddTask.mock.calls[0][1]);
+    await upload();
+    submit();
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('Added: 2. Not added: 0.')
+    );
+    expect(onAddTask.mock.calls[3][1]).not.toBe(onAddTask.mock.calls[0][1]);
+    expect(onAddTask.mock.calls[4][1]).not.toBe(onAddTask.mock.calls[1][1]);
+  });
+
   it('requires OCR review and explicit import before persisting selected edited tasks', async () => {
     const onTasksExtracted = jest.fn().mockResolvedValue({ imported: 1, failed: 0 });
     mockedApi.extractTasksFromImage.mockResolvedValueOnce({
@@ -598,7 +649,8 @@ describe('AI component error paths', () => {
       expect(onTasksExtracted).toHaveBeenCalledWith(
         expect.objectContaining({
           classified_tasks: [expect.objectContaining({ text: 'edited task', quadrant: 2 })],
-        })
+        }),
+        expect.objectContaining({ filename: 'tasks.txt' })
       )
     );
   });
