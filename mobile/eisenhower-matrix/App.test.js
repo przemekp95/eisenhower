@@ -10,6 +10,15 @@ import * as tasksApi from './src/services/tasks';
 import { getSampleTasks } from './src/utils/taskUtils';
 import { clearApiToken, setApiToken } from './src/authSession';
 
+jest.mock('./src/authSession', () => {
+  const session = jest.requireActual('./src/authSession');
+  return {
+    ...session, restoreSession: async () => null,
+    signIn: async () => session.setApiToken('browser-access'),
+    signOut: async () => session.clearApiToken(),
+  };
+});
+
 const mockAddNetworkStateListener = jest.fn();
 jest.mock('expo-network', () => ({
   addNetworkStateListener: (...args) => mockAddNetworkStateListener(...args),
@@ -201,13 +210,12 @@ afterEach(async () => {
     setApiToken('runtime-only-test-token');
   });
 
-  it('keeps remote data locked until a runtime-only token is entered', async () => {
+  it('keeps remote data locked until browser login succeeds', async () => {
     clearApiToken();
 
     const { getByTestId, queryByText } = await render(<App />);
 
     expect(queryByText('Seed task')).toBeNull();
-    await fireEvent.changeText(getByTestId('auth-token-input'), 'entered-at-runtime');
     await fireEvent.press(getByTestId('auth-submit-button'));
 
     await waitFor(() => expect(tasksApi.fetchRemoteTasks).toHaveBeenCalled(), {
@@ -225,7 +233,6 @@ afterEach(async () => {
     );
 
     const view = await render(<App />);
-    await fireEvent.changeText(view.getByTestId('auth-token-input'), 'runtime-token');
     await fireEvent.press(view.getByTestId('auth-submit-button'));
     await view.unmount();
     await act(async () => resolveLanguage('pl'));
@@ -233,16 +240,16 @@ afterEach(async () => {
     expect(tasksApi.fetchRemoteTasks).not.toHaveBeenCalled();
   });
 
-  it('requires only an access token for CRUD and supports explicit logout', async () => {
+  it('has no manual credential fields and supports explicit logout', async () => {
     clearApiToken();
     const { getByTestId, queryByTestId } = await render(<App />);
 
+    expect(queryByTestId('auth-token-input')).toBeNull();
     expect(queryByTestId('admin-token-input')).toBeNull();
-    await fireEvent.changeText(getByTestId('auth-token-input'), 'access-only');
     await fireEvent.press(getByTestId('auth-submit-button'));
     await waitFor(() => expect(getByTestId('logout-button')).toBeTruthy(), { timeout: ASYNC_TIMEOUT });
     await fireEvent.press(getByTestId('logout-button'));
-    await waitFor(() => expect(getByTestId('auth-token-input')).toBeTruthy(), { timeout: ASYNC_TIMEOUT });
+    await waitFor(() => expect(getByTestId('auth-submit-button')).toBeTruthy(), { timeout: ASYNC_TIMEOUT });
   });
 
   it('offers manual retry and preserves pending work when retry still fails', async () => {

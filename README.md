@@ -76,7 +76,7 @@ Plain-language browser instructions are available in [`docs/WEB_GUIDE.md`](docs/
 - `EISENHOWER_API_TOKEN`: user token shared with the Node API for ordinary task and AI operations
 - `EISENHOWER_ADMIN_TOKEN`: separate 32+ character operator token for private training-data writes (including feedback), retraining and AI provider management; it must differ from the user token and must not be entered into product clients
 
-Web and mobile ask only for the product access code and keep it in memory. They never request or retain the operator token. Do not put either credential in `VITE_*`, `EXPO_PUBLIC_*`, runtime-config.js, URLs, localStorage, or AsyncStorage. Because neither API authenticates with ambient cookies, classic credentialed CSRF is not applicable to the current authentication contract; unsafe browser requests are additionally rejected when their `Origin` is outside `CORS_ALLOW_ORIGINS`. Both APIs disable credentialed CORS, and the production web adapter explicitly uses Fetch `credentials: 'omit'` for every task and AI request while retaining the bearer header.
+Web asks only for the product access code and keeps it in memory. It does not request or retain the operator token. Do not put either credential in `VITE_*`, `EXPO_PUBLIC_*`, runtime-config.js, URLs, localStorage, or AsyncStorage. Because neither API authenticates with ambient cookies, classic credentialed CSRF is not applicable to the current authentication contract; unsafe browser requests are additionally rejected when their `Origin` is outside `CORS_ALLOW_ORIGINS`. Both APIs disable credentialed CORS, and the production web adapter explicitly uses Fetch `credentials: 'omit'` for every task and AI request while retaining the bearer header.
 
 ---
 
@@ -86,7 +86,7 @@ Web and mobile ask only for the product access code and keep it in memory. They 
 - `EXPO_PUBLIC_API_URL`: Node API URL used for mobile task CRUD sync; if set, it must not be empty
 - `EXPO_PUBLIC_AI_API_URL`: AI backend URL used by the Expo application; if set, it must not be empty
 
-For GitHub Actions Android builds, `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_AI_API_URL` repository variables are required and must be public HTTP(S) URLs. The current production values are `https://tymon169-8081.mikrus.cloud/api` and `https://tymon169-8081.mikrus.cloud/ai`. `EXPO_PUBLIC_APP_ORIGIN_URL` remains optional and can be set to `https://tymon169-8081.mikrus.cloud`.
+Android uses the system browser and the public Keycloak client `eisenhower-mobile` with authorization code and PKCE S256. Set `EXPO_PUBLIC_APP_ORIGIN_URL` to the HTTPS origin serving `/identity/realms/eisenhower` (defaults to the API origin). Set `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_AI_API_URL` to the trusted HTTPS endpoints. Access tokens stay in memory. SecureStore holds the refresh token. Logout clears local tasks, including unsynchronized changes, and requests revocation. Existing realms require `deploy/local/identity/register-mobile.sh`.
 
 The required CI job produces an installability candidate from Expo's generated Android project. It is intentionally named `android-ci-candidate` because Expo signs that build with its generated debug keystore; it is not a production release artifact. After green CI on an exact `master` SHA, the `Release` workflow builds a separate production APK and fails closed unless all of the following are configured:
 
