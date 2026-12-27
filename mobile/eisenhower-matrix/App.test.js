@@ -8,12 +8,15 @@ import * as reminders from './src/services/reminders';
 import * as storage from './src/services/storage';
 import * as tasksApi from './src/services/tasks';
 import { getSampleTasks } from './src/utils/taskUtils';
-import { clearApiToken, setApiToken } from './src/authSession';
+import { unlockDevice } from './src/deviceUnlock';
+import { clearApiToken, setApiToken, hasSavedSession, restoreSession, clearTokens } from './src/authSession';
+
+jest.mock('./src/deviceUnlock', () => ({ unlockDevice: jest.fn() }));
 
 jest.mock('./src/authSession', () => {
   const session = jest.requireActual('./src/authSession');
   return {
-    ...session, restoreSession: async () => null,
+    ...session, hasSavedSession: jest.fn(), restoreSession: jest.fn(), clearTokens: jest.fn(),
     signIn: async () => session.setApiToken('browser-access'),
     signOut: async () => session.clearApiToken(),
   };
@@ -125,6 +128,10 @@ afterEach(async () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
+    hasSavedSession.mockResolvedValue(false);
+    unlockDevice.mockResolvedValue(true);
+    clearTokens.mockImplementation(() => clearApiToken());
+    restoreSession.mockImplementation(async () => setApiToken('restored'));
 
     storage.loadLanguage.mockResolvedValue('pl');
     storage.loadTasks.mockResolvedValue([remoteTask({ id: 'local-1' })]);
@@ -210,6 +217,193 @@ afterEach(async () => {
     setApiToken('runtime-only-test-token');
   });
 
+  describe('device lock', () => {
+    let events;
+    let listener;
+
+    beforeEach(() => {
+      events = new Set();
+      listener = jest.spyOn(AppState, 'addEventListener').mockImplementation((name, callback) => {
+        events.add(callback);
+        return { remove: () => events.delete(callback) };
+      });
+    });
+
+    afterEach(() => listener.mockRestore());
+
+    const change = state => act(async () => { events.forEach(fn => fn(state)); });
+
+    it('authenticates before refreshing a saved session, including after cancellation', async () => {
+      clearApiToken();
+      hasSavedSession.mockResolvedValue(true);
+      unlockDevice.mockResolvedValueOnce(false);
+      const ui = await render(<App />);
+      expect(restoreSession).not.toHaveBeenCalled();
+      expect(tasksApi.fetchRemoteTasks).not.toHaveBeenCalled();
+      expect(storage.loadTasks).not.toHaveBeenCalled();
+      await fireEvent.press(ui.getByTestId('unlock-button'));
+      expect(unlockDevice).toHaveBeenCalledTimes(2);
+      expect(restoreSession).toHaveBeenCalledTimes(1);
+      expect(ui.getByTestId('logout-button')).toBeTruthy();
+    });
+
+    it('requires Keycloak if device authentication is unavailable', async () => {
+      clearApiToken();
+      hasSavedSession.mockResolvedValue(true);
+      storage.loadLanguage.mockResolvedValue('en');
+      unlockDevice.mockResolvedValue('unavailable');
+      const ui = await render(<App />);
+      expect(unlockDevice).toHaveBeenCalledWith('en');
+      expect(restoreSession).not.toHaveBeenCalled();
+      expect(ui.getByTestId('auth-submit-button')).toBeTruthy();
+      await change('background');
+      await change('active');
+      await fireEvent.press(ui.getByTestId('auth-submit-button'));
+      expect(unlockDevice).toHaveBeenCalledTimes(1);
+      expect(ui.getByTestId('logout-button')).toBeTruthy();
+    });
+
+    it('hides drafts and open modals in background, resumes sync only after unlocking', async () => {
+      const ui = await render(<App />);
+      await fireEvent.changeText(ui.getByPlaceholderText('Tytuł zadania'), 'Secret draft');
+      await fireEvent.press(ui.getByTestId('open-ai-tools-button'));
+      expect(ui.getByTestId('ai-tools-close-top-button')).toBeTruthy();
+      await change('background');
+      expect(ui.queryByTestId('ai-tools-close-top-button')).toBeNull();
+      expect(ui.queryByTestId('logout-button')).toBeNull();
+      expect(ui.queryByDisplayValue('Secret draft')).toBeNull();
+      expect(unlockDevice).not.toHaveBeenCalled();
+      unlockDevice.mockResolvedValueOnce(false);
+      await change('active');
+      expect(tasksApi.fetchRemoteTasks).toHaveBeenCalledTimes(1);
+      await fireEvent.press(ui.getByTestId('unlock-button'));
+      expect(ui.getByPlaceholderText('Tytuł zadania').props.value).toBe('Secret draft');
+      expect(tasksApi.fetchRemoteTasks).toHaveBeenCalledTimes(2);
+      expect(restoreSession).not.toHaveBeenCalled();
+    });
+
+    it('returns to login after the saved refresh credential expires', async () => {
+      clearApiToken();
+      hasSavedSession.mockResolvedValue(true);
+      restoreSession.mockResolvedValueOnce(null);
+      const ui = await render(<App />);
+      expect(ui.getByTestId('auth-submit-button')).toBeTruthy();
+      expect(storage.loadTasks).not.toHaveBeenCalled();
+    });
+
+    it('keeps restored data hidden after a network error and authenticates a retry', async () => {
+      clearApiToken();
+      hasSavedSession.mockResolvedValue(true);
+      restoreSession.mockRejectedValueOnce(new Error('offline'));
+      const ui = await render(<App />);
+      expect(ui.queryByTestId('logout-button')).toBeNull();
+      await fireEvent.press(ui.getByTestId('unlock-button'));
+      expect(unlockDevice).toHaveBeenCalledTimes(2);
+      expect(ui.getByTestId('logout-button')).toBeTruthy();
+    });
+
+    it('retries secure storage failures without starting a browser login', async () => {
+      clearApiToken();
+      hasSavedSession.mockRejectedValueOnce(new Error('unreadable'));
+      const ui = await render(<App />);
+      await fireEvent.press(ui.getByText('Ponów próbę'));
+      expect(hasSavedSession).toHaveBeenCalledTimes(2);
+      expect(ui.getByTestId('auth-submit-button')).toBeTruthy();
+      expect(unlockDevice).not.toHaveBeenCalled();
+    });
+
+    it('consumes an Android PIN result once on immediate resume without exposing content in background', async () => {
+      const ui = await render(<App />);
+      let finish;
+      unlockDevice.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+      await change('background');
+      await change('active');
+      await change('background');
+      await act(async () => { finish(true); });
+      expect(ui.queryByTestId('logout-button')).toBeNull();
+      await change('active');
+      expect(unlockDevice).toHaveBeenCalledTimes(1);
+      expect(ui.getByTestId('logout-button')).toBeTruthy();
+      await change('background');
+      await change('active');
+      expect(unlockDevice).toHaveBeenCalledTimes(2);
+    });
+
+    it('coalesces repeated resume events and ignores late success while backgrounded', async () => {
+      const ui = await render(<App />);
+      let finish;
+      unlockDevice.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+      await change('background');
+      await change('active');
+      await change('active');
+      expect(unlockDevice).toHaveBeenCalledTimes(1);
+      await change('background');
+      await act(async () => { finish(true); });
+      expect(ui.queryByTestId('logout-button')).toBeNull();
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 5000);
+      try {
+        await change('active');
+      } finally {
+        clock.mockRestore();
+      }
+      expect(unlockDevice).toHaveBeenCalledTimes(2);
+      expect(ui.getByTestId('logout-button')).toBeTruthy();
+    });
+
+    it('discards a late cold-start unlock after unmount', async () => {
+      clearApiToken();
+      hasSavedSession.mockResolvedValue(true);
+      let finish;
+      unlockDevice.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+      const ui = await render(<App />);
+      await ui.unmount();
+      await act(async () => { finish(true); });
+      expect(restoreSession).not.toHaveBeenCalled();
+    });
+
+    it('locks a Keycloak token received while backgrounded before rendering private content', async () => {
+      clearApiToken();
+      const ui = await render(<App />);
+      await change('background');
+      await act(async () => { setApiToken('late-browser-token'); });
+      expect(ui.queryByTestId('logout-button')).toBeNull();
+      expect(tasksApi.fetchRemoteTasks).not.toHaveBeenCalled();
+      expect(unlockDevice).not.toHaveBeenCalled();
+      await change('active');
+      expect(unlockDevice).toHaveBeenCalledTimes(1);
+      expect(ui.getByTestId('logout-button')).toBeTruthy();
+    });
+
+    it('requires a new unlock after leaving and returning during a slow refresh', async () => {
+      clearApiToken();
+      hasSavedSession.mockResolvedValue(true);
+      let finish;
+      restoreSession.mockImplementationOnce(() => new Promise(resolve => {
+        finish = () => { setApiToken('late-refresh'); resolve(); };
+      }));
+      const ui = await render(<App />);
+      await change('background');
+      await change('active');
+      unlockDevice.mockResolvedValueOnce(false);
+      await act(async () => { finish(); });
+      expect(ui.queryByTestId('logout-button')).toBeNull();
+      expect(tasksApi.fetchRemoteTasks).not.toHaveBeenCalled();
+      expect(unlockDevice).toHaveBeenCalledTimes(2);
+      await fireEvent.press(ui.getByTestId('unlock-button'));
+      expect(ui.getByTestId('logout-button')).toBeTruthy();
+      expect(restoreSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not expose a warm session if the secure device lock was removed', async () => {
+      const ui = await render(<App />);
+      unlockDevice.mockResolvedValue('unavailable');
+      await change('background');
+      await change('active');
+      expect(clearTokens).toHaveBeenCalledWith('runtime-only-test-token');
+      expect(ui.queryByTestId('logout-button')).toBeNull();
+      expect(ui.getByTestId('auth-submit-button')).toBeTruthy();
+    });
+  });
   it('keeps remote data locked until browser login succeeds', async () => {
     clearApiToken();
 
