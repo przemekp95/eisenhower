@@ -1,3 +1,4 @@
+import { captureUserScope } from './userScope';
 import {
   createRequestError,
   createTaskApi,
@@ -5,7 +6,7 @@ import {
   toTaskInputDto,
 } from '@eisenhower/api-client';
 import { mobileConfig } from '../config';
-import { clearTokens, getAccessToken } from '../authSession';
+import { authorizedFetch } from './authorizedFetch';
 import { TASK_SYNC_STATE, isRemoteTaskId as isRemoteObjectId } from '../utils/taskSync';
 import { normalizeTaskDelegation } from '../utils/taskDelegation';
 
@@ -16,19 +17,11 @@ const TASK_LIFECYCLE_STATES = new Set(['active', 'completed', 'archived', 'trash
 const TASK_DELEGATION_STATUSES = new Set(['accepted', 'in_progress', 'blocked', 'completed', 'declined']);
 
 function getTaskApi() {
-  return createTaskApi(mobileConfig.apiUrl, {
-    accessToken: getAccessToken,
-    onUnauthorized: clearTokens,
-  });
+  return createTaskApi(mobileConfig.apiUrl, authorizedFetch);
 }
 
-async function authorizedTaskRequest(path, init = {}) {
-  const token = getAccessToken();
-  const headers = { ...(init.headers || {}) };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const response = await globalThis.fetch(`${mobileConfig.apiUrl}${path}`, { ...init, headers });
-  if (response.status === 401) clearTokens();
-  return response;
+function authorizedTaskRequest(path, init) {
+  return authorizedFetch(`${mobileConfig.apiUrl}${path}`, init);
 }
 
 function taskRequestError() {
@@ -92,6 +85,7 @@ export async function fetchRemoteDelegatedTasks(language = 'pl') {
 }
 
 export async function fetchRemoteTasks(language = 'pl') {
+  const isCurrent = captureUserScope();
   const tasks = [];
   const seenCursors = new Set();
   let cursor = null;
@@ -100,6 +94,7 @@ export async function fetchRemoteTasks(language = 'pl') {
     const query = `?limit=${TASK_PAGE_LIMIT}&lifecycle=all${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
     const response = await authorizedTaskRequest(`/tasks${query}`);
     const payload = await readJson(response, taskRequestError());
+    if (!isCurrent()) throw new Error('Session changed');
     if (!Array.isArray(payload)) {
       throw createRequestError('Task list response must be an array', taskRequestError());
     }

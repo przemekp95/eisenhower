@@ -1,3 +1,5 @@
+import * as Notifications from 'expo-notifications';
+import { invalidateUserScope } from './userScope';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getSampleTasks } from '../utils/taskUtils';
 import { normalizeStoredTasks } from '../utils/taskSync';
@@ -28,8 +30,20 @@ export async function loadTasks(language) {
   }
 }
 
+const pendingWrites = new Set();
+
+async function saveTaskCache(key, tasks) {
+  const pending = AsyncStorage.setItem(key, JSON.stringify(tasks));
+  pendingWrites.add(pending);
+  try {
+    await pending;
+  } finally {
+    pendingWrites.delete(pending);
+  }
+}
+
 export async function saveTasks(tasks) {
-  await AsyncStorage.setItem(TASKS_KEY, JSON.stringify(tasks));
+  await saveTaskCache(TASKS_KEY, tasks);
 }
 
 export async function loadDelegatedTasks(language) {
@@ -46,5 +60,15 @@ export async function loadDelegatedTasks(language) {
 }
 
 export async function saveDelegatedTasks(tasks) {
-  await AsyncStorage.setItem(DELEGATED_TASKS_KEY, JSON.stringify(tasks));
+  await saveTaskCache(DELEGATED_TASKS_KEY, tasks);
+}
+
+export async function clearUserData() {
+  invalidateUserScope();
+  await Promise.allSettled([...pendingWrites]);
+  await Promise.all([
+    AsyncStorage.multiRemove([TASKS_KEY, DELEGATED_TASKS_KEY]),
+    Notifications.cancelAllScheduledNotificationsAsync(),
+    Notifications.dismissAllNotificationsAsync(),
+  ]);
 }

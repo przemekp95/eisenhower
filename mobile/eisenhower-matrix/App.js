@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import { AppState, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as Network from 'expo-network';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,9 +14,9 @@ import { extractTasksFromSelectedImage, selectImageForOcr } from './src/services
 import { getSuggestedQuadrant, resolveAIActionNotice, resolveOCRNotice } from './src/utils/aiUi';
 import { flagsToQuadrant, quadrantToFlags } from './src/utils/taskUtils';
 import styles from './src/styles/appStyles';
-import { clearApiToken, getApiToken, setApiToken, subscribeToApiToken } from './src/authSession';
+import { signOut, getApiToken, signIn, restoreSession, subscribeToApiToken } from './src/authSession';
 
-function AuthenticatedApp() {
+function AuthenticatedApp({ onLogout }) {
   const {
     addAnalysisTaskToMatrix,
     aiCapabilities,
@@ -442,7 +442,7 @@ function AuthenticatedApp() {
             <Pressable testID="retry-sync-button" accessibilityRole="button" onPress={handleRefresh} style={styles.secondaryButton}>
               <Text style={styles.secondaryButtonText}>{t.retrySync}</Text>
             </Pressable>
-            <Pressable testID="logout-button" accessibilityRole="button" onPress={clearApiToken} style={styles.secondaryButton}>
+            <Pressable testID="logout-button" accessibilityRole="button" onPress={onLogout} style={styles.secondaryButton}>
               <Text style={styles.secondaryButtonText}>{t.logout}</Text>
             </Pressable>
           </View>
@@ -574,47 +574,56 @@ function AuthenticatedApp() {
   );
 }
 
-function CredentialGate() {
-  const [token, setToken] = useState('');
+export default function App() {
+  const [apiToken, setTokenState] = useState(getApiToken());
+  const [busy, setBusy] = useState(!apiToken);
+  const [error, setError] = useState('');
 
+  async function run(action) {
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+    } catch {
+      setError(action === signOut
+        ? 'Nie udało się potwierdzić wylogowania. Spróbuj ponownie.'
+        : 'Nie udało się połączyć z Keycloak. Sprawdź połączenie i spróbuj ponownie.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    const unsubscribe = subscribeToApiToken(() => setTokenState(getApiToken()));
+    if (!getApiToken()) run(restoreSession);
+    return unsubscribe;
+  }, []);
+
+  if (apiToken) return <AuthenticatedApp onLogout={() => run(signOut)} />;
   return (
     <SafeAreaView style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#030816' }}>
       <View style={{ padding: 24, borderRadius: 24, backgroundColor: '#0f172a' }}>
         <Text style={{ color: '#fff', fontSize: 24, fontWeight: '700' }}>Eisenhower Matrix</Text>
-        <Text style={{ color: '#cbd5e1', marginTop: 12, lineHeight: 20 }}>
-          Wpisz kod dostępu otrzymany od osoby zarządzającej systemem.
+        <Text accessibilityLiveRegion="polite" style={{ color: '#cbd5e1', marginTop: 12, lineHeight: 20 }}>
+          {error || 'Zaloguj się przez Keycloak w przeglądarce. Po zalogowaniu wrócisz do aplikacji.'}
         </Text>
-        <TextInput
-          testID="auth-token-input"
-          accessibilityLabel="Kod dostępu"
-          secureTextEntry
-          autoCapitalize="none"
-          autoCorrect={false}
-          value={token}
-          onChangeText={setToken}
-          style={{ marginTop: 20, borderRadius: 12, padding: 14, color: '#fff', backgroundColor: '#1e293b' }}
-        />
         <Pressable
           testID="auth-submit-button"
           accessibilityRole="button"
-          disabled={!token.trim()}
-          onPress={() => {
-            setApiToken(token);
-            setToken('');
-          }}
-          style={{ marginTop: 16, borderRadius: 12, padding: 14, backgroundColor: '#67e8f9', opacity: token.trim() ? 1 : 0.4 }}
+          disabled={busy}
+          onPress={() => run(signIn)}
+          style={{ marginTop: 20, borderRadius: 12, padding: 16, backgroundColor: '#67e8f9' }}
         >
-          <Text style={{ textAlign: 'center', color: '#0f172a', fontWeight: '700' }}>Odblokuj</Text>
+          <Text style={{ textAlign: 'center', color: '#0f172a', fontWeight: '700' }}>
+            {busy ? 'Proszę czekać…' : 'Zaloguj się'}
+          </Text>
         </Pressable>
+        {error ? (
+          <Pressable accessibilityRole="button" onPress={() => run(restoreSession)}>
+            <Text style={{ textAlign: 'center', padding: 14, color: '#67e8f9' }}>Ponów próbę</Text>
+          </Pressable>
+        ) : null}
       </View>
     </SafeAreaView>
   );
-}
-
-export default function App() {
-  const [apiToken, setTokenState] = useState(getApiToken());
-
-  useEffect(() => subscribeToApiToken(() => setTokenState(getApiToken())), []);
-
-  return apiToken ? <AuthenticatedApp /> : <CredentialGate />;
 }

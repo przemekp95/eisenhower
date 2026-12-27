@@ -2,8 +2,15 @@
 
 `eisenhower-realm.json` is the production-shaped startup import for the local
 Keycloak 26.7.x service. It contains no users and enables no Direct Access
-Grant. The web and MCP clients are pre-registered Authorization Code + PKCE
+Grant. The web, mobile and MCP clients are pre-registered Authorization Code + PKCE
 clients; the API is a bearer-only audience.
+
+For an existing local realm, run `deploy/local/identity/register-mobile.sh`
+from the Docker host. It requires jq and uses the running identity service's
+bootstrap credentials. Set `IDENTITY_CONTAINER` if its container name differs.
+It adds a missing `eisenhower-mobile` client and leaves existing registrations
+untouched. Check any existing registration against the realm import. The
+native app uses S256 and the exact callback `eisenhowermatrix://oauth/callback`.
 
 The access-token contract consumed by Node and Python is:
 

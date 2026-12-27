@@ -280,6 +280,31 @@
       ]
     },
     {
+      "clientId": "eisenhower-mobile",
+      "name": "Eisenhower mobile",
+      "description": "Pre-registered native client using Authorization Code with PKCE",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "bearerOnly": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "redirectUris": ["eisenhowermatrix://oauth/callback"],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "eisenhowermatrix://oauth/callback"
+      },
+      "optionalClientScopes": [],
+      "defaultClientScopes": [
+        "eisenhower-claims", "api-target", "tasks:read", "tasks:write",
+        "calendar:read", "calendar:write", "knowledge:read", "ai:analyze"
+      ]
+    },
+    {
       "clientId": "eisenhower-mcp-client",
       "name": "Pre-registered Eisenhower MCP client",
       "description": "Local MCP Authorization Code client; CIMD and DCR are intentionally disabled",

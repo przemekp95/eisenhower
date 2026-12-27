@@ -1,3 +1,4 @@
+import { captureUserScope } from './userScope';
 import { createAiApi, stripJpegMetadata } from '@eisenhower/api-client';
 import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
@@ -5,13 +6,10 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Network from 'expo-network';
 import { createTaskRecord, quadrantToFlags } from '../utils/taskUtils';
 import { mobileConfig } from '../config';
-import { clearApiToken, getApiToken } from '../authSession';
+import { authorizedFetch } from './authorizedFetch';
 
 function getAiApi() {
-  return createAiApi(mobileConfig.aiApiUrl, {
-    accessToken: getApiToken,
-    onUnauthorized: clearApiToken,
-  });
+  return createAiApi(mobileConfig.aiApiUrl, authorizedFetch);
 }
 
 function mediaError(code, message) {
@@ -86,12 +84,14 @@ export async function selectImageForOcr(source = 'library') {
 }
 
 export async function extractTasksFromSelectedImage(image, language = 'pl', options = {}) {
+  const isCurrent = captureUserScope();
   const network = await Network.getNetworkStateAsync();
   if (network.isConnected !== true || network.isInternetReachable === false) {
     throw mediaError('media_offline', 'Image upload requires an internet connection');
   }
   const upload = await createPrivateOcrUpload(image);
   try {
+    if (!isCurrent()) throw new Error('Session changed');
     return mapOcrResponseToTasks(
       language,
       await getAiApi().extractTasksFromImage(upload.image, options)
@@ -120,11 +120,12 @@ export async function scanTasksFromImage(language = 'pl', adapter = null, option
     return adapter.scan();
   }
 
+  const isCurrent = captureUserScope();
   const image = adapter && typeof adapter.pickImage === 'function'
     ? await adapter.pickImage()
     : await selectImageForOcr('library');
 
-  if (!image) {
+  if (!isCurrent() || !image) {
     return [];
   }
 

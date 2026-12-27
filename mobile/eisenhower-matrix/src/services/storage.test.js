@@ -1,3 +1,4 @@
+jest.mock('expo-notifications', () => ({}));
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { loadDelegatedTasks, loadLanguage, loadTasks, saveDelegatedTasks, saveLanguage, saveTasks } from './storage';
 import { getSampleTasks } from '../utils/taskUtils';

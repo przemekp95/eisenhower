@@ -1,3 +1,4 @@
+import { captureUserScope } from './userScope';
 import * as Notifications from 'expo-notifications';
 
 const CHANNEL_ID = 'task-reminders';
@@ -27,6 +28,7 @@ export async function syncTaskReminder(task, {
   now = new Date(),
   requestPermission = false,
 } = {}) {
+  const isCurrent = captureUserScope();
   await cancelExisting(task?.notificationId);
   const remindAt = task?.schedule?.remindAt;
   const lifecycleState = task?.lifecycleState || 'active';
@@ -54,6 +56,10 @@ export async function syncTaskReminder(task, {
       channelId: CHANNEL_ID,
     },
   });
+  if (!isCurrent()) {
+    await cancelExisting(notificationId);
+    return { status: 'disabled', notificationId: null };
+  }
   return { status: 'scheduled', notificationId };
 }
 
