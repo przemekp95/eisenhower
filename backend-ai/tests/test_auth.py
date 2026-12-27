@@ -36,3 +36,21 @@ def test_oidc_verifier_requires_https_issuer_and_audience():
 
   with pytest.raises(ValueError):
     OIDCVerifier(issuer="https://identity.example.com", audience="")
+
+
+def test_oidc_jwks_identifies_service_and_rejects_bad_token(monkeypatch):
+  import jwt
+
+  options = {}
+
+  def record_client(url, **kwargs):
+    options.update(url=url, **kwargs)
+    raise RuntimeError("unavailable")
+
+  monkeypatch.setattr(jwt, "PyJWKClient", record_client)
+  verifier = OIDCVerifier(issuer="https://identity.example.com", audience="api")
+  with pytest.raises(AuthError):
+    verifier.verify("bad")
+  assert options["url"] == "https://identity.example.com/.well-known/jwks.json"
+  assert options["headers"]["User-Agent"] == "Eisenhower/1.0"
+  assert options["timeout"] == 3

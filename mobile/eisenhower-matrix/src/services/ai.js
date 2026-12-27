@@ -1,9 +1,9 @@
 import { createAiApi, priorityReview } from '@eisenhower/api-client';
 import { mobileConfig } from '../config';
-import { authorizedFetch } from './authorizedFetch';
+import { authorizedAiFetch } from './authorizedFetch';
 
 function getAiApi() {
-  return createAiApi(mobileConfig.aiApiUrl, authorizedFetch);
+  return createAiApi(mobileConfig.aiApiUrl, authorizedAiFetch);
 }
 
 export async function suggestTaskQuadrant(title, withDescription = false) {

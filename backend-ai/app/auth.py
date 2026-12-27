@@ -114,7 +114,9 @@ class OIDCVerifier:
       import jwt
 
       if self._jwk_client is None:
-        self._jwk_client = jwt.PyJWKClient(self.jwks_url, cache_keys=True, timeout=3)
+        self._jwk_client = jwt.PyJWKClient(
+          self.jwks_url, cache_keys=True, timeout=3, headers={"User-Agent": "Eisenhower/1.0"}
+        )
       signing_key = self._jwk_client.get_signing_key_from_jwt(token)
       claims = jwt.decode(
         token,
