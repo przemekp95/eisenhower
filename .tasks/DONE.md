@@ -1,5 +1,10 @@
 # Done
 
+## TASK-080: Unlock saved mobile sessions with device authentication
+
+### Plan
+Keep first sign-in with Keycloak, protect returning sessions with system authentication and test cancellation, resume and expiry.
+
 ## TASK-079: Keep task sessions usable during AI authentication outages
 
 ### Plan

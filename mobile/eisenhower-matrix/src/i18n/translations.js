@@ -1,6 +1,15 @@
 export const translations = {
   en: {
     languageCode: 'en',
+    loginInstruction: 'Sign in with Keycloak. Next time you can use your fingerprint or screen lock if you have one set up.',
+    lockInstruction: 'Use your device lock to return to your tasks.',
+    unavailable: 'Device authentication is unavailable. Sign in again through Keycloak.',
+    connectionError: 'Could not connect to Keycloak. Check your connection and try again.',
+    logoutError: 'Could not confirm sign-out. Try again.',
+    login: 'Sign in',
+    unlock: 'Unlock',
+    authWaiting: 'Please wait…',
+    authRetry: 'Try again',
     priorityQuestions: {
       owner: 'Who should handle this now?',
       deadline: 'Does this need action today or can it wait?',
@@ -183,6 +192,15 @@ export const translations = {
   },
   pl: {
     languageCode: 'pl',
+    loginInstruction: 'Zaloguj się przez Keycloak. Następnym razem odblokujesz aplikację odciskiem palca lub blokadą ekranu, jeśli masz ją ustawioną.',
+    lockInstruction: 'Odblokuj urządzenie, aby wrócić do zadań.',
+    unavailable: 'Blokada urządzenia jest niedostępna. Zaloguj się ponownie przez Keycloak.',
+    connectionError: 'Nie udało się połączyć z Keycloak. Sprawdź połączenie i spróbuj ponownie.',
+    logoutError: 'Nie udało się potwierdzić wylogowania. Spróbuj ponownie.',
+    login: 'Zaloguj się',
+    unlock: 'Odblokuj',
+    authWaiting: 'Proszę czekać…',
+    authRetry: 'Ponów próbę',
     priorityQuestions: {
       owner: 'Kto powinien się tym zająć teraz?',
       deadline: 'Czy trzeba działać dziś, czy sprawa może poczekać?',

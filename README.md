@@ -88,6 +88,8 @@ Web asks only for the product access code and keeps it in memory. It does not re
 
 Android uses the system browser and the public Keycloak client `eisenhower-mobile` with authorization code and PKCE S256. Set `EXPO_PUBLIC_APP_ORIGIN_URL` to the HTTPS origin serving `/identity/realms/eisenhower` (defaults to the API origin). Set `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_AI_API_URL` to the trusted HTTPS endpoints. Access tokens stay in memory. SecureStore holds the refresh token. Logout clears local tasks, including unsynchronized changes, and requests revocation. Existing realms require `deploy/local/identity/register-mobile.sh`.
 
+After the first Keycloak login, the app requests system authentication before restoring a saved session and when returning from the background. Use the enrolled biometric or device screen lock (PIN, pattern or password). Cancellation leaves the app locked. Without a configured screen lock, or after the Keycloak session expires, sign in again through Keycloak. Device authentication only unlocks the local interface. It does not extend the server session or encrypt the task cache.
+
 The required CI job produces an installability candidate from Expo's generated Android project. It is intentionally named `android-ci-candidate` because Expo signs that build with its generated debug keystore; it is not a production release artifact. After green CI on an exact `master` SHA, the `Release` workflow builds a separate production APK and fails closed unless all of the following are configured:
 
 - secrets: `ANDROID_RELEASE_KEYSTORE_BASE64`, `ANDROID_RELEASE_STORE_PASSWORD`, `ANDROID_RELEASE_KEY_ALIAS`, `ANDROID_RELEASE_KEY_PASSWORD`;

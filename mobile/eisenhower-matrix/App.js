@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as Network from 'expo-network';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,9 +14,10 @@ import { extractTasksFromSelectedImage, selectImageForOcr } from './src/services
 import { getSuggestedQuadrant, resolveAIActionNotice, resolveOCRNotice } from './src/utils/aiUi';
 import { flagsToQuadrant, quadrantToFlags } from './src/utils/taskUtils';
 import styles from './src/styles/appStyles';
-import { signOut, getApiToken, signIn, restoreSession, subscribeToApiToken } from './src/authSession';
+import useSessionLock from './src/hooks/useSessionLock';
+import { translations } from './src/i18n/translations';
 
-function AuthenticatedApp({ onLogout }) {
+function AuthenticatedApp({ onLogout, locked, lock, resume }) {
   const {
     addAnalysisTaskToMatrix,
     aiCapabilities,
@@ -90,14 +91,11 @@ function AuthenticatedApp({ onLogout }) {
   }, [refreshCapabilities, retrySync]);
 
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') {
-        void retrySyncRef.current();
-        void refreshCapabilitiesRef.current().catch(() => {});
-      }
-    });
-    return () => subscription?.remove?.();
-  }, []);
+    if (resume && !lock.current) {
+      void retrySyncRef.current();
+      void refreshCapabilitiesRef.current().catch(() => {});
+    }
+  }, [resume, lock]);
 
   useEffect(() => {
     const subscription = Network.addNetworkStateListener((state) => {
@@ -105,7 +103,7 @@ function AuthenticatedApp({ onLogout }) {
       const recovered = networkReachableRef.current === false && reachable;
       networkReachableRef.current = reachable;
 
-      if (recovered) {
+      if (recovered && !lock.current) {
         void retrySyncRef.current();
         void refreshCapabilitiesRef.current().catch(() => {});
       }
@@ -515,7 +513,7 @@ function AuthenticatedApp({ onLogout }) {
       </ScrollView>
 
       <AIToolsModal
-        visible={aiToolsOpen}
+        visible={!locked && aiToolsOpen}
         t={t}
         availableTabs={availableAITabs}
         activeTab={activeAITab}
@@ -575,57 +573,48 @@ function AuthenticatedApp({ onLogout }) {
 }
 
 export default function App() {
-  const [apiToken, setTokenState] = useState(getApiToken());
-  const [busy, setBusy] = useState(!apiToken);
-  const [error, setError] = useState('');
-
-  const retry = useRef(restoreSession);
-  async function run(action) {
-    retry.current = action;
-    setBusy(true);
-    setError('');
-    try {
-      await action();
-    } catch {
-      setError(action === signOut
-        ? 'Nie udało się potwierdzić wylogowania. Spróbuj ponownie.'
-        : 'Nie udało się połączyć z Keycloak. Sprawdź połączenie i spróbuj ponownie.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  useEffect(() => {
-    const unsubscribe = subscribeToApiToken(() => setTokenState(getApiToken()));
-    if (!getApiToken()) run(restoreSession);
-    return unsubscribe;
-  }, []);
-
-  if (apiToken) return <AuthenticatedApp onLogout={() => run(signOut)} />;
+  const session = useSessionLock();
+  const t = translations[session.language];
+  const { busy, token, locked, message } = session;
+  const showGate = !token || locked;
   return (
-    <SafeAreaView style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#030816' }}>
-      <View style={{ padding: 24, borderRadius: 24, backgroundColor: '#0f172a' }}>
-        <Text style={{ color: '#fff', fontSize: 24, fontWeight: '700' }}>Eisenhower Matrix</Text>
-        <Text accessibilityLiveRegion="polite" style={{ color: '#cbd5e1', marginTop: 12, lineHeight: 20 }}>
-          {error || 'Zaloguj się przez Keycloak w przeglądarce. Po zalogowaniu wrócisz do aplikacji.'}
-        </Text>
-        <Pressable
-          testID="auth-submit-button"
-          accessibilityRole="button"
-          disabled={busy}
-          onPress={() => run(signIn)}
-          style={{ marginTop: 20, borderRadius: 12, padding: 16, backgroundColor: '#67e8f9' }}
+    <>
+      {token ? (
+        <View
+          style={{ flex: 1, display: locked ? 'none' : 'flex' }}
+          accessibilityElementsHidden={locked}
+          importantForAccessibility={locked ? 'no-hide-descendants' : 'auto'}
+          pointerEvents={locked ? 'none' : 'auto'}
         >
-          <Text style={{ textAlign: 'center', color: '#0f172a', fontWeight: '700' }}>
-            {busy ? 'Proszę czekać…' : 'Zaloguj się'}
-          </Text>
-        </Pressable>
-        {error ? (
-          <Pressable accessibilityRole="button" onPress={() => run(retry.current)}>
-            <Text style={{ textAlign: 'center', padding: 14, color: '#67e8f9' }}>Ponów próbę</Text>
-          </Pressable>
-        ) : null}
-      </View>
-    </SafeAreaView>
+          <AuthenticatedApp onLogout={session.logout} locked={locked} lock={session.lock} resume={session.resume} />
+        </View>
+      ) : null}
+      {showGate ? (
+        <SafeAreaView style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#030816' }}>
+          <View style={{ padding: 24, borderRadius: 24, backgroundColor: '#0f172a' }}>
+            <Text style={{ color: '#fff', fontSize: 24, fontWeight: '700' }}>Eisenhower Matrix</Text>
+            <Text accessibilityLiveRegion="polite" style={{ color: '#cbd5e1', marginTop: 12, lineHeight: 20 }}>
+              {t[message] || (locked ? t.lockInstruction : t.loginInstruction)}
+            </Text>
+            <Pressable
+              testID={locked ? 'unlock-button' : 'auth-submit-button'}
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={locked ? session.unlock : session.login}
+              style={{ marginTop: 20, borderRadius: 12, padding: 16, backgroundColor: '#67e8f9' }}
+            >
+              <Text style={{ textAlign: 'center', color: '#0f172a', fontWeight: '700' }}>
+                {busy ? t.authWaiting : locked ? t.unlock : t.login}
+              </Text>
+            </Pressable>
+            {!locked && !busy && (message === 'connectionError' || message === 'logoutError') ? (
+              <Pressable accessibilityRole="button" onPress={session.retry}>
+                <Text style={{ textAlign: 'center', padding: 14, color: '#67e8f9' }}>{t.authRetry}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </SafeAreaView>
+      ) : null}
+    </>
   );
 }
