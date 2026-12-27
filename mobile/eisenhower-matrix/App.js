@@ -579,7 +579,9 @@ export default function App() {
   const [busy, setBusy] = useState(!apiToken);
   const [error, setError] = useState('');
 
+  const retry = useRef(restoreSession);
   async function run(action) {
+    retry.current = action;
     setBusy(true);
     setError('');
     try {
@@ -619,7 +621,7 @@ export default function App() {
           </Text>
         </Pressable>
         {error ? (
-          <Pressable accessibilityRole="button" onPress={() => run(restoreSession)}>
+          <Pressable accessibilityRole="button" onPress={() => run(retry.current)}>
             <Text style={{ textAlign: 'center', padding: 14, color: '#67e8f9' }}>Ponów próbę</Text>
           </Pressable>
         ) : null}

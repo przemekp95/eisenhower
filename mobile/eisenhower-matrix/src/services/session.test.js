@@ -3,7 +3,7 @@ import * as Notifications from 'expo-notifications';
 import { clearTokens, ensureAccessToken } from '../authSession';
 import { fetchRemoteTasks, fetchRemoteDelegatedTasks } from './tasks';
 import { fetchAICapabilities } from './ai';
-import { clearUserData, saveTasks, saveLanguage, saveDelegatedTasks } from './storage';
+import { selectAccount, clearUserData, saveTasks, saveLanguage, saveDelegatedTasks } from './storage';
 
 jest.mock('../authSession', () => ({
   ensureAccessToken: jest.fn(), getAccessToken: () => 'expired', clearTokens: jest.fn(),
@@ -81,4 +81,21 @@ it('ignores a 401 arriving after a user switch', async () => {
   });
   await expect(fetchRemoteTasks()).rejects.toThrow('Session changed');
   expect(clearTokens).not.toHaveBeenCalled();
+});
+
+it('keeps unsynced tasks across expiry but separates tenants and purges on logout', async () => {
+  const token = tenant_id => 'header.' + Buffer.from(JSON.stringify({
+    iss: 'issuer', sub: 'person', tenant_id,
+  })).toString('base64url') + '.signature';
+  selectAccount(token('a'));
+  await saveTasks([{ id: 'pending' }]);
+  await clearUserData(false);
+  selectAccount(token('b'));
+  await saveTasks([{ id: 'different' }]);
+  expect(Object.values(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys())).flat()).toContain('[{"id":"pending"}]');
+  await clearUserData();
+  selectAccount(token('a'));
+  await clearUserData();
+  expect(JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()))).not.toContain('pending');
+  expect(() => selectAccount('header.e30.signature')).toThrow();
 });

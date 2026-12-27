@@ -47,12 +47,12 @@ function serialize(operation) {
   return result;
 }
 
-function invalidate() {
+function invalidate(purge = false) {
   epoch++;
   refreshing = null;
   expiresAt = 0;
   clearApiToken();
-  const cleanup = require('./services/storage').clearUserData();
+  const cleanup = require('./services/storage').clearUserData(purge);
   return Promise.all([cleanup, serialize(() => require('expo-secure-store').deleteItemAsync(key))]);
 }
 
@@ -63,18 +63,22 @@ export function clearTokens(rejected) {
 
 export async function signOut() {
   const saved = serialize(() => require('expo-secure-store').getItemAsync(key));
-  const [token] = await Promise.all([saved, invalidate()]);
-  if (token) {
-    await require('expo-auth-session').revokeAsync({
-      clientId, token, tokenTypeHint: 'refresh_token',
-    }, endpoints).catch(() => {});
-  }
+  const cleanup = invalidate(true);
+  const revoke = saved.then(async token => {
+    if (token) {
+      await require('expo-auth-session').revokeAsync({
+        clientId, token, tokenTypeHint: 'refresh_token',
+      }, endpoints).catch(() => {});
+    }
+  });
+  await Promise.all([cleanup, revoke]);
 }
 
 async function accept(result, generation, previous) {
   const refresh = result.refreshToken || previous;
   if (!refresh || !result.accessToken || !(result.expiresIn > 0)) throw new Error('Invalid session');
   if (generation !== epoch) throw new Error('Session ended');
+  require('./services/storage').selectAccount(result.accessToken);
   const store = require('expo-secure-store');
   await serialize(() => store.setItemAsync(key, refresh, {
     keychainAccessible: store.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
@@ -101,7 +105,7 @@ export async function signIn() {
     clientId, redirectUri, code: result.params.code, extraParams: { code_verifier: request.codeVerifier },
   }, endpoints);
   if (generation !== epoch) throw new Error('Session ended');
-  await require('./services/storage').clearUserData();
+  await require('./services/storage').clearUserData(false);
   return accept(tokens, generation);
 }
 
