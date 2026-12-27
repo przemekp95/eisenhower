@@ -122,6 +122,10 @@ export default function Matrix({
       ? quadrants.find((quadrant) => matchingTasks.every(quadrant.filter))
       : undefined;
 
+  function flagLabel(name: 'urgent' | 'important', enabled: boolean) {
+    return `${t(`form.${name}`)}: ${t(enabled ? 'state.on' : 'state.off')}`;
+  }
+
   const assistantTask = tasks.find((task) => task._id === assistantTarget) ?? null;
 
   const applyAssistantPatch = async (target: string, patch: Partial<TaskInput>) => {
@@ -709,9 +713,7 @@ export default function Matrix({
                                   )}
                                   <button
                                     type="button"
-                                    aria-label={format(t('task.toggleUrgent'), {
-                                      title: task.title,
-                                    })}
+                                    aria-label={`${flagLabel('urgent', task.urgent)} — ${format(t('task.toggleUrgent'), { title: task.title })}`}
                                     aria-pressed={task.urgent}
                                     onClick={() => {
                                       void runTaskUpdate(task._id, { urgent: !task.urgent });
@@ -726,14 +728,11 @@ export default function Matrix({
                                         : 'bg-white/10 text-white hover:bg-white/15'
                                     }`}
                                   >
-                                    {t('form.urgent')}:{' '}
-                                    {task.urgent ? t('state.on') : t('state.off')}
+                                    {flagLabel('urgent', task.urgent)}
                                   </button>
                                   <button
                                     type="button"
-                                    aria-label={format(t('task.toggleImportant'), {
-                                      title: task.title,
-                                    })}
+                                    aria-label={`${flagLabel('important', task.important)} — ${format(t('task.toggleImportant'), { title: task.title })}`}
                                     aria-pressed={task.important}
                                     onClick={() => {
                                       void runTaskUpdate(task._id, { important: !task.important });
@@ -748,8 +747,7 @@ export default function Matrix({
                                         : 'bg-white/10 text-white hover:bg-white/15'
                                     }`}
                                   >
-                                    {t('form.important')}:{' '}
-                                    {task.important ? t('state.on') : t('state.off')}
+                                    {flagLabel('important', task.important)}
                                   </button>
                                 </div>
                               ) : null}

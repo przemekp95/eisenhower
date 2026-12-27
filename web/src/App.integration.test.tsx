@@ -220,13 +220,12 @@ describe('App integration', () => {
       );
     });
 
-    fireEvent.click(screen.getByLabelText(`Przełącz pilność zadania ${title}`));
+    fireEvent.click(screen.getByLabelText(`Pilne: wyłączone — Przełącz pilność zadania ${title}`));
 
     await waitFor(() =>
-      expect(screen.getByLabelText(`Przełącz pilność zadania ${title}`)).toHaveAttribute(
-        'aria-pressed',
-        'true'
-      )
+      expect(
+        screen.getByLabelText(`Pilne: włączone — Przełącz pilność zadania ${title}`)
+      ).toHaveAttribute('aria-pressed', 'true')
     );
 
     await waitFor(async () => {

@@ -37,7 +37,7 @@ DOCLING_2_159_TABLE_IMAGE_WARNING = (
 
 def extract_with_known_docling_2_159_warning(extractor, request):
   """Pin both upstream deprecations for this exact Docling release."""
-  assert version("docling") == "2.159.1"
+  assert version("docling") == "2.159.2"
   ocr_warning = "`force_full_page_ocr` is deprecated; set `mode=OcrMode.FULL_PAGE` instead."
   with pytest.warns(
     DeprecationWarning,
@@ -49,7 +49,7 @@ def extract_with_known_docling_2_159_warning(extractor, request):
   assert all(w.category is DeprecationWarning for w in observed)
   ocr, = [w for w in observed if str(w.message) == ocr_warning]
   assert Path(ocr.filename).as_posix().endswith("/pydantic/main.py")
-  assert ocr.lineno == 542
+  assert ocr.lineno == 587
   warning, = [w for w in observed if w is not ocr]
   assert str(warning.message) == DOCLING_2_159_TABLE_IMAGE_WARNING
   assert Path(warning.filename).as_posix().endswith(
@@ -293,7 +293,7 @@ def test_real_docling_primary_preserves_html_structure_and_security_metadata():
   kinds = {element.kind.value for element in result.elements}
   assert {"heading", "list_item", "table"}.issubset(kinds)
   assert result.provenance.extractor_name == "docling"
-  assert result.provenance.extractor_version == "2.159.1"
+  assert result.provenance.extractor_version == "2.159.2"
   assert result.provenance.ocr.performed is False
   assert result.metadata.prompt_injection_detected is True
   assert result.extraction_checksum == sha256(
@@ -365,7 +365,7 @@ def test_real_unstructured_fallback_runs_locally_without_ocr_or_remote_services(
   result = UnstructuredDocumentExtractor().extract(approved(path))
 
   assert result.provenance.extractor_name == "unstructured"
-  assert result.provenance.extractor_version == "0.27.39"
+  assert result.provenance.extractor_version == "0.27.40"
   assert result.provenance.ocr.performed is False
   assert any("Plan walidacji" in element.text for element in result.elements)
 
