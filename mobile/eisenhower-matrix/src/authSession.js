@@ -122,6 +122,10 @@ async function renew(generation) {
   }
 }
 
+export async function hasSavedSession() {
+  return Boolean(await serialize(() => require('expo-secure-store').getItemAsync(key)));
+}
+
 export function restoreSession() {
   const generation = epoch;
   if (!refreshing) {

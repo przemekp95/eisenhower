@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-27 — TASK-080. Require system authentication for saved mobile sessions and foreground returns. Keep Keycloak as the fallback when no screen lock is configured.
+
 2026-12-27 — TASK-079. Identify the JWKS client and isolate AI authorization errors from task logout.
 
 2026-12-27 — TASK-078. Replace manual mobile tokens with Keycloak PKCE, protected refresh and session-scoped task synchronization.
