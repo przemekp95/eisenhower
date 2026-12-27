@@ -1,5 +1,10 @@
 # Done
 
+## TASK-079: Keep task sessions usable during AI authentication outages
+
+### Plan
+Identify the JWKS client to the issuer, keep validation strict and isolate failed AI requests from the primary mobile session.
+
 ## TASK-078: Mobile Keycloak sign-in and persistent session
 
 ### Plan

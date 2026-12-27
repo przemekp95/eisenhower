@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-27 — TASK-079. Identify the JWKS client and isolate AI authorization errors from task logout.
+
 2026-12-27 — TASK-078. Replace manual mobile tokens with Keycloak PKCE, protected refresh and session-scoped task synchronization.
 
 2026-12-26 — TASK-075. Keep the last board on failed same-scope refresh, discard unauthorized data and preserve writes while reloading.

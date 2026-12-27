@@ -6,10 +6,10 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Network from 'expo-network';
 import { createTaskRecord, quadrantToFlags } from '../utils/taskUtils';
 import { mobileConfig } from '../config';
-import { authorizedFetch } from './authorizedFetch';
+import { authorizedAiFetch } from './authorizedFetch';
 
 function getAiApi() {
-  return createAiApi(mobileConfig.aiApiUrl, authorizedFetch);
+  return createAiApi(mobileConfig.aiApiUrl, authorizedAiFetch);
 }
 
 function mediaError(code, message) {
