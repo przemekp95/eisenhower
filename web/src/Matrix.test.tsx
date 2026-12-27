@@ -606,9 +606,9 @@ describe('Matrix', () => {
       </LanguageProvider>
     );
 
-    fireEvent.click(screen.getByLabelText('Przełącz pilność zadania Task'));
+    fireEvent.click(screen.getByLabelText('Pilne: wyłączone — Przełącz pilność zadania Task'));
     await waitFor(() => expect(onUpdateTask).toHaveBeenCalledWith('1', { urgent: true }));
-    fireEvent.click(screen.getByLabelText('Przełącz ważność zadania Task'));
+    fireEvent.click(screen.getByLabelText('Ważne: wyłączone — Przełącz ważność zadania Task'));
     await waitFor(() => expect(onUpdateTask).toHaveBeenCalledWith('1', { important: true }));
 
     view.rerender(
@@ -772,10 +772,10 @@ describe('Matrix', () => {
     });
 
     expect(
-      screen.getByRole('button', { name: 'Przełącz pilność zadania Raport' })
+      screen.getByRole('button', { name: 'Pilne: włączone — Przełącz pilność zadania Raport' })
     ).toHaveTextContent('Pilne: włączone');
     expect(
-      screen.getByRole('button', { name: 'Przełącz ważność zadania Raport' })
+      screen.getByRole('button', { name: 'Ważne: wyłączone — Przełącz ważność zadania Raport' })
     ).toHaveTextContent('Ważne: wyłączone');
   });
 
@@ -794,12 +794,12 @@ describe('Matrix', () => {
       ],
     });
 
-    expect(screen.getByRole('button', { name: 'Toggle urgent for Report' })).toHaveTextContent(
-      'Urgent: off'
-    );
-    expect(screen.getByRole('button', { name: 'Toggle important for Report' })).toHaveTextContent(
-      'Important: on'
-    );
+    expect(
+      screen.getByRole('button', { name: 'Urgent: off — Toggle urgent for Report' })
+    ).toHaveTextContent('Urgent: off');
+    expect(
+      screen.getByRole('button', { name: 'Important: on — Toggle important for Report' })
+    ).toHaveTextContent('Important: on');
   });
 
   it('clarifies a title before changing draft flags and shares the description only on request', async () => {
