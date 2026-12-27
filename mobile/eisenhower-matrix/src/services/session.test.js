@@ -19,7 +19,7 @@ beforeEach(() => {
   ensureAccessToken.mockResolvedValue('fresh');
 });
 
-it.each([fetchRemoteTasks, fetchRemoteDelegatedTasks, fetchAICapabilities])(
+it.each([fetchRemoteTasks, fetchRemoteDelegatedTasks])(
   'uses a refreshed bearer and invalidates only the rejected credential for %p', async (request) => {
     global.fetch.mockResolvedValue({ ok: false, status: 401 });
     await expect(request()).rejects.toThrow();
@@ -98,4 +98,11 @@ it('keeps unsynced tasks across expiry but separates tenants and purges on logou
   await clearUserData();
   expect(JSON.stringify(await AsyncStorage.multiGet(await AsyncStorage.getAllKeys()))).not.toContain('pending');
   expect(() => selectAccount('header.e30.signature')).toThrow();
+});
+
+it('rejects unauthorized AI access without signing out of a healthy task service', async () => {
+  global.fetch.mockResolvedValue({ ok: false, status: 401 });
+  await expect(fetchAICapabilities()).rejects.toThrow();
+  expect(global.fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer fresh');
+  expect(clearTokens).not.toHaveBeenCalled();
 });
