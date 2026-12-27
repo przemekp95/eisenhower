@@ -1,5 +1,10 @@
 # Done
 
+## TASK-078: Mobile Keycloak sign-in and persistent session
+
+### Plan
+Use browser PKCE, protect rotated refresh tokens, verify API access and logout, then release and exercise Android on Waydroid.
+
 ## TASK-077: Verify the scoped Pillow mitigation on release images
 
 ### Release conditions

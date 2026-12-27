@@ -1,3 +1,4 @@
+import { invalidateUserScope } from './userScope';
 jest.mock('expo-notifications', () => ({
   AndroidImportance: { DEFAULT: 3 },
   SchedulableTriggerInputTypes: { DATE: 'date' },
@@ -107,4 +108,15 @@ describe('private local reminders', () => {
     })).resolves.toEqual([expect.objectContaining({ id: 'task-1', reminderStatus: 'error' })]);
     await expect(resyncTaskReminders(null)).resolves.toEqual([]);
   });
+});
+
+it('cancels a reminder that finished scheduling after logout', async () => {
+  Notifications.getPermissionsAsync.mockResolvedValue({ status: 'granted' });
+  Notifications.scheduleNotificationAsync.mockImplementationOnce(async () => {
+    invalidateUserScope();
+    return 'previous-user';
+  });
+  await syncTaskReminder({ id: 'old', schedule: { remindAt: '2028-01-01T10:00:00Z' } },
+    { now: new Date('2027-01-01T00:00:00Z') });
+  expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith('previous-user');
 });

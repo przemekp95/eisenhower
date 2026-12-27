@@ -1,3 +1,4 @@
+import { setAccessToken } from '../authSession';
 import * as ImagePicker from 'expo-image-picker';
 import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
@@ -88,6 +89,7 @@ describe('media service', () => {
     jest.clearAllMocks();
     global.FormData = NativeFormData;
     global.fetch = jest.fn();
+    setAccessToken('test-api-token');
     ImageManipulator.manipulate.mockReturnValue({
       renderAsync: jest.fn().mockResolvedValue({
         saveAsync: jest.fn().mockResolvedValue({ uri: 'file:///cache/default-sanitized.jpg' }),
@@ -246,6 +248,7 @@ describe('media service', () => {
       `${mobileConfig.aiApiUrl}/extract-tasks-from-image`,
       expect.objectContaining({
         method: 'POST',
+        headers: expect.objectContaining({ Authorization: 'Bearer test-api-token' }),
         body: expect.any(FormData),
       })
     );
@@ -398,6 +401,7 @@ describe('media service', () => {
       `${mobileConfig.aiApiUrl}/extract-tasks-from-image`,
       expect.objectContaining({
         method: 'POST',
+        headers: expect.objectContaining({ Authorization: 'Bearer test-api-token' }),
         body: expect.any(FormData),
       })
     );

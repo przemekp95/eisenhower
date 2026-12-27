@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-27 — TASK-078. Replace manual mobile tokens with Keycloak PKCE, protected refresh and session-scoped task synchronization.
+
 2026-12-26 — TASK-075. Keep the last board on failed same-scope refresh, discard unauthorized data and preserve writes while reloading.
 
 2026-12-26 — TASK-077. Apply the owner-approved CVE-2026-137940 exception through 2026-12-31 23:00 UTC only for stripped Pillow 13.0.0 without a released fix. Preserve failed scan evidence.

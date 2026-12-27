@@ -1,26 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { fetchAICapabilities, suggestTaskQuadrant } from '../services/ai';
-import { scanTasksFromImage } from '../services/media';
-import {
-  loadDelegatedTasks,
-  loadLanguage,
-  loadTasks,
-  saveDelegatedTasks,
-  saveLanguage,
-  saveTasks,
-} from '../services/storage';
-import {
-  createRemoteTask,
-  deleteRemoteTask,
-  fetchRemoteDelegatedTasks,
-  fetchRemoteTasks,
-  transitionRemoteTaskLifecycle,
-  transitionRemoteTaskDelegation,
-  updateRemoteTask,
-  updateRemoteTaskSchedule,
-  updateRemoteTaskDelegation,
-} from '../services/tasks';
-import { resyncTaskReminders, syncTaskReminder } from '../services/reminders';
+import { captureUserScope } from '../services/userScope';
+import * as ai from '../services/ai';
+import * as media from '../services/media';
+import * as storage from '../services/storage';
+import * as taskService from '../services/tasks';
+import * as reminders from '../services/reminders';
 import { translations } from '../i18n/translations';
 import {
   createTaskRecord,
@@ -63,7 +47,43 @@ const EMPTY_TASK = {
   important: false,
 };
 
+// A stale sync may still be reconciling pending edits after the next user signs in.
+// Guard every side effect, including callbacks invoked inside reconcilePendingTasks.
+function scopedServices() {
+  const isCurrent = captureUserScope();
+  const guard = operation => (...args) => {
+    if (!isCurrent()) return Promise.reject(new Error('Session changed'));
+    return operation(...args);
+  };
+  return {
+    isCurrent,
+    fetchAICapabilities: guard(ai.fetchAICapabilities),
+    suggestTaskQuadrant: guard(ai.suggestTaskQuadrant),
+    scanTasksFromImage: guard(media.scanTasksFromImage),
+    createRemoteTask: guard(taskService.createRemoteTask),
+    deleteRemoteTask: guard(taskService.deleteRemoteTask),
+    fetchRemoteTasks: guard(taskService.fetchRemoteTasks),
+    fetchRemoteDelegatedTasks: guard(taskService.fetchRemoteDelegatedTasks),
+    transitionRemoteTaskLifecycle: guard(taskService.transitionRemoteTaskLifecycle),
+    transitionRemoteTaskDelegation: guard(taskService.transitionRemoteTaskDelegation),
+    updateRemoteTask: guard(taskService.updateRemoteTask),
+    updateRemoteTaskSchedule: guard(taskService.updateRemoteTaskSchedule),
+    updateRemoteTaskDelegation: guard(taskService.updateRemoteTaskDelegation),
+    resyncTaskReminders: guard(reminders.resyncTaskReminders),
+    syncTaskReminder: guard(reminders.syncTaskReminder),
+  };
+}
+
 export default function useTaskSyncController() {
+  const [{
+    isCurrent, fetchAICapabilities, suggestTaskQuadrant, scanTasksFromImage,
+    createRemoteTask, deleteRemoteTask, fetchRemoteTasks, fetchRemoteDelegatedTasks,
+    transitionRemoteTaskLifecycle, transitionRemoteTaskDelegation, updateRemoteTask,
+    updateRemoteTaskSchedule, updateRemoteTaskDelegation, resyncTaskReminders, syncTaskReminder,
+  }] = useState(scopedServices);
+  const { loadLanguage, loadTasks, loadDelegatedTasks, saveLanguage } = storage;
+  const saveTasks = tasks => isCurrent() && storage.saveTasks(tasks);
+  const saveDelegatedTasks = tasks => isCurrent() && storage.saveDelegatedTasks(tasks);
   const [language, setLanguage] = useState('pl');
   const [tasks, setTasks] = useState([]);
   const [delegatedTasks, setDelegatedTasks] = useState([]);
@@ -134,7 +154,7 @@ export default function useTaskSyncController() {
       const normalizedCachedDelegatedTasks = normalizeStoredTasks(cachedDelegatedTasks, nextLanguage)
         .map((task) => ({ ...task, delegationRole: 'assignee' }));
 
-      if (!active) {
+      if (!active || !isCurrent()) {
         return;
       }
 
@@ -186,14 +206,14 @@ export default function useTaskSyncController() {
         fetchAICapabilities(),
       ]);
 
-      if (!active) {
+      if (!active || !isCurrent()) {
         return;
       }
 
       if (remoteTasksResult.status === 'fulfilled') {
         const { resolvedTasks, resolvedDelegatedTasks } = remoteTasksResult.value;
 
-        if (!active) {
+        if (!active || !isCurrent()) {
           return;
         }
 
@@ -221,7 +241,7 @@ export default function useTaskSyncController() {
     };
 
     void bootstrap().catch(() => {
-      if (!active) {
+      if (!active || !isCurrent()) {
         return;
       }
 
