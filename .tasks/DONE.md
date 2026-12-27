@@ -1,5 +1,10 @@
 # Done
 
+## TASK-081: Integrate Dependabot updates 430–439
+
+### Plan
+Reconcile dependency groups, regenerate locks with project tools, check compatibility and audit the combined release.
+
 ## TASK-080: Unlock saved mobile sessions with device authentication
 
 ### Plan

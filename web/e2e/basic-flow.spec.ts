@@ -142,9 +142,9 @@ test('creates, edits, classifies and permanently deletes a task with keyboard co
 
   await page.getByLabel('Tytuł zadania').fill(title);
   await page.getByLabel('Opis').fill(description);
-  await page.getByLabel('Pilne').focus();
+  await page.getByRole('checkbox', { name: 'Pilne', exact: true }).focus();
   await page.keyboard.press('Space');
-  await page.getByLabel('Ważne').focus();
+  await page.getByRole('checkbox', { name: 'Ważne', exact: true }).focus();
   await page.keyboard.press('Space');
   await page.getByRole('button', { name: 'Dodaj zadanie' }).focus();
   await page.keyboard.press('Enter');

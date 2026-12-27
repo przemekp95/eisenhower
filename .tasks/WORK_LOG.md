@@ -1,5 +1,7 @@
 # Completion log
 
+2026-12-27 — TASK-081. Reconcile #430–439, align NestJS and Prisma, fix accessible toggle names. Keep Expo 57 React and safe-area versions, CPU and ROCm Torch pins and the Qdrant-compatible LangChain adapter.
+
 2026-12-27 — TASK-080. Require system authentication for saved mobile sessions and foreground returns. Keep Keycloak as the fallback when no screen lock is configured.
 
 2026-12-27 — TASK-079. Identify the JWKS client and isolate AI authorization errors from task logout.
