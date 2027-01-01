@@ -149,6 +149,10 @@ export function approve(report, sbom, { layers, imageID, name, sqliteDigest, ssl
   if (name === 'backend-ai-gufo-rocm') {
     assert(!sbom.components.some(c => /^ffmpeg(?:-|$)/i.test(c.name)), 'Unexpected FFmpeg in Gufo');
   }
+  if (name === 'backend-ai-ingest') {
+    assert(!sbom.components.some(c => /(?:^|\/)(?:ffmpeg|libav(?:codec|format|device|filter|util))(?:[-.]|$)/i.test(c.name)),
+      'Unexpected FFmpeg in ingest');
+  }
   for (const match of report.matches) {
     if (name === 'backend-ai-gufo-rocm') {
       assert(reviewedZlib(match, sbom, zlibDigest), 'Unresolved Gufo vulnerability ' + match.vulnerability.id);

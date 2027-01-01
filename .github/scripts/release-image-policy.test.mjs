@@ -175,3 +175,9 @@ test('only the exact patched Nix derivation and binary qualify for Gufo', () => 
   report.matches[0].vulnerability.description += ' New scope.';
   assert.throws(() => approve(report, sbom, gufo, now));
 });
+
+test('reject bundled video codecs in document ingestion even without a CVE', () => {
+  const { report, sbom } = evidence();
+  sbom.components.push({ type: 'file', name: '/opt/python/opencv_python.libs/libavcodec-e863e0e1.so.63.1.102' });
+  assert.throws(() => approve(report, sbom, { ...image, name: 'backend-ai-ingest' }, now));
+});

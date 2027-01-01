@@ -37,8 +37,19 @@ FROM imaging-builder AS dependencies-knowledge
 RUN python3.14 -m pip install --target /opt/python --upgrade --requirement requirements-knowledge.txt
 RUN --mount=type=bind,source=scripts/remove_imagemath.py,target=/tmp/remove_imagemath.py PYTHONPATH=/opt/python python3.14 /tmp/remove_imagemath.py --image --require-pillow
 
+# Both inference readers require OpenCV. Build their exact distributions
+# without the unused bundled multimedia libraries in the published wheels.
+FROM imaging-builder AS opencv-wheels
+RUN apk add --no-cache cmake=4.5.2-r0 linux-headers=7.4-r0 ccache=4.14.4-r0
+ADD --checksum=sha256:3d4a901a458e9503c92610f237850cfc970c66b3f1cc94f45f2942715280ebab https://files.pythonhosted.org/packages/24/a2/97d6867da049747d3cd39ddddbe31d421eec42a2f4edadd2e20d5a84b1da/opencv_python-5.1.0.95.tar.gz /sources/opencv_python-5.1.0.95.tar.gz
+ADD --checksum=sha256:9002add14b121b9a0d64dcaff48e5cac69a7987efcf2847f7db075c2d3b9633b https://files.pythonhosted.org/packages/6b/51/33b8c7255f3bdd920d6238aa478faf1e2136d5a51f17d826c13902ca7195/opencv_python_headless-5.1.0.95.tar.gz /sources/opencv_python_headless-5.1.0.95.tar.gz
+ENV CMAKE_BUILD_PARALLEL_LEVEL=5 CMAKE_ARGS="-DWITH_FFMPEG=OFF -DWITH_GSTREAMER=OFF -DWITH_IPP=OFF -DWITH_ITT=OFF -DWITH_OPENEXR=OFF -DWITH_QT=OFF -DWITH_GTK=OFF -DWITH_OPENCL=OFF -DCPU_DISPATCH= -DENABLE_CCACHE=ON -DBUILD_LIST=python3,core,imgproc,imgcodecs,features2d,calib3d,photo,objdetect,dnn,videoio"
+RUN --mount=type=cache,target=/root/.cache/ccache python3.14 -m pip wheel --no-deps --wheel-dir /wheels /sources/*.tar.gz
+RUN set -e; for pkg in opencv_python opencv_python_headless; do set -- /wheels/"$pkg"-5.1.0.95-*.whl; test "$#" -eq 1 && test -f "$1" || exit 1; echo "$pkg @ file://$1"; done >/wheels/constraints.txt
+
 FROM dependencies-knowledge AS dependencies-ingest
-RUN python3.14 -m pip install --target /opt/python --upgrade --requirement requirements-ingest.txt
+COPY --from=opencv-wheels /wheels /wheels
+RUN python3.14 -m pip install --target /opt/python --upgrade --constraint /wheels/constraints.txt --requirement requirements-ingest.txt
 RUN --mount=type=bind,source=scripts/remove_imagemath.py,target=/tmp/remove_imagemath.py PYTHONPATH=/opt/python python3.14 /tmp/remove_imagemath.py --image --require-pillow
 
 # Keep SQLite queue support without the unused FTS5 extension.
@@ -224,6 +235,7 @@ ENV TESSDATA_PREFIX=/usr/share/tessdata
 COPY --from=ocr-data --chmod=0644 /*.traineddata /usr/share/tessdata/
 RUN tesseract --list-langs >/tmp/languages && for lang in pol eng osd; do grep -Fx "$lang" /tmp/languages || exit 1; done && rm /tmp/languages
 COPY --from=dependencies-ingest /opt/python /opt/python
+RUN python3.14 -c "import cv2, numpy; assert not cv2.videoio_registry.hasBackend(cv2.CAP_FFMPEG); a=numpy.zeros((8,8),numpy.uint8); assert cv2.imdecode(cv2.imencode('.png',a)[1],0).shape == a.shape"
 COPY --chown=65532:65532 . .
 RUN apk del --no-network --no-commit-hooks wolfi-base busybox apk-tools && /usr/bin/ldconfig
 USER 65532:65532

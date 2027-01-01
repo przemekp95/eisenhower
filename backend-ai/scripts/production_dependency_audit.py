@@ -161,7 +161,7 @@ def validate_dockerfile_policy(dockerfile_text: str) -> None:
       "RUN python3.14 -m pip install --target /opt/python --upgrade --requirement requirements-ml.txt",
       "RUN python3.14 -m pip install --target /opt/python --upgrade --requirement requirements-classifier.txt",
       "RUN python3.14 -m pip install --target /opt/python --upgrade --requirement requirements-knowledge.txt",
-      "RUN python3.14 -m pip install --target /opt/python --upgrade --requirement requirements-ingest.txt",
+      "RUN python3.14 -m pip install --target /opt/python --upgrade --constraint /wheels/constraints.txt --requirement requirements-ingest.txt",
     ]
     if role_build
     else ["RUN python3.14 -m pip install --target /opt/python --requirement requirements.txt"]

@@ -84,6 +84,11 @@ of surrounding whitespace with one final LF. A change to the Wolfi APK,
 matcher, advisory or function requires review. Remove the special handling
 when the official package scans clean and passes the same runtime checks.
 
+The ingest worker builds both required OpenCV distributions from pinned
+PyPI source archives with FFmpeg disabled. Keep their versions aligned with
+requirements-ingest.txt. Check the PNG round trip and the absence of FFmpeg
+in both the video backend registry and the final image inventory.
+
 Tesseract 5.5.2 is built without archive input or training tools. The OCR
 roles retain English, Polish and orientation data. Verify all three before
 returning to the distribution package and check libarchive independently.
