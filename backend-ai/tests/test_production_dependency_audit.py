@@ -32,13 +32,13 @@ SPACY_MODEL_WHEEL = (
 
 DOCKERFILE = """\
 FROM wolfi AS dependencies-cpu
-RUN apk add --no-cache python-3.11=3.11.16-r1 py3.11-pip=26.2.1-r0
+RUN apk add --no-cache python-3.14=3.14.11_git20261230-r0 py3.14-pip=26.3.1-r0
 COPY requirements.txt .
-RUN python3.11 -m pip install --target /opt/python --requirement requirements.txt
+RUN python3.14 -m pip install --target /opt/python --requirement requirements.txt
 FROM base AS production
 COPY --from=dependencies-cpu /runtime /runtime
 FROM dependencies-cpu AS development
-RUN python3.11 -m pip install --target /opt/python pytest
+RUN python3.14 -m pip install --target /opt/python pytest
 """
 
 
@@ -452,7 +452,7 @@ def test_keeps_the_docker_build_on_the_single_checked_requirements_source():
   with pytest.raises(AuditPolicyError, match="patched build toolchain"):
     validate_dockerfile_policy(
       DOCKERFILE.replace(
-        " py3.11-pip=26.2.1-r0",
+        " py3.14-pip=26.3.1-r0",
         "",
       )
     )

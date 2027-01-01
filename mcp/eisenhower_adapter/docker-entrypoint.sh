@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/dash
 set -eu
 
 : "${EISENHOWER_AUDIT_HMAC_KEY:?EISENHOWER_AUDIT_HMAC_KEY is required}"

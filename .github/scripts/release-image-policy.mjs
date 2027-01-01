@@ -3,9 +3,60 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-
 import { isDeepStrictEqual } from 'node:util';
 import reviewed from './openjpeg-review.json' with { type: 'json' };
+import tls from './python-ssl-review.json' with { type: 'json' };
+import sqlite from './sqlite-review.json' with { type: 'json' };
+
+function reviewedTLS(match, sbom, digest) {
+  if (digest !== '1c8d2a79588019edfcc4b9953ca4bb5b96b8186599b4fe5b2e5fef8761efd312') return false;
+  const { locations, ...artifact } = match.artifact ?? {};
+  const { epss, risk, ...vulnerability } = match.vulnerability;
+  const packages = sbom.components.filter(c => c.name === artifact.name);
+  return createHash('sha256').update(JSON.stringify(artifact)).digest('hex') === tls.artifactDigest &&
+    isDeepStrictEqual(vulnerability, tls.vulnerability) && isDeepStrictEqual(match.matchDetails, tls.matchDetails) &&
+    packages.length === 1 && packages[0].purl === tls.purl && packages[0].version === artifact.version &&
+    packages[0].properties?.some(p => p.name === 'syft:metadata:pullChecksum' && p.value === 'Q17nDUMT8WCrdUilmiue0JUz3c+Gc=');
+}
+
+function reviewedSQLite(match, sbom, digest) {
+  if (digest !== '5b6cb8e81b6a16b7bdb9898bb9e1841700c538fc084fe1addced8abbda361860') return false;
+  const { locations, ...artifact } = match.artifact ?? {};
+  const { epss, risk, ...vulnerability } = match.vulnerability;
+  if (!isDeepStrictEqual(artifact, sqlite.artifact)) return false;
+  const packages = sbom.components.filter(c => c.name === artifact.name);
+  return packages.length === 1 && packages[0].purl === artifact.purl &&
+    packages[0].version === artifact.version && packages[0].properties?.some(
+      p => p.name === 'syft:metadata:pullChecksum' && p.value === 'Q1UXowcGTCkeuwsIPonsjHLB+54Ls='
+    ) && sqlite.findings.some(f => isDeepStrictEqual(f, { vulnerability, matchDetails: match.matchDetails }));
+}
+
+function probePython(tag) {
+  const script = `
+import hashlib, sqlite3, inspect, ssl
+# Compare the installed function with upstream CPython e71fc0b3e4b3c65630396a0dab7ca347ccb6ef62.
+print(hashlib.sha256((inspect.getsource(ssl.get_server_certificate).strip() + chr(10)).encode()).hexdigest())
+db = sqlite3.connect(':memory:')
+if db.execute("SELECT sqlite_compileoption_used('ENABLE_FTS5')").fetchone() != (0,):
+    raise RuntimeError('FTS5 enabled')
+db.execute("CREATE VIRTUAL TABLE control USING fts4(body)")
+try:
+    db.execute("CREATE VIRTUAL TABLE probe USING fts5(body)")
+except sqlite3.OperationalError as error:
+    if str(error) != 'no such module: fts5':
+        raise
+else:
+    raise RuntimeError('FTS5 loaded')
+paths = {line.split()[-1] for line in open('/proc/self/maps') if '/libsqlite3.so' in line}
+if len(paths) != 1:
+    raise RuntimeError('Ambiguous SQLite mapping')
+with open(paths.pop(), 'rb') as binary:
+    print(hashlib.file_digest(binary, 'sha256').hexdigest())
+`;
+  return execFileSync('docker', ['run', '--rm', '--pull=never', '--network=none', '--read-only',
+    '--cap-drop=ALL', '--security-opt=no-new-privileges', '--entrypoint', '/usr/bin/python3',
+    tag, '-I', '-B', '-c', script], { encoding: 'utf8', timeout: 30000 }).trim();
+}
 
 function reviewedCodec(match, sbom) {
   // File inventory and CPE matcher must still describe the reviewed codec-only APK.
@@ -25,7 +76,7 @@ function requireFresh(timestamp, now, label) {
   assert(age >= 0 && age <= 48 * 3600000, 'Invalid or stale Grype ' + label);
 }
 
-export function approve(report, sbom, { layers, imageID, name }, now) {
+export function approve(report, sbom, { layers, imageID, name, sqliteDigest, sslDigest }, now) {
   assert.equal(report.descriptor.name, 'grype');
   const status = report.descriptor.db.status;
   assert.equal(status.valid, true);
@@ -33,7 +84,7 @@ export function approve(report, sbom, { layers, imageID, name }, now) {
   requireFresh(status.built, now, 'database');
   const providers = report.descriptor.db.providers;
   const feeds = ['github', 'nvd'];
-  const expectedDistro = name === 'backend-ai-gufo-rocm' ? '' : name === 'web' ? 'alpine' : 'wolfi';
+  const expectedDistro = name === 'backend-ai-gufo-rocm' ? '' : 'wolfi';
   assert.equal(report.distro.name, expectedDistro, 'Unexpected distribution for ' + name);
   if (expectedDistro) feeds.push(expectedDistro);
   for (const key of feeds) requireFresh(providers[key]?.captured, now, key);
@@ -70,7 +121,8 @@ export function approve(report, sbom, { layers, imageID, name }, now) {
     assert(!sbom.components.some(c => /^ffmpeg(?:-|$)/i.test(c.name)), 'Unexpected FFmpeg in Gufo');
   }
   for (const match of report.matches) {
-    assert(expectedDistro === 'wolfi' && reviewedCodec(match, sbom), 'Unresolved vulnerability');
+    assert(expectedDistro === 'wolfi' && (reviewedCodec(match, sbom) || reviewedSQLite(match, sbom, sqliteDigest) ||
+      reviewedTLS(match, sbom, sslDigest)), 'Unresolved vulnerability');
   }
   return true;
 }
@@ -83,12 +135,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const match = /^(?:blobs\/sha256\/([a-f0-9]{64})|([a-f0-9]{64})\.json)$/.exec(entries[0].Config);
   assert(match, 'Expected a content-addressed image config');
   const imageID = 'sha256:' + (match[1] ?? match[2]);
-  const layers = execFileSync('docker', ['image', 'inspect', '--format', '{{json .RootFS.Layers}}', tag]);
+  const loaded = JSON.parse(execFileSync('docker', ['image', 'inspect', tag]))[0];
   const report = JSON.parse(readFileSync(file));
   for (const { vulnerability, artifact } of report.matches ?? []) {
     console.error(JSON.stringify([vulnerability.id, vulnerability.severity, artifact?.name, artifact?.version]));
   }
-  const image = { layers: JSON.parse(layers), imageID, name };
+  const image = { layers: loaded.RootFS.Layers, imageID, name };
+  if (report.matches?.some(m => ['sqlite-libs', 'python-3.14'].includes(m.artifact?.name))) {
+    [image.sslDigest, image.sqliteDigest] = probePython(loaded.Id).split('\n');
+  }
   approve(report, JSON.parse(readFileSync(sbom)), image, Date.now());
   // Recreate from the validated inputs after docker load. Never trust a supplied VEX.
   if (report.matches.length) {
@@ -100,8 +155,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       statements: report.matches.map(({ vulnerability, artifact }) => ({
         vulnerability: { '@id': vulnerability.dataSource, name: vulnerability.id },
         products: [{ '@id': 'urn:' + imageID, subcomponents: [{ '@id': artifact.purl }] }],
-        status: 'not_affected', justification: 'vulnerable_code_not_present',
-        impact_statement: 'Only libopenjp2 is packaged. The OpenJPIP server is absent.',
+        ...(artifact.name === 'python-3.14' ? {
+          status: 'fixed',
+          action_statement: 'Verified CPython e71fc0b3 hostname validation against the installed ssl.get_server_certificate function.',
+        } : {
+          status: 'not_affected', justification: 'vulnerable_code_not_present',
+          impact_statement: artifact.name === 'sqlite-libs'
+            ? `FTS5 absent from loaded SQLite (sha256:${image.sqliteDigest}), checked by compile option and module probe.`
+            : 'Only libopenjp2 is packaged. The OpenJPIP server is absent.',
+        }),
       })),
     };
     writeFileSync(file + '.openvex.json', JSON.stringify(document, null, 2) + '\n');

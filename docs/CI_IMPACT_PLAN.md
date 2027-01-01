@@ -34,7 +34,7 @@ Planner tests prove that a documentation-only diff selects no component targets 
 
 ## Local parity and delivery
 
-Use Node from .nvmrc with its bundled npm (check packageManager in all five packages), Python 3.11, uv 0.11.17 and actionlint 1.7.11. Run .codex/check quick, .codex/check plan origin/dev, .codex/check changed or .codex/check full. Unknown targets use full verification. The npm audit includes development dependencies from Low upward. Expo generates the Gradle wrapper during prebuild. Both Android builds check its distribution before assembly with Java 17 and Android SDK 36.
+Use Node from .nvmrc with its bundled npm (check packageManager in all five packages), Python 3.14, uv 0.11.17 and actionlint 1.7.11. Run .codex/check quick, .codex/check plan origin/dev, .codex/check changed or .codex/check full. Unknown targets use full verification. The npm audit includes development dependencies from Low upward. Expo generates the Gradle wrapper during prebuild. Both Android builds check its distribution before assembly with Java 17 and Android SDK 36.
 
 Adapted from przemekp95/pipeline-templates at 658b1f6f94e739e5bf7bb7f9cca01f17584e072c. CI runs the canonical pipeline, toolchain, audit and AWS scopes. Component jobs run the full project commands in parallel, including formatting, builds, coverage, integration, BDD and lint. Every fresh full run executes .codex/verify in the AI job. Make runs at most three independent checks concurrently and sequences Prisma generation, BDD and type checking. Each browser shard uses a separate runner and disposable database. The stable E2E context requires the matrix to succeed.
 

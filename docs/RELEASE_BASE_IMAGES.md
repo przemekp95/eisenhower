@@ -9,12 +9,12 @@ Readable version tags stay beside OCI index digests so maintainers can see the i
 | Input | Current policy | Evidence limit |
 | --- | --- | --- |
 | Web build/development Node | `node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33` | The OCI index contains at least `linux/amd64` and `linux/arm64/v8`; both stages intentionally share it. |
-| Web production Nginx | `nginx:alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8` | The OCI index contains at least `linux/amd64` and `linux/arm64/v8`. |
+| Web production Nginx | `nginx-mainline=1.31.11-r0` installed from Wolfi into a clean root | Verify the non-root startup script and HTTP checks on the target architecture. |
 | Canonical MongoDB | Supply an approved digest through `MONGODB_IMAGE` | Mongo is canonical; refresh requires backup/restore rehearsal and runtime acceptance. |
 
 These registry resolutions were checked on the review date. A digest fixes content; it does not prove vulnerability status, runtime compatibility, data migration safety or a successful target deployment.
 
-Node build and production use Wolfi with Node 26.15.1-r0 from APK. AI uses Wolfi with Python 3.11 and the ROCm response runtime uses Python 3.14. Scan each final image independently.
+Node build and production use Wolfi with Node 26.15.1-r0 from APK. AI and MCP use Wolfi Python 3.14. The locally signed SQLite package targets Linux amd64. Scan each final image independently.
 
 ## Release security evidence
 
@@ -70,6 +70,19 @@ disables JPIP by default. Check the actual APK file list and checksum again
 before changing the evidence. A changed file list or advisory blocks release.
 The release generates OpenVEX from verified Grype and CycloneDX evidence
 after reloading each archive. The document cannot authorize another build.
+
+The CPU, response and MCP images build SQLite from the pinned 3.55.0 source.
+The signed APK keeps the original package name and version. The gate checks
+the installed package, mapped library digest, FTS4 control, FTS5 compile
+option and missing module against the reviewed FTS5 findings. Applications
+requiring FTS5 must restore the module with a patched SQLite and requalify it.
+
+For CVE-2026-19552, compare the installed Python function with the
+[CPython 3.14 hostname validation fix](https://github.com/python/cpython/commit/e71fc0b3e4b3c65630396a0dab7ca347ccb6ef62).
+The digest covers the UTF-8 source of `ssl.get_server_certificate` stripped
+of surrounding whitespace with one final LF. A change to the Wolfi APK,
+matcher, advisory or function requires review. Remove the special handling
+when the official package scans clean and passes the same runtime checks.
 
 Gufo serves text inference. Its runtime omits the optional FFmpeg executable
 used for media generation. Requalify the closure before adding media features.

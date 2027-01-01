@@ -1,0 +1,89 @@
+{
+  "artifactDigest": "709521d914d6147d9abe3b0eb515605012e3d8decfa912a8b7901cae6dfb54fe",
+  "purl": "pkg:apk/wolfi/python-3.14@3.14.11_git20261230-r0?arch=x86_64&distro=wolfi-20230201",
+  "vulnerability": {
+    "id": "CVE-2026-19552",
+    "dataSource": "https://nvd.nist.gov/vuln/detail/CVE-2026-19552",
+    "namespace": "nvd:cpe",
+    "severity": "Negligible",
+    "urls": [
+      "https://github.com/python/cpython/commit/5ae6ca4a8d4e44c6b82c95d559e80c3b52f939b6",
+      "https://github.com/python/cpython/commit/8dde46eaa6baf5f027a7234845b20d50b509624e",
+      "https://github.com/python/cpython/commit/e71fc0b3e4b3c65630396a0dab7ca347ccb6ef62",
+      "https://github.com/python/cpython/issues/161503",
+      "https://github.com/python/cpython/pull/161507",
+      "https://mail.python.org/archives/list/security-announce@python.org/thread/SXBD6BGHDBTGM4KSUMQEWYIQ5RO4BQ76/",
+      "http://www.openwall.com/lists/oss-security/2026/11/09/25"
+    ],
+    "description": "When ca_certs parameter was supplied to ssl.get_server_certificate() function, the identity of the certificate is not checked.",
+    "cvss": [
+      {
+        "source": "cna@python.org",
+        "type": "Secondary",
+        "version": "4.0",
+        "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N/E:X/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:X/V:X/RE:X/U:X",
+        "metrics": {
+          "baseScore": 0
+        },
+        "vendorMetadata": {}
+      }
+    ],
+    "cwes": [
+      {
+        "cve": "CVE-2026-19552",
+        "cwe": "CWE-295",
+        "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+        "type": "Secondary"
+      }
+    ],
+    "fix": {
+      "versions": [],
+      "state": "unknown"
+    },
+    "advisories": []
+  },
+  "matchDetails": [
+    {
+      "type": "cpe-match",
+      "matcher": "apk-matcher",
+      "searchedBy": {
+        "namespace": "nvd:cpe",
+        "cpes": [
+          "cpe:2.3:a:python:python:3.14.11_git20261230:*:*:*:*:*:*:*"
+        ],
+        "package": {
+          "name": "python-3.14",
+          "version": "3.14.11_git20261230-r0"
+        }
+      },
+      "found": {
+        "vulnerabilityID": "CVE-2026-19552",
+        "versionConstraint": "< 3.16.0a2 (unknown)",
+        "cpes": [
+          "cpe:2.3:a:python:python:*:*:*:*:*:*:*:*"
+        ]
+      }
+    },
+    {
+      "type": "cpe-match",
+      "matcher": "apk-matcher",
+      "searchedBy": {
+        "namespace": "nvd:cpe",
+        "cpes": [
+          "cpe:2.3:a:python_software_foundation:python:3.14.11_git20261230:*:*:*:*:*:*:*"
+        ],
+        "package": {
+          "name": "python-3.14",
+          "version": "3.14.11_git20261230-r0"
+        }
+      },
+      "found": {
+        "vulnerabilityID": "CVE-2026-19552",
+        "versionConstraint": "< 3.16.0a2 (unknown)",
+        "cpes": [
+          "cpe:2.3:a:python_software_foundation:python:*:*:*:*:*:*:*:*"
+        ]
+      }
+    }
+  ]
+}

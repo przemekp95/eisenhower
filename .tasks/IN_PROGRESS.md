@@ -3,7 +3,7 @@
 ## TASK-086: Migrate repository and release security checks to Grype and Syft
 
 ### Plan
-Rebuilt and scanned Grype, Syft and Gitleaks. Verified SARIF redaction, inventory, archive binding and rejection paths. Recheck all current release images before promotion. Reduce the Gufo Nix closure and qualify only reviewed codec findings against the actual image. Unresolved findings still block promotion.
+Rebuilt and scanned Grype, Syft and Gitleaks. Verified SARIF redaction, inventory, archive binding and rejection paths. Recheck all current release images before promotion. Reduce the Gufo Nix closure and verify the exact codec, SQLite and Python runtime evidence against each image. Unresolved findings still block promotion.
 
 ## TASK-085: Restore dependency checks for the readiness PR
 
