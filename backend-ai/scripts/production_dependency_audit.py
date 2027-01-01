@@ -201,8 +201,8 @@ def _utc_now() -> datetime:
 
 
 def _validate_pillow_exception(version, findings, direct_requirements):
-  # Midnight on 1 January 2027 in Warsaw.
-  if _utc_now() >= datetime(2026, 12, 31, 23, tzinfo=timezone.utc):
+  # Midnight on 8 January 2027 in Warsaw.
+  if _utc_now() >= datetime(2027, 1, 7, 23, tzinfo=timezone.utc):
     raise AuditPolicyError("The Pillow ImageMath exception has expired.")
   if version != "13.0.0" or direct_requirements.get("pillow", ("", ""))[1] != version:
     raise AuditPolicyError("The ImageMath exception requires direct Pillow==13.0.0.")

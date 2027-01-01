@@ -10,9 +10,12 @@ Before trusting GitHub OIDC, inspect a real token claim. The expected subject is
 
 ```bash
 cd infra/aws
+python3 prepare-cdk.py
 npm ci
 ../../.codex/verify --scope aws
 ```
+
+The preparation step checks the original CDK tarball against the previous npm SHA-512 pin and separates its bundled minimatch dependency so npm can install the patched version from the lockfile. The generated tar stays local and npm ci checks its integrity. When upstream bundles a fixed version, restore the direct registry pin, remove this preparation step and verify both synthesized environments and the dependency audit.
 
 This synthesizes both environments with lookups disabled and dummy account context. It must not access AWS.
 
