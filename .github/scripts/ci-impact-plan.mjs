@@ -27,7 +27,7 @@ const FULL_CI_PATHS = [
   /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|uv\.lock|poetry\.lock|gradle\.lockfile)$/,
   /(?:^|\/)(?:Dockerfile(?:\.[^/]+)?|docker-compose(?:\.[^/]+)?\.ya?ml|compose(?:\.[^/]+)?\.ya?ml)$/i,
   /^(?:deploy|infrastructure|terraform|k8s|helm)\//i,
-  /^(?:Makefile|package\.json|pyproject\.toml|requirements[^/]*\.txt|gradle\.properties|settings\.gradle(?:\.kts)?|build\.gradle(?:\.kts)?|trivy\.ya?ml|\.trivyignore\.ya?ml)$/,
+  /^(?:Makefile|package\.json|pyproject\.toml|requirements[^/]*\.txt|gradle\.properties|settings\.gradle(?:\.kts)?|build\.gradle(?:\.kts)?|\.gitleaks\.toml)$/,
 ];
 
 const SAFE_NON_EXECUTABLE_PATHS = [

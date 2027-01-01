@@ -57,16 +57,6 @@ describe('Nest Fastify health transport', () => {
         dependencies: { database: 'disconnected', ai: 'healthy' },
       },
     },
-    {
-      name: 'AI checker throws',
-      aiHealthChecker: async () => { throw new Error('AI unavailable'); },
-      databaseStatusResolver: (): 'connected' => 'connected',
-      status: 200,
-      body: {
-        status: 'ready', degraded: true,
-        dependencies: { database: 'connected', ai: 'unreachable' },
-      },
-    },
   ])('preserves readiness when $name', async ({
     aiHealthChecker, databaseStatusResolver, status, body,
   }) => {

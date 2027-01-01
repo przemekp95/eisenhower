@@ -212,7 +212,7 @@ The integration suite renders the React app in JSDOM, but talks to a real Expres
 `ci.yml` proves the source SHA. `release.yml` preserves the existing exact-green-master-SHA
 preflight, then builds and scans every complete first-party image before the aggregate
 `publish-release` job can publish anything. The final artifact binds the source SHA to registry
-RepoDigests and SHA-256 checksums of every Trivy report and CycloneDX SBOM.
+RepoDigests and SHA-256 checksums of every Grype report and CycloneDX SBOM.
 
 `deploy.yml` is deliberately separate and generic. It downloads that immutable manifest and calls
 `deploy/generic/deploy.sh`, which forces `APP_ENV=production` and `AUTH_MODE=oidc`, renders the

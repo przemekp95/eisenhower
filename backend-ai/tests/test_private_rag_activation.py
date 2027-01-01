@@ -276,11 +276,11 @@ INFERENCE_BASE_URL=http://gufo-server:18335/api/v1
 INFERENCE_API_KEY=synthetic
 RERANKER_API_KEY=synthetic
 """)
-  images = [dict(name=name, digest=models[role]["image_digest"], trivy_sha256="a"*64, sbom_sha256="c"*64)
+  images = [dict(name=name, digest=models[role]["image_digest"], grype_sha256="a"*64, sbom_sha256="c"*64)
             for name, role in [("backend-ai-response-rocm","reranker"), ("backend-ai-gufo-rocm","generator")]]
   verifier = Path(__file__).parents[2] / "deploy/generic/verify-private-rag.sh"
   for entries, allowed in [(images, True), (images[:1], False), (images+images, False),
-                           ([images[0], images[1] | {"trivy_sha256": ""}], False),
+                           ([images[0], images[1] | {"grype_sha256": ""}], False),
                            ([images[0], images[1] | {"digest": IMAGE_DIGEST}], False)]:
     manifest = _write(tmp_path / "manifest.json", json.dumps(dict(release_sha=GIT_SHA, images=entries)))
     assert (subprocess.run([verifier,receipt_path,manifest,env],cwd=tmp_path,check=False).returncode == 0) == allowed

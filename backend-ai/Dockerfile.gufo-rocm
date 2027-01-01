@@ -18,12 +18,26 @@ WORKDIR /src
 RUN nix --extra-experimental-features 'nix-command flakes' build --accept-flake-config --option sandbox false --max-jobs 2 --cores 6 --print-out-paths --out-link /tmp/engine path:/src#release
 
 FROM engine AS runtime
-# Nix follows Rust debug paths into build-time source trees. Package the linked
-# runtime, with the actual engine Cargo.lock and licenses for SBOM inventory.
+# The private entrypoint only serves Qwen4 chat. Gufo also embeds CLI paths
+# for MiniMax video output. Drop that direct FFmpeg reference, but keep the
+# full closure of every other dependency. Fail if another path needs FFmpeg.
+# Preserve licenses for Rust source trees referenced by debug paths.
 RUN mkdir -p /runtime/bin /runtime/tmp /runtime/home/gufo && chmod 1777 /runtime/tmp && \
     chown 1000:1000 /runtime/home/gufo && \
-    nix-store -qR /tmp/engine > /paths && \
+    engine=$(readlink -f /tmp/engine) && \
+    nix-store -q --references "$engine" > /references && \
+    set -- && \
     while read -r path; do \
+      case "$path" in \
+        "$engine"|/nix/store/*-ffmpeg-headless-*-bin) continue ;; \
+      esac; \
+      set -- "$@" "$path"; \
+    done < /references && \
+    test "$#" -gt 0 && \
+    nix-store -qR "$@" > /paths && \
+    echo "$engine" >> /paths && \
+    while read -r path; do \
+      case "$path" in *-ffmpeg-headless-*) echo "Unexpected FFmpeg dependency: $path" >&2; exit 1 ;; esac; \
       if [ -f "$path/Cargo.toml" ] && [ -f "$path/.cargo-checksum.json" ] && [ -d "$path/src" ]; then \
         mkdir -p "/runtime/licenses/${path##*/}"; \
         for license in "$path"/LICENSE* "$path"/COPYING*; do \
@@ -31,7 +45,7 @@ RUN mkdir -p /runtime/bin /runtime/tmp /runtime/home/gufo && chmod 1777 /runtime
         done; \
       else cp -a --parents "$path" /runtime || exit 1; fi; \
     done < /paths && \
-    ln -s "$(readlink -f /tmp/engine)/bin/gufo" /runtime/bin/gufo
+    ln -s "$engine/bin/gufo" /runtime/bin/gufo
 
 FROM scratch AS gufo
 ARG RELEASE_SHA
@@ -42,4 +56,5 @@ COPY --from=runtime /runtime/ /
 COPY --from=source /engine/Cargo.lock /engine/LICENSE /engine/NOTICE /engine/THIRD_PARTY_NOTICES.md /usr/share/gufo/
 COPY --from=build /gufo-private /usr/local/bin/gufo-private
 USER 1000:1000
+RUN --network=none ["/bin/gufo", "serve", "llm", "--help"]
 ENTRYPOINT ["/usr/local/bin/gufo-private"]

@@ -61,7 +61,7 @@ if [ "$(jq -er '.models.generator.name' "$receipt")" = Qwen4-35B-A3B-Gufo ]; the
     def scanned($name):
       [.images[] | select(.name == $name)] |
       select(length == 1) | .[0] |
-      select((.trivy_sha256 | test("^[a-f0-9]{64}$")) and
+      select((.grype_sha256 | test("^[a-f0-9]{64}$")) and
              (.sbom_sha256 | test("^[a-f0-9]{64}$"))) |
       .digest | select(test("^[a-zA-Z0-9./_:-]+@sha256:[a-f0-9]{64}$"));
     $receipt[0].models as $m |

@@ -16,6 +16,33 @@ These registry resolutions were checked on the review date. A digest fixes conte
 
 Node build and production use Wolfi with Node 26.15.1-r0 from APK. AI uses Wolfi with Python 3.11 and the ROCm response runtime uses Python 3.14. Scan each final image independently.
 
+## Release security evidence
+
+The release builds Grype and Syft from checksum-pinned sources with Go 1.27.5.
+The upstream binaries contain golang.org/x/net v0.63.0 (GO-2026-7051).
+The shared installer pins v0.64.0 and its x/crypto dependency, then verifies
+the linked x/net version. Recheck these overrides at each scanner upgrade.
+
+Syft inventories the exact Docker archive once, including Gufo’s Cargo.lock, and
+emits native JSON for Grype alongside the CycloneDX evidence. Each image
+must contain versioned packages. The release rejects any unresolved vulnerability
+(including unknown severity), ignored matches and package alerts.
+The Anchore database and its GitHub, NVD and relevant distribution feeds
+must be valid and at most 48 hours old. Only the scratch Gufo image has
+no distribution feed. A scanner error blocks publication. The release
+rechecks the report against the CycloneDX image digest and the loaded
+filesystem layers and archived config digest before pushing each tag.
+
+Use the exact release archive for acceptance. Scans of older images can
+exercise the gate even when the Dockerfile is unchanged, but only a new
+candidate scan covers its actual dependency versions. Grype can match Nix
+libraries and binaries by package metadata. A match blocks release pending
+review and does not by itself establish exploitability.
+
+The manifest records `grype_sha256` for `*.grype.json` and `sbom_sha256`
+for `*.cdx.json`. Private activation requires both hashes for each model
+image. Earlier manifests without Grype evidence require a fresh release.
+
 ## Controlled update procedure
 
 1. Select a supported tag; do not remove the readable major/runtime tag.
@@ -26,7 +53,30 @@ Node build and production use Wolfi with Node 26.15.1-r0 from APK. AI uses Wolfi
 
 ## Deliberate non-pins and remaining gaps
 
-- First-party release images are published only after the aggregate scan gate. `release-manifest.json` binds the exact master SHA to every registry RepoDigest and the checksums of its Trivy/SBOM evidence; `deploy/generic/deploy.sh` consumes those digests directly.
-- The eighth first-party image, `backend-ai-response-rocm`, is one scanned exact-SHA provider artifact reused by the private AMD generator and reranker with separate pinned commands; building it is not physical model qualification or deployment.
+- First-party release images are published only after the aggregate scan gate. `release-manifest.json` binds the exact master SHA to every registry RepoDigest and the checksums of its Grype/SBOM evidence; `deploy/generic/deploy.sh` consumes those digests directly.
+- The private AMD generator and reranker use separate scanned images, `backend-ai-gufo-rocm` and `backend-ai-response-rocm`. Hardware qualification and deployment remain separate gates.
 - Infrastructure images in `compose.yaml` remain explicit environment inputs. Their digest qualification is separate from first-party image publication and must not be inferred from a successful application release.
 - `deploy/inference/compose.nvidia.yaml` and `compose.amd.yaml` remain standalone provider stacks. Their hardware/model qualification and immutable provider image selection are separate physical gates, not application release claims.
+
+
+## Reviewed package evidence
+
+The release verifier compares each raw match with the reviewed APK inventory,
+matcher and advisory snapshot in `.github/scripts/openjpeg-review.json`.
+CVE-2026-157917 and CVE-2026-157918 concern the OpenJPIP server. The reviewed
+Wolfi openjpeg 2.5.4-r5 APK ships only libopenjp2, its symlink and metadata.
+[Upstream CMake](https://github.com/uclouvain/openjpeg/blob/v2.5.4/CMakeLists.txt)
+disables JPIP by default. Check the actual APK file list and checksum again
+before changing the evidence. A changed file list or advisory blocks release.
+The release generates OpenVEX from verified Grype and CycloneDX evidence
+after reloading each archive. The document cannot authorize another build.
+
+Gufo serves text inference. Its runtime omits the optional FFmpeg executable
+used for media generation. Requalify the closure before adding media features.
+
+The Python image build uses a SHA-256 pinned [Pillow revision](https://github.com/python-pillow/Pillow/commit/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08).
+Preserve the removal of ImageMath and the dependency audit. If PyPI cannot
+audit the exact development version, the production audit requires an OSV
+result for it. To return to a stable wheel, check the upstream advisory,
+replace the source requirement and its source checks, remove unused build
+dependencies and run the complete dependency, OCR and release checks.

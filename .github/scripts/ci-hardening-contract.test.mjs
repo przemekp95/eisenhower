@@ -97,7 +97,7 @@ test("release and master synchronization are serialized and exact-SHA gated", ()
   assert.match(ci, /\.context == "ci\/master-exact-sha-reuse"/);
 });
 
-test("CI service and scanner images are immutable", () => {
+test("CI services and filesystem scanners are pinned", () => {
   const ci = readWorkflow("ci.yml");
   assert.match(ci, /mongo:7@sha256:[a-f0-9]{64}/);
   assert.match(ci, /postgres:16-alpine@sha256:[a-f0-9]{64}/);
@@ -105,8 +105,22 @@ test("CI service and scanner images are immutable", () => {
   const preparation = readFileSync(".github/scripts/prepare-ai-ci.sh", "utf8");
   assert.match(preparation, /mongo:7@sha256:[a-f0-9]{64}/);
   assert.match(preparation, /qdrant\/qdrant:v1\.12\.0@sha256:[a-f0-9]{64}/);
-  assert.match(ci, /aquasec\/trivy:0\.71\.1@sha256:[a-f0-9]{64}/);
-  assert.doesNotMatch(ci, /aquasec\/trivy:0\.63\.0/);
+  const security = ci.split(/^  security-lint:\s*$/m)[1].split(/^  test-backend-node:\s*$/m)[0];
+  assert.match(security, /actions\/checkout@[^\n]+\n\s+with:\s+persist-credentials: false/);
+  assert.match(security, /timeout-minutes: 45/);
+  assert.ok(ci.includes(".github/scripts/scan-filesystem.sh"));
+  const scan = readFileSync(".github/scripts/scan-filesystem.sh", "utf8");
+  for (const installer of ["install-anchore.sh", "install-gitleaks.sh"]) {
+    assert.ok(scan.includes(installer));
+    const build = readFileSync(".github/scripts/" + installer, "utf8");
+    assert.match(build, /[a-f0-9]{64}/);
+    assert.ok(build.includes("sha256sum -c -"));
+  }
+  assert.ok(scan.includes('syft" --config "$config"'));
+  assert.ok(scan.includes('grype" --config "$config"'));
+  assert.ok(scan.includes("--fail-on high"));
+  assert.ok(scan.includes("--redact=100"));
+  assert.ok(scan.includes("SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES=true"));
 });
 
 test("backend CI runs PostgreSQL and Redis integration coverage", () => {
@@ -120,14 +134,10 @@ test("backend CI runs PostgreSQL and Redis integration coverage", () => {
   assert.match(backendJob, /REDIS_TEST_URL: redis:\/\/127\.0\.0\.1:33197/);
 });
 
-test("release image analysis allows large ROCm layers to exceed Trivy's five-minute default", () => {
+test("release bounds the inventory and vulnerability scans of large ROCm layers", () => {
   const release = readWorkflow("release.yml");
-  const invocations = release.match(/"\$TRIVY_IMAGE" image \\\n(?:\s+.*\\\n)+?\s+"\$image_ref"/g) ?? [];
-
-  assert.equal(invocations.length, 2, "release must scan vulnerabilities and generate an SBOM");
-  for (const invocation of invocations) {
-    assert.match(invocation, /\s+--timeout 15m \\\n/);
-  }
+  assert.match(release, /timeout 15m .*\/syft" scan/);
+  assert.match(release, /timeout 15m .*\/grype" "sbom:/);
 });
 
 test("release scans and publishes distinct Gufo and reranker artifacts", () => {

@@ -151,6 +151,7 @@ test("workflows, lockfiles, infrastructure, root config, and unknown paths fail 
   for (const path of [
     ".github/workflows/ci.yml",
     "web/package-lock.json",
+    ".gitleaks.toml",
     "deploy/mikrus/docker-compose.yml",
     "Dockerfile",
     "Makefile",
@@ -316,10 +317,10 @@ test("required contexts stay synchronized and expose explicit not-applicable job
     workflow,
     /- name: Audit every production dependency surface\n\s+if: \$\{\{ needs\.resolve-run-mode\.outputs\.dependency_audit == 'true' \}\}\n\s+run: \|/,
   );
-  assert.match(workflow, /- name: Preserve Trivy SARIF artifact\n\s+if: \$\{\{ always\(\)/);
+  assert.match(workflow, /- name: Preserve filesystem SARIF artifact\n\s+if: \$\{\{ always\(\)/);
   assert.match(
     workflow,
-    /- name: Run Trivy scan\n\s+id: trivy-scan\n\s+if: \$\{\{ always\(\) && needs\.resolve-run-mode\.outputs\.security_lint == 'true' && steps\.checkout\.outcome == 'success' \}\}/,
+    /- name: Run filesystem scan\n\s+id: filesystem-scan\n\s+if: \$\{\{ always\(\) && needs\.resolve-run-mode\.outputs\.security_lint == 'true' && steps\.checkout\.outcome == 'success' \}\}/,
   );
   assert.match(
     workflow,
@@ -328,6 +329,6 @@ test("required contexts stay synchronized and expose explicit not-applicable job
   assert.ok(workflow.includes("github.actor != 'dependabot[bot]'"));
   assert.match(
     workflow,
-    /- name: Enforce Trivy gate\n\s+if: \$\{\{ always\(\) && needs\.resolve-run-mode\.outputs\.security_lint == 'true' && steps\.trivy-scan\.outputs\.exit_code != '0' \}\}/,
+    /- name: Enforce filesystem gate\n\s+if: \$\{\{ always\(\) && needs\.resolve-run-mode\.outputs\.security_lint == 'true' && steps\.filesystem-scan\.outcome != 'success' \}\}/,
   );
 });
