@@ -70,8 +70,10 @@ describe('host-neutral deployment and release boundaries', () => {
 
     expect(ai).toContain(`FROM ${wolfi} AS python-builder`);
     expect(ai).toContain(`FROM ${wolfi} AS runtime-base`);
-    for (const target of ['boundary', 'classifier', 'knowledge', 'ingest']) {
-      expect(ai).toContain(`FROM runtime-base AS ${target}`);
+    expect(ai).toContain('FROM runtime-base AS boundary');
+    expect(ai).toContain('FROM runtime-base AS imaging-runtime');
+    for (const target of ['classifier', 'knowledge', 'ingest']) {
+      expect(ai).toContain(`FROM imaging-runtime AS ${target}`);
     }
     expect(node).toContain(`FROM ${wolfi} AS build`);
     expect(node).toContain(`FROM ${wolfi} AS production`);
