@@ -40,7 +40,7 @@ RUN --mount=type=bind,source=scripts/remove_imagemath.py,target=/tmp/remove_imag
 # Both inference readers require OpenCV. Build their exact distributions
 # without the unused bundled multimedia libraries in the published wheels.
 FROM imaging-builder AS opencv-wheels
-RUN apk add --no-cache cmake=4.5.2-r0 linux-headers=7.4-r0 ccache=4.14.4-r0
+RUN apk add --no-cache cmake=4.5.2-r0 linux-headers=7.4-r0 ccache=4.14.4-r0 openjpeg-static=2.5.4-r5 openjpeg-tools=2.5.4-r5
 ADD --checksum=sha256:3d4a901a458e9503c92610f237850cfc970c66b3f1cc94f45f2942715280ebab https://files.pythonhosted.org/packages/24/a2/97d6867da049747d3cd39ddddbe31d421eec42a2f4edadd2e20d5a84b1da/opencv_python-5.1.0.95.tar.gz /sources/opencv_python-5.1.0.95.tar.gz
 ADD --checksum=sha256:9002add14b121b9a0d64dcaff48e5cac69a7987efcf2847f7db075c2d3b9633b https://files.pythonhosted.org/packages/6b/51/33b8c7255f3bdd920d6238aa478faf1e2136d5a51f17d826c13902ca7195/opencv_python_headless-5.1.0.95.tar.gz /sources/opencv_python_headless-5.1.0.95.tar.gz
 ENV CMAKE_BUILD_PARALLEL_LEVEL=5 CMAKE_ARGS="-DWITH_FFMPEG=OFF -DWITH_GSTREAMER=OFF -DWITH_IPP=OFF -DWITH_ITT=OFF -DWITH_OPENEXR=OFF -DWITH_QT=OFF -DWITH_GTK=OFF -DWITH_OPENCL=OFF -DCPU_DISPATCH= -DENABLE_CCACHE=ON -DBUILD_LIST=python3,core,imgproc,imgcodecs,features2d,calib3d,photo,objdetect,dnn,videoio"
