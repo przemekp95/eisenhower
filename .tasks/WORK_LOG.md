@@ -1,5 +1,7 @@
 # Completion log
 
+2027-01-01 — TASK-082. Consolidated duplicate coverage of AI checker exceptions after verifying both tests caught the same readiness regression.
+
 2026-12-27 — TASK-081. Reconcile #430–439, align NestJS and Prisma, fix accessible toggle names. Keep Expo 57 React and safe-area versions, CPU and ROCm Torch pins and the Qdrant-compatible LangChain adapter.
 
 2026-12-27 — TASK-080. Require system authentication for saved mobile sessions and foreground returns. Keep Keycloak as the fallback when no screen lock is configured.
