@@ -1,5 +1,9 @@
 # Completion log
 
+2027-01-01 — TASK-083. Resolve the CDK dependency through npm with the upstream archive verified. All five audits passed and six CloudFormation templates stayed identical. Apply the owner-approved Pillow deadline to both gates.
+
+2027-01-01 — TASK-082. Check the calendar authorization URL in three Chromium viewports without reaching Google. Verified that disabled navigation fails the test.
+
 2026-12-27 — TASK-081. Reconcile #430–439, align NestJS and Prisma, fix accessible toggle names. Keep Expo 57 React and safe-area versions, CPU and ROCm Torch pins and the Qdrant-compatible LangChain adapter.
 
 2026-12-27 — TASK-080. Require system authentication for saved mobile sessions and foreground returns. Keep Keycloak as the fallback when no screen lock is configured.

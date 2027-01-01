@@ -117,6 +117,10 @@ jobs:
           package-manager-cache: false
       - run: .codex/check-toolchain npm infra/aws
 
+      - name: Prepare checksum-verified CDK with external minimatch
+        working-directory: infra/aws
+        run: python3 prepare-cdk.py
+
       - name: Configure AWS OIDC deployment identity
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
