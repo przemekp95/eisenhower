@@ -600,7 +600,7 @@ def main() -> int:
       f"pip-audit checked {dependency_count - len(skipped)} dependencies; known audit "
       f"blind spots remain for {blind_spots}. Every allowlisted direct wheel source and "
       "SHA-256 resolution was verified. This is not vulnerability evidence for the "
-      "skipped wheels; the repository Trivy source scan remains a separate gate."
+      "skipped wheels; the repository Syft and Grype scan remains a separate gate."
     )
   else:
     print(f"pip-audit checked all {dependency_count} resolved dependencies without skips.")

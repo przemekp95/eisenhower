@@ -1,5 +1,10 @@
 # In Progress
 
+## TASK-084: Migrate repository and release security checks to Grype and Syft
+
+### Plan
+Rebuilt and scanned Grype, Syft and Gitleaks. Verified SARIF redaction, inventory, archive binding and rejection paths. Recheck all current release images before promotion. Local historical images still return findings, including the Gufo Nix closure.
+
 ## TASK-083: Restore dependency checks for the readiness PR
 
 ### Plan

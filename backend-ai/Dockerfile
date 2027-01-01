@@ -1,5 +1,5 @@
 # Role-specific CPU images. GPU inference remains a private external adapter.
-# Wolfi packages keep the complete runtime inventory visible to Trivy and SBOM tooling.
+# Wolfi packages keep the complete runtime inventory visible to Syft and Grype.
 FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS python-builder
 
 ENV PIP_NO_CACHE_DIR=on \
