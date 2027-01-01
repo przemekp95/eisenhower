@@ -1,0 +1,431 @@
+{
+  "artifact": {
+    "name": "sqlite-libs",
+    "version": "3.55.0-r0",
+    "type": "apk",
+    "architecture": "x86_64",
+    "language": "",
+    "licenses": [
+      "blessing"
+    ],
+    "cpes": [
+      "cpe:2.3:a:sqlite-libs:sqlite-libs:3.55.0-r0:*:*:*:*:*:*:*",
+      "cpe:2.3:a:sqlite-libs:sqlite_libs:3.55.0-r0:*:*:*:*:*:*:*",
+      "cpe:2.3:a:sqlite_libs:sqlite-libs:3.55.0-r0:*:*:*:*:*:*:*",
+      "cpe:2.3:a:sqlite_libs:sqlite_libs:3.55.0-r0:*:*:*:*:*:*:*",
+      "cpe:2.3:a:sqlite:sqlite-libs:3.55.0-r0:*:*:*:*:*:*:*",
+      "cpe:2.3:a:sqlite:sqlite_libs:3.55.0-r0:*:*:*:*:*:*:*"
+    ],
+    "purl": "pkg:apk/wolfi/sqlite-libs@3.55.0-r0?arch=x86_64&distro=wolfi-20230201&upstream=sqlite",
+    "upstreams": [
+      {
+        "name": "sqlite"
+      }
+    ],
+    "metadataType": "ApkMetadata",
+    "metadata": {
+      "files": [
+        {
+          "path": "/usr"
+        },
+        {
+          "path": "/usr/lib"
+        },
+        {
+          "path": "/usr/lib/libsqlite3.so.0"
+        },
+        {
+          "path": "/usr/lib/libsqlite3.so.3.55.0"
+        }
+      ]
+    }
+  },
+  "findings": [
+    {
+      "vulnerability": {
+        "id": "CVE-2026-154740",
+        "dataSource": "https://nvd.nist.gov/vuln/detail/CVE-2026-154740",
+        "namespace": "nvd:cpe",
+        "severity": "High",
+        "urls": [
+          "https://github.com/sqlite/sqlite/blob/version-3.55.0/ext/fts5/fts5_buffer.c#L188-L196",
+          "https://github.com/sqlite/sqlite/blob/version-3.55.0/ext/fts5/fts5_index.c#L6553-L6566",
+          "https://github.com/sqlite/sqlite/commit/2e21a28e8d6f579abceae3e995797a866e83356e",
+          "https://sqlite.org/bugs/forumpost/3004005afe",
+          "https://sqlite.org/src/info/89c3edfb3a",
+          "https://www.vulncheck.com/advisories/sqlite-through-3.55.0-heap-buffer-overflow-via-fts5-fts5mergeprefixlists"
+        ],
+        "description": "SQLite through 3.55.0 built with FTS5 contains a heap buffer overflow vulnerability in fts5MergePrefixLists() that allows attackers to write past buffer bounds by supplying crafted FTS5 indexes. Attackers can provide a malicious database file or execute SQL building a malformed index, then trigger a prefix MATCH query to achieve code execution in the host process.",
+        "cvss": [
+          {
+            "source": "disclosure@vulncheck.com",
+            "type": "Secondary",
+            "version": "4.0",
+            "vector": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:P/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:X/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:X/V:X/RE:X/U:X",
+            "metrics": {
+              "baseScore": 8.5
+            },
+            "vendorMetadata": {}
+          },
+          {
+            "source": "disclosure@vulncheck.com",
+            "type": "Secondary",
+            "version": "3.1",
+            "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+            "metrics": {
+              "baseScore": 7.8,
+              "exploitabilityScore": 1.9,
+              "impactScore": 5.9
+            },
+            "vendorMetadata": {}
+          }
+        ],
+        "cwes": [
+          {
+            "cve": "CVE-2026-154740",
+            "cwe": "CWE-122",
+            "source": "disclosure@vulncheck.com",
+            "type": "Secondary"
+          }
+        ],
+        "fix": {
+          "versions": [],
+          "state": ""
+        },
+        "advisories": []
+      },
+      "matchDetails": [
+        {
+          "type": "cpe-match",
+          "matcher": "apk-matcher",
+          "searchedBy": {
+            "namespace": "nvd:cpe",
+            "cpes": [
+              "cpe:2.3:a:sqlite:sqlite:3.55.0:*:*:*:*:*:*:*"
+            ],
+            "package": {
+              "name": "sqlite",
+              "version": "3.55.0-r0"
+            }
+          },
+          "found": {
+            "vulnerabilityID": "CVE-2026-154740",
+            "versionConstraint": "<= 3.55.0 (unknown)",
+            "cpes": [
+              "cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-154739",
+        "dataSource": "https://nvd.nist.gov/vuln/detail/CVE-2026-154739",
+        "namespace": "nvd:cpe",
+        "severity": "High",
+        "urls": [
+          "https://github.com/sqlite/sqlite/blob/version-3.55.0/ext/fts5/fts5_config.c#L937-L941",
+          "https://github.com/sqlite/sqlite/blob/version-3.55.0/ext/fts5/fts5_expr.c#L933-L937",
+          "https://github.com/sqlite/sqlite/blob/version-3.55.0/ext/fts5/fts5_index.c#L4515-L4524",
+          "https://github.com/sqlite/sqlite/commit/2f98790dd224128726c92a5771334d50fbab5f3a",
+          "https://sqlite.org/bugs/forumpost/9c774e7435",
+          "https://sqlite.org/src/info/bbbd431a20",
+          "https://www.vulncheck.com/advisories/sqlite-through-3.55.0-heap-buffer-overflow-via-fts5-near-query"
+        ],
+        "description": "SQLite through 3.55.0 built with FTS5 contains a heap buffer overflow vulnerability that allows attackers able to execute SQL to corrupt heap memory via FTS5 tables with pgsz=65536. Attackers can issue a NEAR query whose truncated position list is rewritten past the buffer end in fts5ExprNearIsMatch(), potentially achieving code execution in the host process.",
+        "cvss": [
+          {
+            "source": "disclosure@vulncheck.com",
+            "type": "Secondary",
+            "version": "4.0",
+            "vector": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:X/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:X/V:X/RE:X/U:X",
+            "metrics": {
+              "baseScore": 8.5
+            },
+            "vendorMetadata": {}
+          },
+          {
+            "source": "disclosure@vulncheck.com",
+            "type": "Secondary",
+            "version": "3.1",
+            "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+            "metrics": {
+              "baseScore": 7.8,
+              "exploitabilityScore": 1.9,
+              "impactScore": 5.9
+            },
+            "vendorMetadata": {}
+          }
+        ],
+        "cwes": [
+          {
+            "cve": "CVE-2026-154739",
+            "cwe": "CWE-122",
+            "source": "disclosure@vulncheck.com",
+            "type": "Secondary"
+          }
+        ],
+        "fix": {
+          "versions": [],
+          "state": ""
+        },
+        "advisories": []
+      },
+      "matchDetails": [
+        {
+          "type": "cpe-match",
+          "matcher": "apk-matcher",
+          "searchedBy": {
+            "namespace": "nvd:cpe",
+            "cpes": [
+              "cpe:2.3:a:sqlite:sqlite:3.55.0:*:*:*:*:*:*:*"
+            ],
+            "package": {
+              "name": "sqlite",
+              "version": "3.55.0-r0"
+            }
+          },
+          "found": {
+            "vulnerabilityID": "CVE-2026-154739",
+            "versionConstraint": "<= 3.55.0 (unknown)",
+            "cpes": [
+              "cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-154742",
+        "dataSource": "https://nvd.nist.gov/vuln/detail/CVE-2026-154742",
+        "namespace": "nvd:cpe",
+        "severity": "Medium",
+        "urls": [
+          "https://github.com/sqlite/sqlite/blob/version-3.55.0/ext/fts5/fts5_index.c#L2296-L2303",
+          "https://github.com/sqlite/sqlite/blob/version-3.55.0/ext/fts5/fts5_index.c#L6014-L6030",
+          "https://github.com/sqlite/sqlite/commit/2e21a28e8d6f579abceae3e995797a866e83356e",
+          "https://sqlite.org/bugs/forumpost/ea229da1bf",
+          "https://sqlite.org/src/info/89c3edfb3a",
+          "https://www.vulncheck.com/advisories/sqlite-through-3.55.0-heap-buffer-over-read-via-fts5-fts5flushonehash"
+        ],
+        "description": "SQLite through 3.55.0 built with FTS5 contains a heap buffer over-read in fts5FlushOneHash() when secure-delete is enabled, caused by fts5SegIterNext() not clearing the bDelete flag during fts5vocab scans. Attackers able to execute SQL statements can rewrite the same rowid within a transaction and read the resulting %_data blocks to disclose heap memory, including pointers, and corrupt the FTS5 index.",
+        "cvss": [
+          {
+            "source": "disclosure@vulncheck.com",
+            "type": "Secondary",
+            "version": "4.0",
+            "vector": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N/E:X/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:X/V:X/RE:X/U:X",
+            "metrics": {
+              "baseScore": 4.8
+            },
+            "vendorMetadata": {}
+          },
+          {
+            "source": "disclosure@vulncheck.com",
+            "type": "Secondary",
+            "version": "3.1",
+            "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N",
+            "metrics": {
+              "baseScore": 4.4,
+              "exploitabilityScore": 1.9,
+              "impactScore": 2.6
+            },
+            "vendorMetadata": {}
+          }
+        ],
+        "cwes": [
+          {
+            "cve": "CVE-2026-154742",
+            "cwe": "CWE-125",
+            "source": "disclosure@vulncheck.com",
+            "type": "Secondary"
+          }
+        ],
+        "fix": {
+          "versions": [],
+          "state": ""
+        },
+        "advisories": []
+      },
+      "matchDetails": [
+        {
+          "type": "cpe-match",
+          "matcher": "apk-matcher",
+          "searchedBy": {
+            "namespace": "nvd:cpe",
+            "cpes": [
+              "cpe:2.3:a:sqlite:sqlite:3.55.0:*:*:*:*:*:*:*"
+            ],
+            "package": {
+              "name": "sqlite",
+              "version": "3.55.0-r0"
+            }
+          },
+          "found": {
+            "vulnerabilityID": "CVE-2026-154742",
+            "versionConstraint": "<= 3.55.0 (unknown)",
+            "cpes": [
+              "cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-154741",
+        "dataSource": "https://nvd.nist.gov/vuln/detail/CVE-2026-154741",
+        "namespace": "nvd:cpe",
+        "severity": "Medium",
+        "urls": [
+          "https://github.com/sqlite/sqlite/blob/version-3.55.0/ext/fts5/fts5_main.c#L2983-L3006",
+          "https://github.com/sqlite/sqlite/blob/version-3.55.0/ext/fts5/fts5_main.c#L3120-L3126",
+          "https://github.com/sqlite/sqlite/commit/028c36f0c9d947aae67fe00aa37b7464c6596d7a",
+          "https://sqlite.org/bugs/forumpost/84df900bc8",
+          "https://sqlite.org/src/info/e9fd3210bc",
+          "https://www.vulncheck.com/advisories/sqlite-through-3.55.0-use-after-free-via-fts5-highlight-forged-cursor-id"
+        ],
+        "description": "SQLite through 3.55.0 built with FTS5 contains a use-after-free vulnerability in fts5ApiCallback() that resolves auxiliary function cursors by forgeable integer IDs. Attackers can supply a crafted database whose external-content view calls highlight() with the active cursor ID, freeing the delimiter string to leak heap bytes or crash.",
+        "cvss": [
+          {
+            "source": "disclosure@vulncheck.com",
+            "type": "Secondary",
+            "version": "4.0",
+            "vector": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:P/VC:L/VI:N/VA:L/SC:N/SI:N/SA:N/E:X/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:X/V:X/RE:X/U:X",
+            "metrics": {
+              "baseScore": 4.8
+            },
+            "vendorMetadata": {}
+          },
+          {
+            "source": "disclosure@vulncheck.com",
+            "type": "Secondary",
+            "version": "3.1",
+            "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:L",
+            "metrics": {
+              "baseScore": 4.4,
+              "exploitabilityScore": 1.9,
+              "impactScore": 2.6
+            },
+            "vendorMetadata": {}
+          }
+        ],
+        "cwes": [
+          {
+            "cve": "CVE-2026-154741",
+            "cwe": "CWE-416",
+            "source": "disclosure@vulncheck.com",
+            "type": "Secondary"
+          }
+        ],
+        "fix": {
+          "versions": [],
+          "state": ""
+        },
+        "advisories": []
+      },
+      "matchDetails": [
+        {
+          "type": "cpe-match",
+          "matcher": "apk-matcher",
+          "searchedBy": {
+            "namespace": "nvd:cpe",
+            "cpes": [
+              "cpe:2.3:a:sqlite:sqlite:3.55.0:*:*:*:*:*:*:*"
+            ],
+            "package": {
+              "name": "sqlite",
+              "version": "3.55.0-r0"
+            }
+          },
+          "found": {
+            "vulnerabilityID": "CVE-2026-154741",
+            "versionConstraint": "<= 3.55.0 (unknown)",
+            "cpes": [
+              "cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-152923",
+        "dataSource": "https://nvd.nist.gov/vuln/detail/CVE-2026-152923",
+        "namespace": "nvd:cpe",
+        "severity": "Medium",
+        "urls": [
+          "https://github.com/sqlite/sqlite/blob/version-3.55.0/ext/fts5/fts5_main.c#L2983-L3005",
+          "https://github.com/sqlite/sqlite/blob/version-3.55.0/ext/fts5/fts5_main.c#L898-L906",
+          "https://github.com/sqlite/sqlite/commit/3504ed01978e059f6cdc1610d91e6ce77b59cd2b",
+          "https://sqlite.org/bugs/forumpost/85a5ac063a",
+          "https://sqlite.org/src/info/c4b3ee0d69",
+          "https://www.vulncheck.com/advisories/sqlite-through-3.55.0-use-after-free-via-fts5-auxiliary-function"
+        ],
+        "description": "SQLite through 3.55.0 contains a use-after-free vulnerability in the FTS5 extension that allows attackers able to execute SQL statements to read freed heap memory via exhausted ORDER BY rank cursors. Attackers can call an auxiliary function such as highlight() with a column value equal to the exhausted cursor's ID, walking a stale position list to disclose heap contents or crash the process.",
+        "cvss": [
+          {
+            "source": "disclosure@vulncheck.com",
+            "type": "Secondary",
+            "version": "4.0",
+            "vector": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:L/VI:N/VA:L/SC:N/SI:N/SA:N/E:X/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:X/V:X/RE:X/U:X",
+            "metrics": {
+              "baseScore": 4.8
+            },
+            "vendorMetadata": {}
+          },
+          {
+            "source": "disclosure@vulncheck.com",
+            "type": "Secondary",
+            "version": "3.1",
+            "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:L",
+            "metrics": {
+              "baseScore": 4.4,
+              "exploitabilityScore": 1.9,
+              "impactScore": 2.6
+            },
+            "vendorMetadata": {}
+          }
+        ],
+        "cwes": [
+          {
+            "cve": "CVE-2026-152923",
+            "cwe": "CWE-416",
+            "source": "disclosure@vulncheck.com",
+            "type": "Secondary"
+          }
+        ],
+        "fix": {
+          "versions": [],
+          "state": ""
+        },
+        "advisories": []
+      },
+      "matchDetails": [
+        {
+          "type": "cpe-match",
+          "matcher": "apk-matcher",
+          "searchedBy": {
+            "namespace": "nvd:cpe",
+            "cpes": [
+              "cpe:2.3:a:sqlite:sqlite:3.55.0:*:*:*:*:*:*:*"
+            ],
+            "package": {
+              "name": "sqlite",
+              "version": "3.55.0-r0"
+            }
+          },
+          "found": {
+            "vulnerabilityID": "CVE-2026-152923",
+            "versionConstraint": "<= 3.55.0 (unknown)",
+            "cpes": [
+              "cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

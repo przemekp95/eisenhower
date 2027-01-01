@@ -1,5 +1,6 @@
 # Online retrieval/response runtime. Document conversion stays in the ingest worker.
 -r requirements-ml.txt
+-r requirements-pillow.txt
 python-multipart==0.0.37
 qdrant-client==1.21.0
 pymongo==4.20.3

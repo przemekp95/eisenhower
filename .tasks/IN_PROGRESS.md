@@ -1,5 +1,15 @@
 # In Progress
 
+## TASK-086: Migrate repository and release security checks to Grype and Syft
+
+### Plan
+Rebuilt and scanned Grype, Syft and Gitleaks. Verified SARIF redaction, inventory, archive binding and rejection paths. Recheck all current release images before promotion. Reduce the Gufo Nix closure and verify the exact codec, SQLite and Python runtime evidence against each image. Unresolved findings still block promotion.
+
+## TASK-085: Restore dependency checks for the readiness PR
+
+### Plan
+Updated the mobile lock and glob resolutions. Verify the existing integrity-pinned CDK with the locked patched dependency tree. Verify the pinned upstream Pillow fix and audit the resolved dependency graph. Restore official packages after the same checks pass.
+
 ## TASK-069: Align CI with pipeline templates and repair development dependencies
 
 ### Plan

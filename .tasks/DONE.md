@@ -1,5 +1,10 @@
 # Done
 
+## TASK-084: Consolidate duplicate AI readiness coverage
+
+### Plan
+Both health suites detected a misclassified checker exception. Kept the JSON-aware request and removed the duplicate Fastify row.
+
 ## TASK-083: Refresh dependency overrides blocking verification
 
 ### Plan

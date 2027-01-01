@@ -18,12 +18,31 @@ WORKDIR /src
 RUN nix --extra-experimental-features 'nix-command flakes' build --accept-flake-config --option sandbox false --max-jobs 2 --cores 6 --print-out-paths --out-link /tmp/engine path:/src#release
 
 FROM engine AS runtime
-# Nix follows Rust debug paths into build-time source trees. Package the linked
-# runtime, with the actual engine Cargo.lock and licenses for SBOM inventory.
+# The private entrypoint only serves Qwen4 chat. Gufo also embeds CLI paths
+# for MiniMax video output and XDNA NPU acceleration. Neither is used by
+# the private ROCm backend. Retain the HIP toolchain and its device libraries.
+# Preserve licenses for Rust source trees referenced by debug paths.
 RUN mkdir -p /runtime/bin /runtime/tmp /runtime/home/gufo && chmod 1777 /runtime/tmp && \
     chown 1000:1000 /runtime/home/gufo && \
-    nix-store -qR /tmp/engine > /paths && \
+    engine=$(readlink -f /tmp/engine) && \
+    nix-store -q --references "$engine" > /references && \
+    set -- && \
     while read -r path; do \
+      case "$path" in \
+        "$engine"|/nix/store/*-ffmpeg-headless-*-bin|/nix/store/*-xrt-amdxdna-*) continue ;; \
+      esac; \
+      set -- "$@" "$path"; \
+    done < /references && \
+    test "$#" -gt 0 && \
+    nix-store -qR "$@" > /paths && \
+    echo "$engine" >> /paths && \
+    while read -r path; do \
+      case "$path" in \
+        *-ffmpeg-headless-*|*-xrt-*) echo "Unexpected optional accelerator or media dependency: $path" >&2; exit 1 ;; \
+        *-elfutils-0.195) \
+          mkdir -p "/runtime$path/lib"; cp -a "$path"/lib/libelf*.so* "/runtime$path/lib/" || exit 1; continue ;; \
+        *-python3-3.14.8|*-sqlite-3.53.3|*-curl-8.22.0|*-ngtcp2-1.23.0|*-libssh2-1.11.1|*-krb5-1.22.2-lib|*-openssl-3.5.9) continue ;; \
+      esac; \
       if [ -f "$path/Cargo.toml" ] && [ -f "$path/.cargo-checksum.json" ] && [ -d "$path/src" ]; then \
         mkdir -p "/runtime/licenses/${path##*/}"; \
         for license in "$path"/LICENSE* "$path"/COPYING*; do \
@@ -31,7 +50,8 @@ RUN mkdir -p /runtime/bin /runtime/tmp /runtime/home/gufo && chmod 1777 /runtime
         done; \
       else cp -a --parents "$path" /runtime || exit 1; fi; \
     done < /paths && \
-    ln -s "$(readlink -f /tmp/engine)/bin/gufo" /runtime/bin/gufo
+    rm -f /runtime/nix/store/*-rocminfo-*/bin/rocm_agent_enumerator /runtime/nix/store/*-compiler-rt-libc-*/bin/hwasan_symbolize /runtime/nix/store/*-rocm-toolchain/bin/hwasan_symbolize && \
+    ln -s "$engine/bin/gufo" /runtime/bin/gufo
 
 FROM scratch AS gufo
 ARG RELEASE_SHA
@@ -42,4 +62,6 @@ COPY --from=runtime /runtime/ /
 COPY --from=source /engine/Cargo.lock /engine/LICENSE /engine/NOTICE /engine/THIRD_PARTY_NOTICES.md /usr/share/gufo/
 COPY --from=build /gufo-private /usr/local/bin/gufo-private
 USER 1000:1000
+RUN --network=none ["/bin/gufo", "serve", "llm", "--help"]
+RUN --network=none ["/bin/gufo", "diagnose", "--section", "extensions", "--json"]
 ENTRYPOINT ["/usr/local/bin/gufo-private"]

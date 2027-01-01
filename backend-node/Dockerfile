@@ -34,6 +34,7 @@ USER root
 RUN apk add --no-cache nodejs-26-minimal=26.15.1-r0
 ADD --checksum=sha256:56a0cae044b6cc433971d964347401692a92ea0294e392753a3ebdaee54d8b84 https://truststore.pki.rds.amazonaws.com/eu-central-1/eu-central-1-bundle.pem /etc/ssl/certs/aws-rds-eu-central-1-bundle.pem
 RUN chmod 0444 /etc/ssl/certs/aws-rds-eu-central-1-bundle.pem
+RUN apk del --no-network --no-commit-hooks wolfi-base busybox apk-tools && /usr/bin/ldconfig
 
 ENV NODE_ENV=production
 ENV PORT=3001

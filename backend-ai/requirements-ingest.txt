@@ -1,6 +1,5 @@
 # Offline/bounded ingestion, OCR and Docling worker.
 -r requirements-knowledge.txt
-pillow==13.0.0
 filelock==4.7.0
 pytesseract==0.3.13
 torchvision==0.28.0+cpu
@@ -8,6 +7,9 @@ docling==2.159.2
 onnxruntime==1.32.0
 unstructured[docx,pptx]==0.27.40
 unstructured-inference==1.6.19
+# Match both audited distributions to the multimedia-free source builds.
+opencv-python==5.1.0.95
+opencv-python-headless==5.1.0.95
 https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl#sha256=1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85
 pdf2image==1.17.1
 pi-heif==1.4.0
