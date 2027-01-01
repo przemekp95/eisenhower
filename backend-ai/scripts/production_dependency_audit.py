@@ -17,7 +17,7 @@ from urllib.parse import unquote, urlsplit
 PYPI_INDEX = "https://pypi.org/simple"
 PYTORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
 PYTORCH_WHEEL_HOSTS = frozenset({"download.pytorch.org", "download-r2.pytorch.org"})
-PATCHED_BUILD_TOOLCHAIN = "py3.11-pip=26.2.1-r0"
+PATCHED_BUILD_TOOLCHAIN = "py3.14-pip=26.3.1-r0"
 ALLOWED_UNAUDITED = {
   "torch": "2.13.0+cpu",
   "torchvision": "0.28.0+cpu",
@@ -157,14 +157,14 @@ def validate_dockerfile_policy(dockerfile_text: str) -> None:
     raise AuditPolicyError("Dockerfile must install the pinned patched build toolchain.")
   expected_lines = (
     [
-      "RUN python3.11 -m pip install --target /opt/python --requirement requirements-boundary.txt",
-      "RUN python3.11 -m pip install --target /opt/python --upgrade --requirement requirements-ml.txt",
-      "RUN python3.11 -m pip install --target /opt/python --upgrade --requirement requirements-classifier.txt",
-      "RUN python3.11 -m pip install --target /opt/python --upgrade --requirement requirements-knowledge.txt",
-      "RUN python3.11 -m pip install --target /opt/python --upgrade --requirement requirements-ingest.txt",
+      "RUN python3.14 -m pip install --target /opt/python --requirement requirements-boundary.txt",
+      "RUN python3.14 -m pip install --target /opt/python --upgrade --requirement requirements-ml.txt",
+      "RUN python3.14 -m pip install --target /opt/python --upgrade --requirement requirements-classifier.txt",
+      "RUN python3.14 -m pip install --target /opt/python --upgrade --requirement requirements-knowledge.txt",
+      "RUN python3.14 -m pip install --target /opt/python --upgrade --constraint /wheels/constraints.txt --requirement requirements-ingest.txt",
     ]
     if role_build
-    else ["RUN python3.11 -m pip install --target /opt/python --requirement requirements.txt"]
+    else ["RUN python3.14 -m pip install --target /opt/python --requirement requirements.txt"]
   )
   if pip_install_lines != expected_lines:
     raise AuditPolicyError(

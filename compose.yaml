@@ -17,7 +17,7 @@ services:
       - VITE_OIDC_REDIRECT_URI=${EISENHOWER_OIDC_REDIRECT_URI:?EISENHOWER_OIDC_REDIRECT_URI is required}
       - VITE_OIDC_SCOPES=openid tasks:read tasks:write calendar:read calendar:write knowledge:read ai:analyze
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/health >/dev/null"]
+      test: ["CMD", "wget", "--no-config", "--no-proxy", "--max-redirect=0", "-qO", "/dev/null", "http://127.0.0.1:3000/health"]
       interval: 30s
       timeout: 5s
       start_period: 10s

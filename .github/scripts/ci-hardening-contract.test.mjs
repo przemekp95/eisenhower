@@ -205,7 +205,7 @@ test("CI and release use the same Android tools and generated wrapper", () => {
     assert.ok(source.indexOf("gradle-9.3.1-bin.zip") > source.indexOf("expo prebuild"));
     assert.ok(source.indexOf("gradle-9.3.1-bin.zip") < source.indexOf("./gradlew assembleRelease"));
   }
-  assert.equal(readFileSync(".python-version","utf8").trim(),"3.11");
+  assert.equal(readFileSync(".python-version","utf8").trim(),"3.14");
   assert.match(readWorkflow("ci.yml"), /python-version-file: .python-version/);
   const versions = [...readWorkflow("ci.yml").matchAll(/setup-uv@[^\n]+\n +with:\n +version: "([^"]+)"/g)];
   assert.ok(versions.length >= 3);
