@@ -313,7 +313,7 @@ export class PlatformStack extends Stack {
         AUDIT_HMAC_KEY: ecs.Secret.fromSecretsManager(auditHmac),
       },
       healthCheck: {
-        command: ['CMD-SHELL', 'node -e "fetch(\'http://127.0.0.1:3001/health/ready\').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"'],
+        command: ['CMD', 'node', '-e', 'fetch(\'http://127.0.0.1:3001/health/ready\').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'],
         interval: Duration.seconds(30),
         timeout: Duration.seconds(5),
         retries: 3,
@@ -391,7 +391,7 @@ export class PlatformStack extends Stack {
           'openid tasks:read tasks:write calendar:read calendar:write knowledge:read ai:analyze',
       },
       healthCheck: {
-        command: ['CMD-SHELL', 'curl -fsS http://127.0.0.1:3000/health >/dev/null || exit 1'],
+        command: ['CMD', 'wget', '--no-config', '--no-proxy', '--max-redirect=0', '-qO', '/dev/null', 'http://127.0.0.1:3000/health'],
         interval: Duration.seconds(30),
         timeout: Duration.seconds(5),
         retries: 3,
