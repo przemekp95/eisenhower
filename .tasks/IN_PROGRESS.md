@@ -1,5 +1,10 @@
 # In Progress
 
+## TASK-083: Restore dependency checks for the readiness PR
+
+### Plan
+Updated the mobile lock and glob resolutions. Recheck the bundled CDK dependencies when a patched release is available and resolve the expired Pillow ImageMath exception before promotion.
+
 ## TASK-069: Align CI with pipeline templates and repair development dependencies
 
 ### Plan
