@@ -6,7 +6,8 @@ const sha256Reference = /^[^\s@]+@sha256:[a-f0-9]{64}$/;
 describe('release base image policy', () => {
   it('pins every external web Dockerfile stage while allowing local stage references', () => {
     const dockerfile = fs.readFileSync(path.resolve(__dirname, '../Dockerfile'), 'utf8');
-    const localStages = new Set<string>();
+    // Docker provides scratch as an empty filesystem without a registry pull.
+    const localStages = new Set<string>(['scratch']);
 
     for (const line of dockerfile.split('\n')) {
       const instruction = line.match(/^FROM\s+(\S+)(?:\s+AS\s+(\S+))?$/i);

@@ -1,6 +1,5 @@
 {
   "artifact": {
-    "id": "3c63102784040d24",
     "name": "sqlite-libs",
     "version": "3.55.0-r0",
     "type": "apk",

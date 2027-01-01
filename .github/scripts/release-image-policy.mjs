@@ -8,6 +8,31 @@ import reviewed from './openjpeg-review.json' with { type: 'json' };
 import tls from './python-ssl-review.json' with { type: 'json' };
 import sqlite from './sqlite-review.json' with { type: 'json' };
 
+import zlib from './gufo-zlib-review.json' with { type: 'json' };
+
+function reviewedZlib(match, sbom, digest) {
+  if (digest !== 'bc0d08f199b8d0e6158a5d41e7fb2559be0fe41fb3b50d9c032290ba9b88adf4') return false;
+  const { locations, ...artifact } = match.artifact ?? {};
+  const { epss, risk, ...vulnerability } = match.vulnerability;
+  const packages = sbom.components.filter(c => c.name === 'zlib');
+  return isDeepStrictEqual({ artifact, vulnerability, matchDetails: match.matchDetails }, zlib) &&
+    packages.length === 1 && packages[0].purl === artifact.purl && packages[0].version === artifact.version &&
+    packages[0]['bom-ref'] === artifact.purl + '&package-id=' + artifact.id;
+}
+
+function readZlibDigest(id) {
+  // Read the exact Nix output without executing image code.
+  const path = '/nix/store/ji36842higmp6b06hbbpmzbd59g1c07c-zlib-1.3.2/lib/libz.so.1';
+  const container = execFileSync('docker', ['create', '--network=none', '--pull=never', id], {encoding: 'utf8'}).trim();
+  try {
+    const input = execFileSync('docker', ['cp', '-L', container + ':' + path, '-']);
+    const bytes = execFileSync('tar', ['-xOf', '-'], { input });
+    return createHash('sha256').update(bytes).digest('hex');
+  } finally {
+    execFileSync('docker', ['rm', container]);
+  }
+}
+
 function reviewedTLS(match, sbom, digest) {
   if (digest !== '1c8d2a79588019edfcc4b9953ca4bb5b96b8186599b4fe5b2e5fef8761efd312') return false;
   const { locations, ...artifact } = match.artifact ?? {};
@@ -21,12 +46,16 @@ function reviewedTLS(match, sbom, digest) {
 
 function reviewedSQLite(match, sbom, digest) {
   if (digest !== '5b6cb8e81b6a16b7bdb9898bb9e1841700c538fc084fe1addced8abbda361860') return false;
-  const { locations, ...artifact } = match.artifact ?? {};
+  // Syft's package ID varies with APK compression. Bind it to this image's
+  // inventory and compare the stable APK fields and actual mapped binary.
+  const { locations, id, ...artifact } = match.artifact ?? {};
   const { epss, risk, ...vulnerability } = match.vulnerability;
-  if (!isDeepStrictEqual(artifact, sqlite.artifact)) return false;
+  if (!isDeepStrictEqual(artifact, sqlite.artifact) || !/^[0-9a-f]{16}$/.test(id)) return false;
   const packages = sbom.components.filter(c => c.name === artifact.name);
   return packages.length === 1 && packages[0].purl === artifact.purl &&
-    packages[0].version === artifact.version && packages[0].properties?.some(
+    packages[0].version === artifact.version &&
+    isDeepStrictEqual(new URLSearchParams(packages[0]['bom-ref']?.split('?')[1]).getAll('package-id'), [id]) &&
+    packages[0].properties?.some(
       p => p.name === 'syft:metadata:pullChecksum' && p.value === 'Q1UXowcGTCkeuwsIPonsjHLB+54Ls='
     ) && sqlite.findings.some(f => isDeepStrictEqual(f, { vulnerability, matchDetails: match.matchDetails }));
 }
@@ -76,7 +105,7 @@ function requireFresh(timestamp, now, label) {
   assert(age >= 0 && age <= 48 * 3600000, 'Invalid or stale Grype ' + label);
 }
 
-export function approve(report, sbom, { layers, imageID, name, sqliteDigest, sslDigest }, now) {
+export function approve(report, sbom, { layers, imageID, name, sqliteDigest, sslDigest, zlibDigest }, now) {
   assert.equal(report.descriptor.name, 'grype');
   const status = report.descriptor.db.status;
   assert.equal(status.valid, true);
@@ -121,6 +150,10 @@ export function approve(report, sbom, { layers, imageID, name, sqliteDigest, ssl
     assert(!sbom.components.some(c => /^ffmpeg(?:-|$)/i.test(c.name)), 'Unexpected FFmpeg in Gufo');
   }
   for (const match of report.matches) {
+    if (name === 'backend-ai-gufo-rocm') {
+      assert(reviewedZlib(match, sbom, zlibDigest), 'Unresolved Gufo vulnerability ' + match.vulnerability.id);
+      continue;
+    }
     assert(expectedDistro === 'wolfi' && (reviewedCodec(match, sbom) || reviewedSQLite(match, sbom, sqliteDigest) ||
       reviewedTLS(match, sbom, sslDigest)), 'Unresolved vulnerability');
   }
@@ -144,6 +177,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (report.matches?.some(m => ['sqlite-libs', 'python-3.14'].includes(m.artifact?.name))) {
     [image.sslDigest, image.sqliteDigest] = probePython(loaded.Id).split('\n');
   }
+  if (name === 'backend-ai-gufo-rocm' && report.matches?.some(m => m.artifact?.name === 'zlib')) {
+    image.zlibDigest = readZlibDigest(loaded.Id);
+  }
   approve(report, JSON.parse(readFileSync(sbom)), image, Date.now());
   // Recreate from the validated inputs after docker load. Never trust a supplied VEX.
   if (report.matches.length) {
@@ -155,7 +191,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       statements: report.matches.map(({ vulnerability, artifact }) => ({
         vulnerability: { '@id': vulnerability.dataSource, name: vulnerability.id },
         products: [{ '@id': 'urn:' + imageID, subcomponents: [{ '@id': artifact.purl }] }],
-        ...(artifact.name === 'python-3.14' ? {
+        ...(artifact.name === 'zlib' ? {
+          status: 'fixed',
+          action_statement: `Nixpkgs 3ec63636 contains the gzwrite patch. Verified libz.so.1 SHA-256 ${image.zlibDigest}.`,
+        } : artifact.name === 'python-3.14' ? {
           status: 'fixed',
           action_statement: 'Verified CPython e71fc0b3 hostname validation against the installed ssl.get_server_certificate function.',
         } : {

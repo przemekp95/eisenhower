@@ -135,14 +135,18 @@ import sqlite from './sqlite-review.json' with { type: 'json' };
 test('SQLite FTS5 evidence requires the exact package, advisory and runtime digest', () => {
   const { report, sbom } = evidence();
   const { purl, name, version } = sqlite.artifact;
-  const component = { type: 'library', purl, name, version, properties: [
+  const component = { type: 'library', purl, name, version,
+    'bom-ref': purl + '&package-id=0123456789abcdef', properties: [
     { name: 'syft:metadata:pullChecksum', value: 'Q1UXowcGTCkeuwsIPonsjHLB+54Ls=' },
   ] };
   sbom.components.push(component);
-  report.matches = sqlite.findings.map(f => ({ ...structuredClone(f), artifact: sqlite.artifact }));
+  report.matches = sqlite.findings.map(f => ({ ...structuredClone(f), artifact: { ...sqlite.artifact, id: '0123456789abcdef' } }));
   const proof = { ...image, sqliteDigest: '5b6cb8e81b6a16b7bdb9898bb9e1841700c538fc084fe1addced8abbda361860' };
   assert.throws(() => approve(report, sbom, image, now));
   assert.equal(approve(report, sbom, proof, now), true);
+  component['bom-ref'] += '0';
+  assert.throws(() => approve(report, sbom, proof, now));
+  component['bom-ref'] = component['bom-ref'].slice(0, -1);
   component.properties[0].value += 'x';
   assert.throws(() => approve(report, sbom, proof, now));
   component.properties[0].value = component.properties[0].value.slice(0, -1);
@@ -154,4 +158,20 @@ test('the Python TLS fix cannot qualify another runtime or a missing inventory',
   const { report, sbom } = evidence();
   report.matches = [{ artifact: { name: 'python-3.14' }, vulnerability: { id: 'CVE-2026-19552' } }];
   assert.throws(() => approve(report, sbom, { ...image, sslDigest: 'a'.repeat(64) }, now));
+});
+
+import zlib from './gufo-zlib-review.json' with { type: 'json' };
+
+test('only the exact patched Nix derivation and binary qualify for Gufo', () => {
+  const { report, sbom } = evidence();
+  report.distro.name = '';
+  const { purl, id, name, version } = zlib.artifact;
+  sbom.components.push({ type: 'library', name, version, purl, 'bom-ref': purl + '&package-id=' + id });
+  report.matches = [structuredClone(zlib)];
+  const gufo = { ...image, name: 'backend-ai-gufo-rocm' };
+  assert.throws(() => approve(report, sbom, gufo, now));
+  gufo.zlibDigest = 'bc0d08f199b8d0e6158a5d41e7fb2559be0fe41fb3b50d9c032290ba9b88adf4';
+  assert.equal(approve(report, sbom, gufo, now), true);
+  report.matches[0].vulnerability.description += ' New scope.';
+  assert.throws(() => approve(report, sbom, gufo, now));
 });

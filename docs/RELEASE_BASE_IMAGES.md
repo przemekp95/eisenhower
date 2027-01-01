@@ -84,8 +84,17 @@ of surrounding whitespace with one final LF. A change to the Wolfi APK,
 matcher, advisory or function requires review. Remove the special handling
 when the official package scans clean and passes the same runtime checks.
 
-Gufo serves text inference. Its runtime omits the optional FFmpeg executable
-used for media generation. Requalify the closure before adding media features.
+Tesseract 5.5.2 is built without archive input or training tools. The OCR
+roles retain English, Polish and orientation data. Verify all three before
+returning to the distribution package and check libarchive independently.
+
+Gufo serves text inference on ROCm. Its private runtime omits FFmpeg, XDNA
+NPU tools, debug downloads and Python developer helpers. It retains libelf
+and the GPU runtime. Recheck the Nix dependency graph and dynamic loader
+when changing backends. Run the offline extension check before any hardware
+qualification. The pinned [Nixpkgs zlib recipe](https://github.com/NixOS/nixpkgs/blob/3ec636362e1816bc2f0888fa0fa2c69f1bc9e504/pkgs/development/libraries/zlib/default.nix)
+includes the CVE-2026-85091 fix. The release gate requires the reviewed Nix
+output path, Grype match and SHA-256 of libz.so.1 from the loaded image.
 
 The Python image build uses a SHA-256 pinned [Pillow revision](https://github.com/python-pillow/Pillow/commit/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08).
 Preserve the removal of ImageMath and the dependency audit. If PyPI cannot

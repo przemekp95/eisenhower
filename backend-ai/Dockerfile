@@ -91,6 +91,70 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
 EXPOSE 8000
 CMD ["python3.14", "-m", "uvicorn", "app.api_boundary:from_environment", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
 
+FROM cgr.dev/chainguard/wolfi-base@sha256:08fde33c72c0d405d41a7176291e445d12572ce9adc8fe494aa0be6e92f826a5 AS tesseract-build
+RUN apk add --no-cache build-base=1-r11 cmake=4.5.2-r0 leptonica-dev=1.87.0-r3 curl-dev=8.24.0-r0 pkgconf=3.0.12-r0
+RUN apk add --no-cache giflib-dev=6.1.3-r5
+ADD --checksum=sha256:6235ea0dae45ea137f59c09320406f5888383741924d98855bd2ce0d16b54f21 https://codeload.github.com/tesseract-ocr/tesseract/tar.gz/refs/tags/5.5.2 /src.tar.gz
+RUN <<'COMPILE'
+set -eo pipefail
+tar -xzf /src.tar.gz
+cmake -S tesseract-5.5.2 -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+  -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=ON -DBUILD_TRAINING_TOOLS=OFF -DDISABLE_ARCHIVE=ON
+cmake --build build --parallel 2
+DESTDIR=/stage cmake --install build --strip
+mkdir -p /pkg/usr/lib /pkg/usr/share/licenses/tesseract
+cp -a /stage/usr/bin /stage/usr/share /pkg/usr/
+cp -a /stage/usr/lib/libtesseract.so.* /pkg/usr/lib/
+cp tesseract-5.5.2/LICENSE /pkg/usr/share/licenses/tesseract/
+readelf -d /pkg/usr/bin/tesseract /pkg/usr/lib/libtesseract.so.5.5.2 \
+  | awk -F '[][]' '/NEEDED/ && $2 !~ /^libtesseract[.]so/ {print "depend = so:" $2}' | sort -u >/depends
+grep -q 'depend = so:libc.so.6' /depends
+if grep -q libarchive /depends; then exit 1; fi
+COMPILE
+
+FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS tesseract-apk
+RUN apk add --no-cache abuild=3.17.0-r0 openssl=3.5.10-r0 tar=1.35-r5 findutils=4.10.0-r1
+COPY --from=tesseract-build /pkg /pkg
+COPY --from=tesseract-build /depends /depends
+RUN --mount=type=tmpfs,target=/keys <<'BUILD'
+set -e
+# Build-only APK v2. The private key lives exclusively on the tmpfs mount.
+. /usr/share/abuild/functions.sh
+set -o pipefail
+mkdir -p /out
+cd /pkg
+export SOURCE_DATE_EPOCH=1796601600
+find . -mindepth 1 -printf '%P\0' | sort -z | apk_tar -T - >/data.tar
+abuild-tar --hash --cut </data.tar >/hashed.tar
+dd if=/dev/zero bs=512 count=2 >>/hashed.tar
+gzip -n -9 </hashed.tar >/data.tar.gz
+cat >.PKGINFO <<'PKG'
+pkgname = tesseract
+pkgver = 5.5.2-r8
+pkgdesc = Eisenhower Tesseract OCR without archive support or training tools
+url = https://github.com/tesseract-ocr/tesseract
+arch = x86_64
+origin = tesseract
+packager = Eisenhower
+license = Apache-2.0
+provides = cmd:tesseract=5.5.2-r8
+provides = so:libtesseract.so.5.5=0
+provides = eisenhower-tesseract-no-archive=5.5.2-r8
+PKG
+cat /depends >>.PKGINFO
+echo "size = $(du -sk . | awk '{ print $1 * 1024 }')" >>.PKGINFO
+echo "datahash = $(sha256sum /data.tar.gz | cut -d' ' -f1)" >>.PKGINFO
+apk_tar --blocking-factor=1 .PKGINFO >/control.tar
+cat /control.tar | abuild-tar --cut >/cut.tar
+gzip -n -9 </cut.tar >/control.tar.gz
+openssl genrsa -out /keys/ocr.rsa 3072
+openssl rsa -in /keys/ocr.rsa -pubout -out /out/ocr.rsa.pub
+abuild-sign -k /keys/ocr.rsa -p /out/ocr.rsa.pub /control.tar.gz
+name=$(sed -n 's/^pkgname = //p' .PKGINFO)
+version=$(sed -n 's/^pkgver = //p' .PKGINFO)
+cat /control.tar.gz /data.tar.gz >"/out/$name-$version.apk"
+BUILD
+
 # Pin the exact Polish and orientation weights from the previous APKs.
 FROM scratch AS ocr-data
 ADD --checksum=sha256:179e91afb3232949288a4e186de44eb0beffb6a295283bebf4af35a36b380b3c https://raw.githubusercontent.com/tesseract-ocr/tessdata/ced78752cc61322fb554c280d13360b35b8684e4/pol.traineddata /pol.traineddata
@@ -106,11 +170,16 @@ LABEL org.opencontainers.image.revision=$RELEASE_SHA \
       eisenhower.runtime.role=classifier
 USER root
 RUN apk add --no-cache \
-      libgomp=16.2.0-r5 \
-      tesseract=5.5.2-r8 \
-      tesseract-eng=5.5.2-r8
+      libgomp=16.2.0-r5
+RUN --mount=from=tesseract-apk,source=/out,target=/ocr,ro \
+    --mount=from=tesseract-apk,source=/out/ocr.rsa.pub,target=/etc/apk/keys/ocr.rsa.pub,ro \
+    apk --keys-dir /ocr verify /ocr/*.apk \
+    && apk add --no-cache /ocr/*.apk tesseract-eng=5.5.2-r8 \
+    && apk info -P tesseract | grep -Fx eisenhower-tesseract-no-archive=5.5.2-r8 \
+    && ! apk info -e libarchive
+ENV TESSDATA_PREFIX=/usr/share/tessdata
 COPY --from=ocr-data --chmod=0644 /*.traineddata /usr/share/tessdata/
-RUN tesseract --list-langs | grep -Fx pol
+RUN tesseract --list-langs >/tmp/languages && for lang in pol eng osd; do grep -Fx "$lang" /tmp/languages || exit 1; done && rm /tmp/languages
 COPY --from=dependencies-classifier /opt/python /opt/python
 COPY --chown=65532:65532 . .
 RUN apk del --no-network --no-commit-hooks wolfi-base busybox apk-tools && /usr/bin/ldconfig
@@ -144,11 +213,16 @@ RUN apk add --no-cache \
       libgomp=16.2.0-r5 \
       libmagic=5.48-r5 \
       mesa-gl=26.3.2-r0 \
-      poppler-utils=26.12.0-r0 \
-      tesseract=5.5.2-r8 \
-      tesseract-eng=5.5.2-r8
+      poppler-utils=26.12.0-r0
+RUN --mount=from=tesseract-apk,source=/out,target=/ocr,ro \
+    --mount=from=tesseract-apk,source=/out/ocr.rsa.pub,target=/etc/apk/keys/ocr.rsa.pub,ro \
+    apk --keys-dir /ocr verify /ocr/*.apk \
+    && apk add --no-cache /ocr/*.apk tesseract-eng=5.5.2-r8 \
+    && apk info -P tesseract | grep -Fx eisenhower-tesseract-no-archive=5.5.2-r8 \
+    && ! apk info -e libarchive
+ENV TESSDATA_PREFIX=/usr/share/tessdata
 COPY --from=ocr-data --chmod=0644 /*.traineddata /usr/share/tessdata/
-RUN tesseract --list-langs | grep -Fx pol
+RUN tesseract --list-langs >/tmp/languages && for lang in pol eng osd; do grep -Fx "$lang" /tmp/languages || exit 1; done && rm /tmp/languages
 COPY --from=dependencies-ingest /opt/python /opt/python
 COPY --chown=65532:65532 . .
 RUN apk del --no-network --no-commit-hooks wolfi-base busybox apk-tools && /usr/bin/ldconfig
