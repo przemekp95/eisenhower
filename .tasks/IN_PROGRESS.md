@@ -3,12 +3,12 @@
 ## TASK-084: Migrate repository and release security checks to Grype and Syft
 
 ### Plan
-Rebuilt and scanned Grype, Syft and Gitleaks. Verified SARIF redaction, inventory, archive binding and rejection paths. Recheck all current release images before promotion. Local historical images still return findings, including the Gufo Nix closure.
+Rebuilt and scanned Grype, Syft and Gitleaks. Verified SARIF redaction, inventory, archive binding and rejection paths. Recheck all current release images before promotion. Reduce the Gufo Nix closure and qualify only reviewed codec findings against the actual image. Unresolved findings still block promotion.
 
 ## TASK-083: Restore dependency checks for the readiness PR
 
 ### Plan
-Updated the mobile lock and glob resolutions. Recheck the bundled CDK dependencies when a patched release is available and resolve the expired Pillow ImageMath exception before promotion.
+Updated the mobile lock and glob resolutions. Repack the integrity-pinned CDK with the locked patched dependency tree. Verify the pinned upstream Pillow fix and audit the resolved dependency graph. Restore official packages after the same checks pass.
 
 ## TASK-069: Align CI with pipeline templates and repair development dependencies
 

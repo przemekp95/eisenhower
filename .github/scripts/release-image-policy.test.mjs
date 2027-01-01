@@ -96,3 +96,34 @@ test('only the scratch Gufo image can omit the distro feed', () => {
   report.distro.name = 'wolfi';
   assert.throws(() => approve(report, sbom, { ...image, name: 'web' }, now));
 });
+
+import reviewed from './openjpeg-review.json' with { type: 'json' };
+
+test('only the reviewed Wolfi codec without the JPIP server qualifies', () => {
+  const { report, sbom } = evidence();
+  const { purl, name, version } = reviewed[0].artifact;
+  sbom.components.push({ type: 'library', purl, name, version, properties: [
+    { name: 'syft:metadata:pullChecksum', value: 'Q1sMxyyzub4kq/PYniMarQgRG2Bsk=' },
+  ] });
+  report.matches = structuredClone(reviewed);
+  assert.equal(approve(report, sbom, image, now), true);
+  for (const change of [
+    m => m.artifact.metadata.files.push({ path: '/usr/bin/opj_server' }),
+    m => m.vulnerability.description += ' Also affects codec.',
+    m => m.artifact.version = '2.5.4-r6',
+  ]) {
+    report.matches = structuredClone(reviewed);
+    change(report.matches[0]);
+    assert.throws(() => approve(report, sbom, image, now));
+  }
+  report.matches = reviewed;
+  sbom.components.at(-1).properties = [];
+  assert.throws(() => approve(report, sbom, image, now));
+});
+
+test('reject a Gufo closure bringing FFmpeg back even without CVEs', () => {
+  const { report, sbom } = evidence();
+  report.distro.name = '';
+  sbom.components.push({ type: 'library', name: 'ffmpeg', version: '8' });
+  assert.throws(() => approve(report, sbom, { ...image, name: 'backend-ai-gufo-rocm' }, now));
+});

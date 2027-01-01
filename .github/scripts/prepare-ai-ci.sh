@@ -25,7 +25,8 @@ install_ocr() {
     grep -q 'archive\.ubuntu\.com' /etc/apt/apt-mirrors.txt
   fi
   sudo apt-get update
-  sudo apt-get install --yes --no-install-recommends tesseract-ocr tesseract-ocr-eng
+  sudo apt-get install --yes --no-install-recommends tesseract-ocr tesseract-ocr-eng \
+    build-essential libjpeg-dev zlib1g-dev libtiff-dev libfreetype6-dev liblcms2-dev libwebp-dev libopenjp2-7-dev libavif-dev
 }
 
 prepare_python() {
@@ -46,8 +47,7 @@ prepare_linter() {
 # Separate output directories. Wait for every child even after a failure.
 pids=()
 start_stores & pids+=("$!")
-install_ocr & pids+=("$!")
-prepare_python & pids+=("$!")
+(install_ocr && prepare_python) & pids+=("$!")
 if [[ "$FULL_CI" == true ]]; then
   node scripts/prepare-worktree-dependencies.mjs --only node & pids+=("$!")
   prepare_linter & pids+=("$!")

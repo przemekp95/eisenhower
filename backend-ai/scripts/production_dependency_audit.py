@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import argparse
 import ast
-from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from collections.abc import Iterable
 from urllib.parse import unquote, urlsplit
 
@@ -22,7 +22,11 @@ ALLOWED_UNAUDITED = {
   "torch": "2.13.0+cpu",
   "torchvision": "0.28.0+cpu",
 }
-ALLOWED_HASHED_WHEEL_REQUIREMENTS = {
+PILLOW_VERSION = "13.1.0.dev0"
+PILLOW_URL = "https://codeload.github.com/python-pillow/Pillow/tar.gz/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08"
+PILLOW_DIGEST = "df52016021bf423b62e56a09d5feb303d3ff429c320df4b2dbe7dff6bff25e05"
+ALLOWED_HASHED_REQUIREMENTS = {
+  f"Pillow @ {PILLOW_URL}#sha256={PILLOW_DIGEST}": ("Pillow", PILLOW_VERSION),
   (
     "https://github.com/explosion/spacy-models/releases/download/"
     "en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"
@@ -79,8 +83,8 @@ def validate_requirements_policy(requirements_text: str) -> dict[str, tuple[str,
     if line.startswith("--index-url") or line.startswith("--extra-index-url"):
       indexes.append(line)
       continue
-    if line in ALLOWED_HASHED_WHEEL_REQUIREMENTS:
-      display_name, wheel_version = ALLOWED_HASHED_WHEEL_REQUIREMENTS[line]
+    if line in ALLOWED_HASHED_REQUIREMENTS:
+      display_name, wheel_version = ALLOWED_HASHED_REQUIREMENTS[line]
       name = canonical_name(display_name)
       if name in requirements:
         raise AuditPolicyError(f"Duplicate production dependency pin: {display_name}")
@@ -196,29 +200,6 @@ def read_requirements_tree(path: Path, *, _seen: set[Path] | None = None) -> str
   return "\n".join(flattened)
 
 
-def _utc_now() -> datetime:
-  return datetime.now(timezone.utc)
-
-
-def _validate_pillow_exception(version, findings, direct_requirements):
-  # Midnight on 1 January 2027 in Warsaw.
-  if _utc_now() >= datetime(2026, 12, 31, 23, tzinfo=timezone.utc):
-    raise AuditPolicyError("The Pillow ImageMath exception has expired.")
-  if version != "13.0.0" or direct_requirements.get("pillow", ("", ""))[1] != version:
-    raise AuditPolicyError("The ImageMath exception requires direct Pillow==13.0.0.")
-  advisory = "CVE-2026-137940"
-  if not (
-    len(findings) == 1
-    and isinstance(findings[0], dict)
-    and findings[0].get("id") == advisory
-    and findings[0].get("aliases") == ["GHSA-rr9w-vmjp-9cg9"]
-    and isinstance(findings[0].get("description"), str)
-    and findings[0].get("fix_versions") == []
-  ):
-    raise AuditPolicyError("Pillow evidence changed or a fix is available. Review ImageMath.")
-  return f"{version}/{advisory}"
-
-
 def validate_audit_report(
   report: dict,
   direct_requirements: dict[str, tuple[str, str]],
@@ -261,9 +242,6 @@ def validate_audit_report(
     vulnerabilities = dependency.get("vulns")
     if not isinstance(version, str) or not isinstance(vulnerabilities, list):
       raise AuditPolicyError(f"pip-audit returned malformed evidence for {display_name}.")
-    if vulnerabilities and name == "pillow":
-      accepted_exceptions[name] = _validate_pillow_exception(version, vulnerabilities, direct_requirements)
-      continue
     if vulnerabilities:
       exception = TEMPORARY_VULNERABILITY_EXCEPTIONS.get(name)
       if exception is None:
@@ -435,6 +413,55 @@ def _sha256_from_download_info(download_info: dict) -> str | None:
   return None
 
 
+def validate_pillow_source(report: dict) -> None:
+  """Require pip to have resolved exactly the upstream ImageMath fix, not a version lookalike."""
+  installs = report.get("install") if isinstance(report, dict) else None
+  if not isinstance(installs, list):
+    raise AuditPolicyError("Missing Pillow resolution evidence.")
+  records = [
+    item for item in installs if isinstance(item, dict)
+    and isinstance(item.get("metadata"), dict)
+    and str(item["metadata"].get("name")).lower() == "pillow"
+  ]
+  if len(records) != 1:
+    raise AuditPolicyError("Expected exactly one Pillow resolution.")
+  record = records[0]
+  source = record.get("download_info")
+  if (
+    record.get("is_direct") is not True
+    or record["metadata"].get("version") != PILLOW_VERSION
+    or not isinstance(source, dict)
+    or source.get("url") != PILLOW_URL
+    or _sha256_from_download_info(source) != PILLOW_DIGEST
+  ):
+    raise AuditPolicyError("Unverified Pillow source archive.")
+
+
+def audit_pillow_with_osv(report: dict) -> dict:
+  """Only an exact PyPI miss can be filled from the independent OSV service."""
+  dependencies = report.get("dependencies")
+  if not isinstance(dependencies, list):
+    raise AuditPolicyError("Missing pip-audit dependency list.")
+  unpublished = {
+    "name": "pillow",
+    "skip_reason": f"Dependency not found on PyPI and could not be audited: pillow ({PILLOW_VERSION})",
+  }
+  if unpublished not in dependencies:
+    return report
+  with TemporaryDirectory() as directory:
+    pin = Path(directory) / "pillow.txt"
+    pin.write_text(f"pillow=={PILLOW_VERSION}\n", encoding="utf-8")
+    evidence, status = _run_json([
+      sys.executable, "-m", "pip_audit", "-r", str(pin), "--vulnerability-service", "osv",
+      "--no-deps", "--disable-pip", "--format=json", "--progress-spinner=off",
+    ])
+  clean = {"name": "pillow", "version": PILLOW_VERSION, "vulns": []}
+  if status != 0 or evidence.get("dependencies") != [clean]:
+    raise AuditPolicyError("OSV did not confirm a clean audit for the resolved Pillow source.")
+  verified = evidence["dependencies"][0]
+  return {**report, "dependencies": [verified if row == unpublished else row for row in dependencies]}
+
+
 def validate_resolution_report(report: dict) -> dict[str, str]:
   installs = report.get("install") if isinstance(report, dict) else None
   if not isinstance(installs, list):
@@ -557,6 +584,7 @@ def run_audit(
   if resolution_status != 0:
     raise AuditPolicyError(f"pip wheel source resolution failed with status {resolution_status}.")
   validate_resolution_report(resolution_report)
+  validate_pillow_source(resolution_report)
 
   audit_report, audit_status = _run_json([
     sys.executable,
@@ -569,6 +597,7 @@ def run_audit(
     "--index-url",
     PYPI_INDEX,
   ])
+  audit_report = audit_pillow_with_osv(audit_report)
   skipped, accepted_exceptions = validate_audit_report(audit_report, direct_requirements)
   expected_audit_status = 1 if accepted_exceptions else 0
   if audit_status != expected_audit_status:
@@ -594,6 +623,7 @@ def main() -> int:
     print(f"production-dependency-audit-failed: {error}", file=sys.stderr)
     return 1
 
+  print(f"Verified Pillow {PILLOW_VERSION} upstream source and dependency audit (OSV for PyPI misses).")
   if skipped:
     blind_spots = ", ".join(f"{name}=={version}" for name, version in sorted(skipped.items()))
     print(

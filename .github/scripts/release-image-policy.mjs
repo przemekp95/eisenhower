@@ -1,8 +1,24 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+
+import { isDeepStrictEqual } from 'node:util';
+import reviewed from './openjpeg-review.json' with { type: 'json' };
+
+function reviewedCodec(match, sbom) {
+  // File inventory and CPE matcher must still describe the reviewed codec-only APK.
+  const { locations, ...artifact } = match.artifact ?? {};
+  const { epss, risk, ...vulnerability } = match.vulnerability;
+  const snapshot = { artifact, vulnerability, matchDetails: match.matchDetails };
+  if (!reviewed.some(entry => isDeepStrictEqual(entry, snapshot))) return false;
+  const packages = sbom.components.filter(item => item.name === 'openjpeg');
+  return packages.length === 1 && packages[0].purl === artifact.purl &&
+    packages[0].version === artifact.version && packages[0].properties?.some(
+      p => p.name === 'syft:metadata:pullChecksum' && p.value === 'Q1sMxyyzub4kq/PYniMarQgRG2Bsk='
+    );
+}
 
 function requireFresh(timestamp, now, label) {
   const age = now - Date.parse(timestamp);
@@ -50,7 +66,12 @@ export function approve(report, sbom, { layers, imageID, name }, now) {
 
   assert(Array.isArray(report.matches), 'Missing Grype results');
   assert.deepEqual(report.ignoredMatches ?? [], [], 'Suppressed vulnerabilities');
-  assert.equal(report.matches.length, 0, 'Release requires zero vulnerabilities at every severity');
+  if (name === 'backend-ai-gufo-rocm') {
+    assert(!sbom.components.some(c => /^ffmpeg(?:-|$)/i.test(c.name)), 'Unexpected FFmpeg in Gufo');
+  }
+  for (const match of report.matches) {
+    assert(expectedDistro === 'wolfi' && reviewedCodec(match, sbom), 'Unresolved vulnerability');
+  }
   return true;
 }
 
@@ -69,4 +90,20 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   const image = { layers: JSON.parse(layers), imageID, name };
   approve(report, JSON.parse(readFileSync(sbom)), image, Date.now());
+  // Recreate from the validated inputs after docker load. Never trust a supplied VEX.
+  if (report.matches.length) {
+    const timestamp = new Date().toISOString();
+    const document = {
+      '@context': 'https://openvex.dev/ns/v0.2.0',
+      '@id': 'urn:sha256:' + createHash('sha256').update(readFileSync(file)).digest('hex'),
+      author: 'https://github.com/przemekp95/eisenhower', timestamp, version: 1,
+      statements: report.matches.map(({ vulnerability, artifact }) => ({
+        vulnerability: { '@id': vulnerability.dataSource, name: vulnerability.id },
+        products: [{ '@id': 'urn:' + imageID, subcomponents: [{ '@id': artifact.purl }] }],
+        status: 'not_affected', justification: 'vulnerable_code_not_present',
+        impact_statement: 'Only libopenjp2 is packaged. The OpenJPIP server is absent.',
+      })),
+    };
+    writeFileSync(file + '.openvex.json', JSON.stringify(document, null, 2) + '\n');
+  }
 }

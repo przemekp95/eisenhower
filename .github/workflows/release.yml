@@ -356,6 +356,7 @@ jobs:
             release-security/release-manifest.json
             release-security/release-manifest.json.sha256
             release-security/*.grype.json
+            release-security/*.openvex.json
             release-security/*.cdx.json
           if-no-files-found: error
           retention-days: 90

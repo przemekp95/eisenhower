@@ -25,7 +25,7 @@ the linked x/net version. Recheck these overrides at each scanner upgrade.
 
 Syft inventories the exact Docker archive once, including Gufo’s Cargo.lock, and
 emits native JSON for Grype alongside the CycloneDX evidence. Each image
-must contain versioned packages. The release rejects any vulnerability
+must contain versioned packages. The release rejects any unresolved vulnerability
 (including unknown severity), ignored matches and package alerts.
 The Anchore database and its GitHub, NVD and relevant distribution feeds
 must be valid and at most 48 hours old. Only the scratch Gufo image has
@@ -57,3 +57,26 @@ image. Earlier manifests without Grype evidence require a fresh release.
 - The private AMD generator and reranker use separate scanned images, `backend-ai-gufo-rocm` and `backend-ai-response-rocm`. Hardware qualification and deployment remain separate gates.
 - Infrastructure images in `compose.yaml` remain explicit environment inputs. Their digest qualification is separate from first-party image publication and must not be inferred from a successful application release.
 - `deploy/inference/compose.nvidia.yaml` and `compose.amd.yaml` remain standalone provider stacks. Their hardware/model qualification and immutable provider image selection are separate physical gates, not application release claims.
+
+
+## Reviewed package evidence
+
+The release verifier compares each raw match with the reviewed APK inventory,
+matcher and advisory snapshot in `.github/scripts/openjpeg-review.json`.
+CVE-2026-157917 and CVE-2026-157918 concern the OpenJPIP server. The reviewed
+Wolfi openjpeg 2.5.4-r5 APK ships only libopenjp2, its symlink and metadata.
+[Upstream CMake](https://github.com/uclouvain/openjpeg/blob/v2.5.4/CMakeLists.txt)
+disables JPIP by default. Check the actual APK file list and checksum again
+before changing the evidence. A changed file list or advisory blocks release.
+The release generates OpenVEX from verified Grype and CycloneDX evidence
+after reloading each archive. The document cannot authorize another build.
+
+Gufo serves text inference. Its runtime omits the optional FFmpeg executable
+used for media generation. Requalify the closure before adding media features.
+
+The Python image build uses a SHA-256 pinned [Pillow revision](https://github.com/python-pillow/Pillow/commit/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08).
+Preserve the removal of ImageMath and the dependency audit. If PyPI cannot
+audit the exact development version, the production audit requires an OSV
+result for it. To return to a stable wheel, check the upstream advisory,
+replace the source requirement and its source checks, remove unused build
+dependencies and run the complete dependency, OCR and release checks.

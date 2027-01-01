@@ -1141,7 +1141,7 @@ jobs:
       - if: needs.resolve-run-mode.outputs.verified_tree != 'true'
         name: Install pinned AWS infrastructure dependencies
         working-directory: infra/aws
-        run: npm ci
+        run: python3 prepare-cdk.py && npm ci
 
       - if: needs.resolve-run-mode.outputs.verified_tree != 'true'
         name: Run the repository AWS verification entry point offline

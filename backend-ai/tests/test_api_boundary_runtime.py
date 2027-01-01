@@ -32,7 +32,8 @@ def test_dockerfile_has_dedicated_boundary_and_knowledge_role_targets():
   assert "FROM requirements-source AS dependencies-boundary" in dockerfile
   assert "FROM runtime-base AS boundary" in dockerfile
   assert "COPY --from=dependencies-boundary /opt/python /opt/python" in dockerfile
-  assert "FROM runtime-base AS knowledge" in dockerfile
+  assert "FROM runtime-base AS imaging-runtime" in dockerfile
+  assert "FROM imaging-runtime AS knowledge" in dockerfile
   assert "COPY --from=dependencies-knowledge /opt/python /opt/python" in dockerfile
   assert 'app.api_boundary:from_environment' in dockerfile
   assert "requirements-knowledge.txt" in dockerfile

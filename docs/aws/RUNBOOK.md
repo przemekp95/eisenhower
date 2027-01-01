@@ -10,11 +10,14 @@ Before trusting GitHub OIDC, inspect a real token claim. The expected subject is
 
 ```bash
 cd infra/aws
+python3 prepare-cdk.py
 npm ci
 ../../.codex/verify --scope aws
 ```
 
-This synthesizes both environments with lookups disabled and dummy account context. It must not access AWS.
+Before each clean install, Python 3.10+ rebuilds the pinned CDK package from npm so npm can resolve and audit the patched `minimatch` dependency. Remove the preparation step and return to a registry pin once CDK bundles a fixed version.
+
+The verification command synthesizes both environments with lookups disabled and dummy account context. It must not access AWS.
 
 ## 3. One-time account bootstrap (explicit approval required)
 
