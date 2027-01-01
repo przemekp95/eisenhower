@@ -7,7 +7,7 @@ const cve = 'CVE-2026-137940';
 const ghsa = 'GHSA-rr9w-vmjp-9cg9';
 
 export function approve(report, advisory, latest, probe, now) {
-  assert(now < Date.parse('2026-12-31T23:00:00Z'), 'Pillow exception expired');
+  assert(now < Date.parse('2027-01-07T23:00:00Z'), 'Pillow exception expired');
   const findings = report.Results.flatMap(result => result.Vulnerabilities ?? []);
   assert.equal(findings.length, 1);
   const [item] = findings;
@@ -58,5 +58,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     ...options, maxBuffer: 16 * 1024 * 1024
   })).info.version;
   approve(report, advisory, latest, probe, Date.now());
-  console.log(cve + ': confirmed ImageMath absent and no fixed release; expires 2026-12-31T23:00Z');
+  console.log(cve + ': confirmed ImageMath absent and no fixed release; expires 2027-01-07T23:00Z');
 }

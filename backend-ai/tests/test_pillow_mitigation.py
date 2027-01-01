@@ -17,7 +17,7 @@ PIN = {"pillow": ("Pillow", "13.0.0")}
 
 @pytest.fixture
 def report(monkeypatch):
-  monkeypatch.setattr(audit, "_utc_now", lambda: datetime(2026, 12, 31, 22, 59, tzinfo=timezone.utc), raising=False)
+  monkeypatch.setattr(audit, "_utc_now", lambda: datetime(2027, 1, 7, 22, 59, tzinfo=timezone.utc), raising=False)
   return {"dependencies": [{"name": "Pillow", "version": "13.0.0", "vulns": [{
     "id": "CVE-2026-137940", "aliases": ["GHSA-rr9w-vmjp-9cg9"],
     "description": "ImageMath", "fix_versions": [],
@@ -26,7 +26,7 @@ def report(monkeypatch):
 
 def test_pillow_deadline(report, monkeypatch):
   assert audit.validate_audit_report(report, PIN) == ({}, {"pillow": "13.0.0/CVE-2026-137940"})
-  monkeypatch.setattr(audit, "_utc_now", lambda: datetime(2026, 12, 31, 23, tzinfo=timezone.utc))
+  monkeypatch.setattr(audit, "_utc_now", lambda: datetime(2027, 1, 7, 23, tzinfo=timezone.utc))
   with pytest.raises(audit.AuditPolicyError):
     audit.validate_audit_report(report, PIN)
 

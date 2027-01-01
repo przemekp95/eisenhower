@@ -1,5 +1,13 @@
 # Done
 
+## TASK-083: Refresh dependency overrides blocking verification
+
+### Plan
+Update affected package locks and verify audits and test compatibility.
+
+### Temporary risk acceptance
+The owner renewed only CVE-2026-137940 for stripped Pillow 13.0.0 through 7 January 2027 Warsaw time (exclusive cutoff 2027-01-07T23:00:00Z). Backend AI maintainers must remove the exception on a fix or before expiry. Continue rejecting advisory drift, unexpected findings and images containing ImageMath. Reassess immediately if exposure or exploitation changes.
+
 ## TASK-082: Verify calendar authorization navigation
 
 ### Plan
