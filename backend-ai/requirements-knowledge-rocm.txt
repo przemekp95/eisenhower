@@ -1,6 +1,7 @@
 # Dedicated gfx1151 online knowledge runtime. PyTorch/HIP is supplied by the
 # immutable official ROCm base; do not include the CPU wheel manifest here.
 -r requirements-boundary.txt
+-r requirements-pillow.txt
 python-multipart==0.0.37
 sentence-transformers==5.7.0
 transformers==5.27.1

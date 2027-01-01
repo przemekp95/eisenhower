@@ -1,0 +1,33 @@
+[extend]
+useDefault = true
+
+# Require both a known file and the exact non-secret fixture or public identifier.
+[[allowlists]]
+description = "Pinned tokenizer revisions"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['^backend-ai/prompts/(eisenhower-classifier|knowledge-answer)/[0-9.]+/(en|pl)\.json$']
+regexTarget = "match"
+regexes = ['^tokenizer_revision": "(3260a77d6f04ad2a5b227b1915b6a1d148140fad|cdbee75f17c01a7cc42f958dc650907174af0554)"$']
+
+[[allowlists]]
+description = "FastAPI source checksum"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['^backend-ai/evaluation/(mcp-full|web-rag-browser)-runtime-local-v1\.json$']
+regexTarget = "match"
+regexes = ['^fastapi_source_sha256": "6ccb82182ab73747c3735e096630e73b579cb33c65fbaaa31a32d5c254c47d17"$']
+
+[[allowlists]]
+description = "Public OAuth2 Proxy image tag"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['^\.env\.example$', '^docs/superpowers/plans/2026-08-17-mandatory-admin-observability\.md$']
+regexes = ['^v7\.12\.0-alpine$']
+
+[[allowlists]]
+description = "Synthetic signature for document redaction tests"
+targetRules = ["jwt"]
+condition = "AND"
+paths = ['^backend-ai/tests/test_document_extraction_inspection\.py$']
+regexes = ['^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.signaturevalue$']

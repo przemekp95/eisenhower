@@ -11,14 +11,16 @@ WORKDIR /app
 RUN apt-get update \
     && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends curl libgomp1 \
+         build-essential libjpeg-dev zlib1g-dev libtiff-dev libfreetype6-dev liblcms2-dev \
+         libwebp-dev libopenjp2-7-dev libavif-dev \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip install --no-cache-dir --upgrade setuptools==84.0.0 wheel==0.46.3 \
     && test "$(id -u ubuntu)" = 1000 \
     && mkdir -p /app/data /app/logs /home/ubuntu/.cache/huggingface \
     && chown -R ubuntu:ubuntu /app /home/ubuntu
-COPY requirements-boundary.txt requirements-knowledge-rocm.txt ./
+COPY requirements-pillow.txt requirements-boundary.txt requirements-knowledge-rocm.txt ./
 RUN python -m pip install --no-cache-dir -r requirements-knowledge-rocm.txt
-RUN --mount=type=bind,source=scripts/remove_imagemath.py,target=/tmp/remove_imagemath.py python /tmp/remove_imagemath.py --image
+RUN --mount=type=bind,source=scripts/remove_imagemath.py,target=/tmp/remove_imagemath.py python /tmp/remove_imagemath.py --image --require-pillow
 COPY --chown=ubuntu:ubuntu . .
 USER ubuntu
 HEALTHCHECK --interval=30s --timeout=5s --start-period=300s --retries=5 \

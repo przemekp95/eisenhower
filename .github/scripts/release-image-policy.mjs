@@ -1,62 +1,109 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const cve = 'CVE-2026-137940';
-const ghsa = 'GHSA-rr9w-vmjp-9cg9';
+import { isDeepStrictEqual } from 'node:util';
+import reviewed from './openjpeg-review.json' with { type: 'json' };
 
-export function approve(report, advisory, latest, probe, now) {
-  assert(now < Date.parse('2027-01-07T23:00:00Z'), 'Pillow exception expired');
-  const findings = report.Results.flatMap(result => result.Vulnerabilities ?? []);
-  assert.equal(findings.length, 1);
-  const [item] = findings;
-  assert(report.Results.some(r => r.Type === 'python-pkg' && r.Vulnerabilities?.includes(item)));
-  assert.equal(item.VulnerabilityID, cve);
-  assert.equal(item.PkgName, 'pillow');
-  assert.equal(item.InstalledVersion, '13.0.0');
-  assert.equal(item.Severity, 'MEDIUM');
-  assert(!item.FixedVersion);
-  assert.equal(advisory.cve_id, cve);
-  assert.equal(advisory.ghsa_id, ghsa);
-  assert.equal(advisory.withdrawn_at, null);
-  assert.equal(advisory.vulnerabilities.length, 1);
-  const [affected] = advisory.vulnerabilities;
-  assert.equal(affected.package.ecosystem, 'pip');
-  assert.equal(affected.package.name, 'pillow');
-  assert.equal(affected.first_patched_version, null);
-  assert.equal(latest, '13.0.0');
-  assert.equal(probe, '13.0.0:absent');
+function reviewedCodec(match, sbom) {
+  // File inventory and CPE matcher must still describe the reviewed codec-only APK.
+  const { locations, ...artifact } = match.artifact ?? {};
+  const { epss, risk, ...vulnerability } = match.vulnerability;
+  const snapshot = { artifact, vulnerability, matchDetails: match.matchDetails };
+  if (!reviewed.some(entry => isDeepStrictEqual(entry, snapshot))) return false;
+  const packages = sbom.components.filter(item => item.name === 'openjpeg');
+  return packages.length === 1 && packages[0].purl === artifact.purl &&
+    packages[0].version === artifact.version && packages[0].properties?.some(
+      p => p.name === 'syft:metadata:pullChecksum' && p.value === 'Q1sMxyyzub4kq/PYniMarQgRG2Bsk='
+    );
+}
+
+function requireFresh(timestamp, now, label) {
+  const age = now - Date.parse(timestamp);
+  assert(age >= 0 && age <= 48 * 3600000, 'Invalid or stale Grype ' + label);
+}
+
+export function approve(report, sbom, { layers, imageID, name }, now) {
+  assert.equal(report.descriptor.name, 'grype');
+  const status = report.descriptor.db.status;
+  assert.equal(status.valid, true);
+  assert.match(status.from, /^https:\/\/grype\.anchore\.io\/databases\/v6\//);
+  requireFresh(status.built, now, 'database');
+  const providers = report.descriptor.db.providers;
+  const feeds = ['github', 'nvd'];
+  const expectedDistro = name === 'backend-ai-gufo-rocm' ? '' : name === 'web' ? 'alpine' : 'wolfi';
+  assert.equal(report.distro.name, expectedDistro, 'Unexpected distribution for ' + name);
+  if (expectedDistro) feeds.push(expectedDistro);
+  for (const key of feeds) requireFresh(providers[key]?.captured, now, key);
+
+  const settings = report.descriptor.configuration;
+  assert.equal(settings['match-upstream-kernel-headers'], true);
+  assert.equal(settings['only-fixed'], false);
+  assert.equal(settings['only-notfixed'], false);
+  assert.equal(settings['ignore-wontfix'], '');
+  assert.deepEqual(settings.ignore ?? [], []);
+  assert.deepEqual(settings.exclude, []);
+  assert.deepEqual(report.alertsByPackage ?? [], [], 'Grype package alerts');
+
+  assert.equal(sbom.bomFormat, 'CycloneDX');
+  assert.equal(sbom.metadata.component.type, 'container');
+  assert(Array.isArray(sbom.components) && sbom.components.some(
+    component => component.type === 'library' && component.name && component.version
+  ), 'Missing package inventory');
+  assert.equal(report.source.type, 'image');
+  const target = report.source.target;
+  assert.match(target.manifestDigest, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(sbom.metadata.component.version, target.manifestDigest);
+  // Docker save/load can change manifest digests. Compare the immutable filesystem layers.
+  const bytes = Buffer.from(target.config, 'base64');
+  assert.equal('sha256:' + createHash('sha256').update(bytes).digest('hex'), imageID);
+  assert.equal(target.imageID, imageID);
+  const config = JSON.parse(bytes);
+  assert(Array.isArray(layers) && layers.length > 0);
+  assert.deepEqual(config.rootfs.diff_ids, layers, 'Inventory differs from loaded image');
+
+  assert(Array.isArray(report.matches), 'Missing Grype results');
+  assert.deepEqual(report.ignoredMatches ?? [], [], 'Suppressed vulnerabilities');
+  if (name === 'backend-ai-gufo-rocm') {
+    assert(!sbom.components.some(c => /^ffmpeg(?:-|$)/i.test(c.name)), 'Unexpected FFmpeg in Gufo');
+  }
+  for (const match of report.matches) {
+    assert(expectedDistro === 'wolfi' && reviewedCodec(match, sbom), 'Unresolved vulnerability');
+  }
   return true;
 }
 
-const check = `
-import importlib.util, pathlib, PIL
-for name in ('ImageMath', '_imagingmath'):
-    if importlib.util.find_spec('PIL.' + name) or any(
-        p for root in PIL.__path__ for p in pathlib.Path(root).rglob(name + '.*')
-    ):
-        raise SystemExit('ImageMath present')
-print(PIL.__version__ + ':absent')
-`;
-
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [, , file, image, target] = process.argv;
-  const report = JSON.parse(readFileSync(file, 'utf8'));
-  for (const result of report.Results) {
-    for (const v of result.Vulnerabilities ?? []) {
-      console.log(JSON.stringify([v.VulnerabilityID, v.PkgName, v.InstalledVersion, v.FixedVersion, v.Severity]));
-    }
+  const [, , file, sbom, tag, archive, name] = process.argv;
+  // Docker's .Id may identify the OCI manifest rather than the config blob.
+  const entries = JSON.parse(execFileSync('tar', ['-xOf', archive, '--occurrence=1', 'manifest.json']));
+  assert.equal(entries.length, 1);
+  const match = /^(?:blobs\/sha256\/([a-f0-9]{64})|([a-f0-9]{64})\.json)$/.exec(entries[0].Config);
+  assert(match, 'Expected a content-addressed image config');
+  const imageID = 'sha256:' + (match[1] ?? match[2]);
+  const layers = execFileSync('docker', ['image', 'inspect', '--format', '{{json .RootFS.Layers}}', tag]);
+  const report = JSON.parse(readFileSync(file));
+  for (const { vulnerability, artifact } of report.matches ?? []) {
+    console.error(JSON.stringify([vulnerability.id, vulnerability.severity, artifact?.name, artifact?.version]));
   }
-  assert(['backend-ai-classifier', 'backend-ai-knowledge', 'backend-ai-ingest', 'backend-ai-response-rocm'].includes(target));
-  const python = target === 'backend-ai-response-rocm' ? 'python3.14' : 'python3.11';
-  const probe = execFileSync('docker', ['run', '--rm', '--network', 'none', '--read-only',
-    '--entrypoint', python, image, '-B', '-c', check], { encoding: 'utf8', timeout: 60000 }).trim();
-  const options = { encoding: 'utf8', timeout: 30000 };
-  const advisory = JSON.parse(execFileSync('gh', ['api', '/advisories/' + ghsa], options));
-  const latest = JSON.parse(execFileSync('curl', ['-fsS', 'https://pypi.org/pypi/pillow/json'], {
-    ...options, maxBuffer: 16 * 1024 * 1024
-  })).info.version;
-  approve(report, advisory, latest, probe, Date.now());
-  console.log(cve + ': confirmed ImageMath absent and no fixed release; expires 2027-01-07T23:00Z');
+  const image = { layers: JSON.parse(layers), imageID, name };
+  approve(report, JSON.parse(readFileSync(sbom)), image, Date.now());
+  // Recreate from the validated inputs after docker load. Never trust a supplied VEX.
+  if (report.matches.length) {
+    const timestamp = new Date().toISOString();
+    const document = {
+      '@context': 'https://openvex.dev/ns/v0.2.0',
+      '@id': 'urn:sha256:' + createHash('sha256').update(readFileSync(file)).digest('hex'),
+      author: 'https://github.com/przemekp95/eisenhower', timestamp, version: 1,
+      statements: report.matches.map(({ vulnerability, artifact }) => ({
+        vulnerability: { '@id': vulnerability.dataSource, name: vulnerability.id },
+        products: [{ '@id': 'urn:' + imageID, subcomponents: [{ '@id': artifact.purl }] }],
+        status: 'not_affected', justification: 'vulnerable_code_not_present',
+        impact_statement: 'Only libopenjp2 is packaged. The OpenJPIP server is absent.',
+      })),
+    };
+    writeFileSync(file + '.openvex.json', JSON.stringify(document, null, 2) + '\n');
+  }
 }

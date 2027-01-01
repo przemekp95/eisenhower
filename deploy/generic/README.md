@@ -50,7 +50,7 @@ Qdrant snapshot/reindex procedure before traffic acceptance.
 For the owner-approved Qwen4-35B-A3B-Gufo profile the adapter adds
 `compose.gufo.yaml` after the AMD stack (Compose with !override support).
 The exact release must contain separate scanned `backend-ai-gufo-rocm` and
-`backend-ai-response-rocm` digests, each with Trivy and SBOM hashes. The
+`backend-ai-response-rocm` digests, each with Grype and SBOM hashes. The
 first runs the authenticated Gufo entrypoint with the approved snapshot
 volume mounted read-only at /mnt/models. The second runs the pinned BGE
 reranker. Use the private gufo-server alias on port 18335 under /api/v1.

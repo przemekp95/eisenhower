@@ -1,5 +1,7 @@
 # Completion log
 
+2027-01-01 — TASK-084. Consolidated duplicate coverage of AI checker exceptions after verifying both tests caught the same readiness regression.
+
 2027-01-01 — TASK-083. Resolve the CDK dependency through npm with the upstream archive verified. All five audits passed and six CloudFormation templates stayed identical. Apply the owner-approved Pillow deadline to both gates.
 
 2027-01-01 — TASK-082. Check the calendar authorization URL in three Chromium viewports without reaching Google. Verified that disabled navigation fails the test.

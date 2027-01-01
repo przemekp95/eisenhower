@@ -1,6 +1,5 @@
 # Offline/bounded ingestion, OCR and Docling worker.
 -r requirements-knowledge.txt
-pillow==13.0.0
 filelock==4.7.0
 pytesseract==0.3.13
 torchvision==0.28.0+cpu
