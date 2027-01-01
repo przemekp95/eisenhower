@@ -105,15 +105,16 @@ test('keeps technical administration out and starts the business calendar connec
       body: JSON.stringify({ status: 'disconnected', canConnect: true, connection: null }),
     });
   });
-  await page.route('https://accounts.google.com/**', (route) => route.abort());
+  const authorizationUrl = 'https://accounts.google.com/o/oauth2/auth?state=e2e-safe';
+  await page.route('https://accounts.google.com/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<title>Authorization</title>' })
+  );
   await page.route('**/calendar/oauth/start', async (route) => {
     returnPath = (route.request().postDataJSON() as { returnPath: string }).returnPath;
     await route.fulfill({
       status: 201,
       contentType: 'application/json',
-      body: JSON.stringify({
-        authorizationUrl: 'https://accounts.google.com/o/oauth2/auth?state=e2e-safe',
-      }),
+      body: JSON.stringify({ authorizationUrl }),
     });
   });
   await enter(page);
@@ -123,7 +124,7 @@ test('keeps technical administration out and starts the business calendar connec
   await page.getByRole('button', { name: 'Integracje' }).click();
   await expect(page.getByRole('heading', { name: 'Synchronizacja kalendarza' })).toBeVisible();
   await page.getByRole('button', { name: 'Połącz Google Calendar' }).click();
-  await expect.poll(() => returnPath).toBe('/');
+  await expect(page).toHaveURL(authorizationUrl);
   expect(returnPath).toBe('/');
 });
 

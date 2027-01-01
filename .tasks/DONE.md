@@ -1,5 +1,10 @@
 # Done
 
+## TASK-082: Verify calendar authorization navigation
+
+### Plan
+Intercept the authorization navigation locally and verify its destination across browser sizes.
+
 ## TASK-081: Integrate Dependabot updates 430–439
 
 ### Plan

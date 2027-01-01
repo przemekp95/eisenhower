@@ -1,5 +1,10 @@
 # In Progress
 
+## TASK-083: Refresh dependency overrides blocking verification
+
+### Plan
+Update affected package locks and verify audits and test compatibility.
+
 ## TASK-069: Align CI with pipeline templates and repair development dependencies
 
 ### Plan
